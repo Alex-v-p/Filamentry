@@ -292,16 +292,18 @@ def test_print_next_reuses_a_shortcut_for_the_whole_model(session: Session, shor
     shop = new_shop(session)
     plate = shop.plate(BLACK)
     target = {"part": shop.part_id, "revision": shop.revision_id, "plate": plate}[shortcut]
-    first = service.add(session, QueueCreate.model_validate(
-        {"model_id": shop.model_id, f"{shortcut}_id": target}
-    ))
+    first = service.add(
+        session, QueueCreate.model_validate({"model_id": shop.model_id, f"{shortcut}_id": target})
+    )
     again = service.add(session, QueueCreate(model_id=shop.model_id, priority="next"))
     assert first.item_id == again.item_id and first.run_ids == again.run_ids
     assert len(service.list_items(session)) == 1
 
 
 def test_a_partial_shortcut_does_not_replace_a_whole_model(scene: PartsScene) -> None:
-    first = service.add(scene.session, QueueCreate(model_id=scene.model_id, part_id=scene.parts["Frame"]))
+    first = service.add(
+        scene.session, QueueCreate(model_id=scene.model_id, part_id=scene.parts["Frame"])
+    )
     whole = service.add(scene.session, QueueCreate(model_id=scene.model_id, priority="next"))
     assert first.item_id != whole.item_id
     assert len(whole.run_ids) == 11
@@ -330,7 +332,9 @@ def test_undo_creation_keeps_later_detailed_copies_and_holds(
     item = service.add(session, QueueCreate(model_id=shop.model_id))
     assert item.undo
     if extend:
-        added = adding.add_projects(session, OWNER, [NewProject(model_id=shop.model_id, printed_before=[])])
+        added = adding.add_projects(
+            session, OWNER, [NewProject(model_id=shop.model_id, printed_before=[])]
+        )
         assert added.project_ids == [item.item_id]
     [extended] = service.list_items(session)
     assert len(extended.run_ids) == (2 if extend else 1)
@@ -355,22 +359,28 @@ def test_reuse_never_acknowledges_a_different_explicit_quantity(session: Session
     assert kept.run_ids == first.run_ids
     three = service.add(session, QueueCreate(model_id=shop.model_id, sets=3, mode="another_set"))
     assert len(three.run_ids) == 3 and three.item_id != first.item_id
-    assert service.add(session, QueueCreate(model_id=shop.model_id, sets=3)).run_ids == three.run_ids
+    assert (
+        service.add(session, QueueCreate(model_id=shop.model_id, sets=3)).run_ids == three.run_ids
+    )
 
 
 def test_draft_totals_follow_the_actual_set_and_plate_changes_and_undo(scene: PartsScene) -> None:
     session = scene.session
     first = service.add(session, QueueCreate(model_id=scene.model_id))
     project = first.item_id
-    copies = CopiesChange(kind=DraftKind.COPIES, project_id=project, plate_id=scene.plates["04"], copies=3)
+    copies = CopiesChange(
+        kind=DraftKind.COPIES, project_id=project, plate_id=scene.plates["04"], copies=3
+    )
     parts = PartsChange(kind=DraftKind.PARTS, project_id=project, sets=3, parts=scene.choices())
     draft_rows.write(session, [copies, parts])
     version = draft_rows.bump(session)
 
     def totals() -> tuple[int, int]:
         entries = [one.change for one in draft_rows.read_all(session)]
-        return (next(one.copies for one in entries if isinstance(one, CopiesChange)),
-                next(one.sets for one in entries if isinstance(one, PartsChange)))
+        return (
+            next(one.copies for one in entries if isinstance(one, CopiesChange)),
+            next(one.sets for one in entries if isinstance(one, PartsChange)),
+        )
 
     more = patch(session, first, "increment")
     assert more.undo and totals() == (4, 4)
@@ -403,19 +413,29 @@ def test_alternative_plate_is_not_added_to_preview_or_filament_check(session: Se
     shop.spool("Black guard")
     fast = shop.plate(BLACK, duration_s=600)
     shop.plate(("PETG", "Black", "900"), duration_s=1800)
-    library.add_part(session, OWNER, NewPart(shop.model_id, "Optional", kind=PartKind.OPTIONAL, first_part_name="Guard"))
-    preview = add_models.models_to_add(session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0)
+    library.add_part(
+        session,
+        OWNER,
+        NewPart(shop.model_id, "Optional", kind=PartKind.OPTIONAL, first_part_name="Guard"),
+    )
+    preview = add_models.models_to_add(
+        session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0
+    )
     row = next(one for one in preview.items if one.model_id == shop.model_id)
     assert (row.plates, row.grams, row.duration_s) == (1, Decimal("12.50"), 600)
     item = service.add(session, QueueCreate(model_id=shop.model_id))
     assert [session.get_one(RunRow, run).plate_id for run in item.run_ids] == [fast]
-    refreshed = add_models.models_to_add(session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0)
+    refreshed = add_models.models_to_add(
+        session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0
+    )
     queued = next(one for one in refreshed.items if one.model_id == shop.model_id)
     assert queued.is_in_plan and (queued.plates, queued.grams) == (1, Decimal("12.50"))
 
 
 @pytest.mark.parametrize("archive", [True, False])
-def test_missing_part_edit_finishes_the_build_and_undo_reopens_it(scene: PartsScene, archive: bool) -> None:
+def test_missing_part_edit_finishes_the_build_and_undo_reopens_it(
+    scene: PartsScene, archive: bool
+) -> None:
     session = scene.session
     part = library.add_part(session, OWNER, NewPart(scene.model_id, "Missing lid"))
     item = service.add(session, QueueCreate(model_id=scene.model_id))
@@ -445,7 +465,9 @@ def test_waiting_wish_does_not_restore_a_removed_part_when_a_file_arrives(sessio
     following.part_edited(session, model.model_id, lid)
     assert service.list_items(session)[0].missing_part_ids == [model.part_id]
     revision = library.add_revision(session, OWNER, NewRevision(model.part_id, "1"))
-    imports.create_plate(session, OWNER, NewPlate(model.model_id, "Handle", (PlateContent(revision, 1),)))
+    imports.create_plate(
+        session, OWNER, NewPlate(model.model_id, "Handle", (PlateContent(revision, 1),))
+    )
     service.refresh_waiting(session)
     [now] = service.list_items(session)
     assert now.project_id == waiting.item_id and not now.missing_part_ids

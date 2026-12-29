@@ -101,7 +101,9 @@ def record(
     )
 
 
-def restore(session: Session, root: ActivityEntry, *, is_undo: bool, expected_version: int | None) -> tuple[dict[str, Any], str]:
+def restore(
+    session: Session, root: ActivityEntry, *, is_undo: bool, expected_version: int | None
+) -> tuple[dict[str, Any], str]:
     if root.target_id is None or (wish := session.get(QueueRow, root.target_id)) is None:
         raise ConflictError("This queue item no longer exists.")
 

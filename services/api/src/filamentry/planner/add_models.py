@@ -39,9 +39,10 @@ def models_to_add(
         .order_by(ProjectRow.created_at, ProjectRow.id)
     ):
         in_plan[model_id] = queue_id
-    plates = imports.plate_requirements(session, [
-        plate.plate.plate_id for model in needs.values() for plate in model.plates if plate.plate
-    ])
+    plates = imports.plate_requirements(
+        session,
+        [plate.plate.plate_id for model in needs.values() for plate in model.plates if plate.plate],
+    )
     _preview(session, needs, plates, in_plan)
     estimated = [one for one in found if one in needs and has_estimate(needs[one])]
     # Only these can fit: without an estimate nobody knows what a model takes.
@@ -54,7 +55,9 @@ def models_to_add(
     }[chosen]
 
     return ModelsToAdd(
-        items=_items(session, shown[offset : offset + limit], needs, verdicts, plates, set(in_plan)),
+        items=_items(
+            session, shown[offset : offset + limit], needs, verdicts, plates, set(in_plan)
+        ),
         total=len(shown),
         limit=limit,
         offset=offset,
@@ -74,24 +77,29 @@ def _preview(
     by_project = {project: model for model, project in in_plan.items() if project}
     copies_by_model: dict[UUID, dict[UUID, int]] = {model: {} for model in by_project.values()}
     if by_project:
-        for row in session.scalars(select(ProjectPlateRow).where(
-            ProjectPlateRow.project_id.in_(list(by_project)), ProjectPlateRow.is_removed.is_(False)
-        )):
+        for row in session.scalars(
+            select(ProjectPlateRow).where(
+                ProjectPlateRow.project_id.in_(list(by_project)),
+                ProjectPlateRow.is_removed.is_(False),
+            )
+        ):
             copies_by_model[by_project[row.project_id]][row.plate_id] = row.copies
 
     parts = library.parts_of_models(session, needs.keys() - in_plan.keys())
-    refs = library.revision_refs(session, sorted({
-        item.revision_id for plate in plates.values() for item in plate.contents
-    }))
+    refs = library.revision_refs(
+        session, sorted({item.revision_id for plate in plates.values() for item in plate.contents})
+    )
     part_ids = {key: ref.part_id for key, ref in refs.items() if not ref.is_deleted}
     for model_id, model_parts in parts.items():
         model = needs[model_id]
         requested = [
             PartNeed(str(part.part_id), part.quantity, part.kind)
-            for part in model_parts if part.best_revision and part.kind != PartKind.OPTIONAL
+            for part in model_parts
+            if part.best_revision and part.kind != PartKind.OPTIONAL
         ]
-        offers = [plates[p.plate.plate_id] for p in model.plates
-                  if p.plate and p.plate.plate_id in plates]
+        offers = [
+            plates[p.plate.plate_id] for p in model.plates if p.plate and p.plate.plate_id in plates
+        ]
         copies = select_copies(requested, offers, part_ids)
         if len(model_parts) == 1 and requested:
             for offer in offers:
@@ -100,10 +108,14 @@ def _preview(
 
     for model_id, copies in copies_by_model.items():
         model = needs[model_id]
-        needs[model_id] = replace(model, plates=tuple(
-            replace(p, times=copies[p.plate.plate_id])
-            for p in model.plates if p.plate and p.plate.plate_id in copies
-        ))
+        needs[model_id] = replace(
+            model,
+            plates=tuple(
+                replace(p, times=copies[p.plate.plate_id])
+                for p in model.plates
+                if p.plate and p.plate.plate_id in copies
+            ),
+        )
 
 
 def has_estimate(needs: ModelNeeds) -> bool:

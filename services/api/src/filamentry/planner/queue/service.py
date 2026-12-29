@@ -38,14 +38,22 @@ def _find(session: Session, body: QueueCreate) -> tuple[QueueRow | None, Project
         .execution_options(populate_existing=True)
     ).all()
     for wish in candidates:
-        if (wish.part_id, wish.plate_id, wish.revision_id) == (body.part_id, body.plate_id, body.revision_id):
+        if (wish.part_id, wish.plate_id, wish.revision_id) == (
+            body.part_id,
+            body.plate_id,
+            body.revision_id,
+        ):
             return wish, session.get(ProjectRow, wish.id, populate_existing=True)
 
     # A default entry and a shortcut can describe the same work in either order.
     # A single plate of a larger set or a different pinned revision stays separate.
     if candidates:
-        target = QueueRow(model_id=body.model_id, part_id=body.part_id,
-                          revision_id=body.revision_id, plate_id=body.plate_id)
+        target = QueueRow(
+            model_id=body.model_id,
+            part_id=body.part_id,
+            revision_id=body.revision_id,
+            plate_id=body.plate_id,
+        )
         plates = imports.plates_for_model(session, body.model_id)
         choose(session, target, library.parts_of(session, body.model_id), plates)
         for wish in candidates:
@@ -106,9 +114,11 @@ def add(session: Session, body: QueueCreate) -> QueueItem:
                 f"Already queued for {current_sets} {unit}. "
                 f"Add {body.sets} more as a separate build?"
             )
-            raise ConflictError(message, code="queue_sets", issues=[
-                Issue(code="queue_sets", field="sets", message=message)
-            ])
+            raise ConflictError(
+                message,
+                code="queue_sets",
+                issues=[Issue(code="queue_sets", field="sets", message=message)],
+            )
         if body.priority == "next" or wish.skipped or wish.missing or wish.reason:
             request = QueuePatch(
                 version=reading.version(wish, project),

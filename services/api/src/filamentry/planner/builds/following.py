@@ -164,12 +164,18 @@ def part_edited(
 
 
 def _follow_missing(
-    session: Session, model_id: UUID, project_ids: Collection[UUID], part_id: UUID, part: PartInfo | None
+    session: Session,
+    model_id: UUID,
+    project_ids: Collection[UUID],
+    part_id: UUID,
+    part: PartInfo | None,
 ) -> None:
     """Keep the pin for Undo, even while the model waits for its first plate."""
     key = str(part_id)
     wishes = session.scalars(
-        select(QueueRow).outerjoin(ProjectRow, ProjectRow.id == QueueRow.id).where(
+        select(QueueRow)
+        .outerjoin(ProjectRow, ProjectRow.id == QueueRow.id)
+        .where(
             QueueRow.model_id == model_id,
             QueueRow.removed.is_(False),
             QueueRow.part_id.is_(None),
@@ -185,8 +191,11 @@ def _follow_missing(
         missing.discard(key)
         if part and part.kind != PartKind.OPTIONAL:
             plates = imports.plate_requirements(session, list(plate_ids_of(session, wish.id)))
-            if not any(str(one.revision_id) == wish.revisions[key]
-                       for plate in plates.values() for one in plate.contents):
+            if not any(
+                str(one.revision_id) == wish.revisions[key]
+                for plate in plates.values()
+                for one in plate.contents
+            ):
                 missing.add(key)
         wish.missing = sorted(missing)
 

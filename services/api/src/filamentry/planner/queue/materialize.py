@@ -131,7 +131,9 @@ def materialize(
     # An existing project keeps its plates. Only previously uncovered parts can add plates.
     pending = set(wish.missing if project else pinned)
     if not project and not (wish.part_id or wish.revision_id or wish.plate_id):
-        pending.intersection_update(str(part.part_id) for part in parts if part.kind != PartKind.OPTIONAL)
+        pending.intersection_update(
+            str(part.part_id) for part in parts if part.kind != PartKind.OPTIONAL
+        )
     chosen = _parts(session, wish, parts)
     valid = _matching(session, wish, plates)
     if project:

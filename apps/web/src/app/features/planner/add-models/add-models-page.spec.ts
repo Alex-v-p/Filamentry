@@ -211,7 +211,8 @@ describe('AddModelsPage', () => {
     expect(add.request.body).toMatchObject({ sets: 3, mode: 'reuse' });
     const message = 'Already queued for 1 set. Add 3 more as a separate build?';
     add.flush(problemBody('queue_sets', 409, message, [{ field: 'sets', message }]), {
-      status: 409, statusText: 'Conflict',
+      status: 409,
+      statusText: 'Conflict',
     });
     await settle();
     expect(sets.isConnected).toBe(true);

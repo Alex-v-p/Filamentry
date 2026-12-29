@@ -9,7 +9,15 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
 from filamentry.planner import removing
-from filamentry.planner.builds import adding, draft_rows, pieces, printed_before, runs, stored, wanted
+from filamentry.planner.builds import (
+    adding,
+    draft_rows,
+    pieces,
+    printed_before,
+    runs,
+    stored,
+    wanted,
+)
 from filamentry.planner.builds.counted import PieceKey
 from filamentry.planner.builds.finishing import settle_projects
 from filamentry.planner.builds.part_choice import part_rows
@@ -98,8 +106,12 @@ def resize(session: Session, wish: QueueRow, project: ProjectRow | None, delta: 
     ):
         raise ConflictError("Every copy has started. Keep the printed copies.")
 
-    shift_draft(session, project.id, requested - project.sets,
-                {plate.plate_id: targets[plate.plate_id] - plate.copies for plate in plates})
+    shift_draft(
+        session,
+        project.id,
+        requested - project.sets,
+        {plate.plate_id: targets[plate.plate_id] - plate.copies for plate in plates},
+    )
 
     wish.sets = requested
     wish.reason = None

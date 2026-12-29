@@ -86,7 +86,9 @@ export class QueueActions {
 
   protected readonly isSaving = this.feedback.busy;
   protected readonly extraSets = computed(() =>
-    this.feedback.errors().some((issue) => issue.code === 'queue_sets') ? this.request()?.sets : null,
+    this.feedback.errors().some((issue) => issue.code === 'queue_sets')
+      ? this.request()?.sets
+      : null,
   );
 
   // Failure to read a count, forecast or optional pieces never blocks saving the intention.

@@ -57,7 +57,9 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     subject = "project"
 
     if root.action == queue_history.ACTION:
-        changes, detail = queue_history.restore(session, root, is_undo=is_undo, expected_version=expected_version)
+        changes, detail = queue_history.restore(
+            session, root, is_undo=is_undo, expected_version=expected_version
+        )
         if not is_undo and "created_version" in root.facts and root.target_id:
             project = session.get(ProjectRow, root.target_id)
             facts["created_version"] = project.version if project else None
