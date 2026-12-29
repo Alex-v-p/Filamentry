@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { SessionCache } from '../../../core/data/session-cache';
@@ -35,15 +35,40 @@ describe('DeviceCopy', () => {
     expect(memory.stored()?.models[0].id).toBe('1000');
   });
 
-  it('keeps the list without fetching thumbnails for unseen models', async () => {
+  it('keeps the list while unseen thumbnails are queued, and keeps those pictures offline', async () => {
     const { copy, memory } = setup();
-    const http = TestBed.inject(HttpTestingController);
-    const picture = model({ preview_state: 'ready', preview_file_id: 'below-the-fold' });
-    const save = copy.remember([picture], null, {});
+    const models = ['first', 'below-the-fold'].map((id) =>
+      model({ id, preview_state: 'ready', preview_file_id: id }),
+    );
+    const pictures = new Map<string, Blob>();
+    vi.spyOn(memory.storage, 'writePreview').mockImplementation(async (id, blob) => {
+      pictures.set(id, blob);
+    });
+    vi.spyOn(memory.storage, 'readPreview').mockImplementation(async (id) => pictures.get(id) ?? null);
+    let answerFirst = (_response: Response) => {};
+    const first = new Promise<Response>((resolve) => {
+      answerFirst = resolve;
+    });
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(first)
+      .mockImplementation(async () => new Response('second picture'));
 
-    await vi.waitFor(() => expect(memory.stored()?.models).toEqual([picture]));
-    http.expectNone('/api/v1/library/files/below-the-fold/thumbnail');
-    await save;
+    try {
+      await copy.remember(models, null, {});
+      expect(memory.stored()?.models).toEqual(models);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      answerFirst(new Response('first picture'));
+
+      await vi.waitFor(() => expect(pictures.size).toBe(2));
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        '/api/v1/library/files/first/thumbnail',
+        '/api/v1/library/files/below-the-fold/thumbnail',
+      ]);
+      expect(await (await copy.preview('below-the-fold'))?.text()).toBe('second picture');
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('keeps a displayed thumbnail for offline use', async () => {
@@ -63,9 +88,11 @@ describe('DeviceCopy', () => {
         '/api/v1/library/files/seen/thumbnail',
         expect.objectContaining({ cache: 'force-cache' }),
       );
-      expect(write).toHaveBeenCalledWith(
-        fileId,
-        expect.objectContaining({ size: picture.length, type: 'image/png' }),
+      await vi.waitFor(() =>
+        expect(write).toHaveBeenCalledWith(
+          fileId,
+          expect.objectContaining({ size: picture.length, type: 'image/png' }),
+        ),
       );
     } finally {
       fetch.mockRestore();

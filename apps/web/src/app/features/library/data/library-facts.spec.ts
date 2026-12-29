@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { Connection } from '../../../core/shell/connection';
 import { DEVICE_STORAGE, StoredLibrary } from './device-storage';
-import { LibraryFacts } from './library-facts';
+import { FACTS_REFRESH_MS, LibraryFacts } from './library-facts';
 import { memoryStorage } from './library-testing';
 
 /** What a reload without the server finds on the device. */
@@ -30,7 +30,8 @@ const kept: StoredLibrary = {
 };
 
 describe('the facts of a tile', () => {
-  it('only reads facts for tiles near the viewport', async () => {
+  it('refreshes a tile that returns after missing a polling tick', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const callbacks: { report?: IntersectionObserverCallback } = {};
     const observer = { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
 
@@ -56,6 +57,8 @@ describe('the facts of a tile', () => {
       const tile = document.createElement('div');
       const stop = store.watch('model-1', tile);
       const bounds = tile.getBoundingClientRect();
+      const report = (entry: IntersectionObserverEntry) =>
+        callbacks.report?.([entry], observer as unknown as IntersectionObserver);
       const entry: IntersectionObserverEntry = {
         target: tile,
         isIntersecting: true,
@@ -69,14 +72,36 @@ describe('the facts of a tile', () => {
       await Promise.resolve();
       http.expectNone((request) => request.url === '/api/v1/catalogue/facts');
 
-      callbacks.report?.([entry], observer as unknown as IntersectionObserver);
+      vi.advanceTimersByTime(1000);
+      report(entry);
       await Promise.resolve();
 
-      http.expectOne((request) => request.url === '/api/v1/catalogue/facts').flush([]);
+      http
+        .expectOne((request) => request.url === '/api/v1/catalogue/facts')
+        .flush([kept.tiles!['model-1'].facts]);
+
+      const away = { ...entry, isIntersecting: false, intersectionRatio: 0 };
+      report(away);
+      vi.advanceTimersByTime(FACTS_REFRESH_MS - 1000);
+      await Promise.resolve();
+      http.expectNone((request) => request.url === '/api/v1/catalogue/facts');
+
+      report(entry);
+      await Promise.resolve();
+      const refresh = http.expectOne((request) => request.url === '/api/v1/catalogue/facts');
+
+      report(away);
+      report(entry);
+      await Promise.resolve();
+      http.expectNone((request) => request.url === '/api/v1/catalogue/facts');
+      refresh.flush([]);
+
       stop();
       expect(observer.unobserve).toHaveBeenCalledWith(tile);
     } finally {
+      TestBed.resetTestingModule();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 

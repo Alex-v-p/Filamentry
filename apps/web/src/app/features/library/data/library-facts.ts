@@ -5,7 +5,7 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
-import { timeout } from 'rxjs';
+import { finalize, timeout } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionCache } from '../../../core/data/session-cache';
@@ -63,6 +63,8 @@ export class LibraryFacts {
 
   private readonly asked = new Set<string>();
 
+  private readonly inFlight = new Set<string>();
+
   private isAsking = false;
 
   private generation = 0;
@@ -77,6 +79,7 @@ export class LibraryFacts {
     const unregister = inject(SessionCache).register(() => {
       this.generation++;
       this.lastKnown.clear();
+      this.inFlight.clear();
       this.states.set(new Map());
     });
 
@@ -139,10 +142,10 @@ export class LibraryFacts {
   }
 
   private watchNearby(modelId: string): () => void {
-    this.watched.set(modelId, (this.watched.get(modelId) ?? 0) + 1);
-    const received = Object.values(this.lastKnown.get(modelId)?.arrivedAt ?? {});
+    const watchers = this.watched.get(modelId) ?? 0;
+    this.watched.set(modelId, watchers + 1);
 
-    if (!received.some((time) => Date.now() - time < FACTS_REFRESH_MS)) {
+    if (watchers === 0) {
       this.ask(modelId);
     }
 
@@ -175,17 +178,32 @@ export class LibraryFacts {
   }
 
   private load(ids: string[]): void {
-    for (let from = 0; from < ids.length; from += IDS_PER_REQUEST) {
-      this.loadBatch(ids.slice(from, from + IDS_PER_REQUEST));
+    const available = ids.filter((id) => !this.inFlight.has(id));
+
+    for (let from = 0; from < available.length; from += IDS_PER_REQUEST) {
+      this.loadBatch(available.slice(from, from + IDS_PER_REQUEST));
     }
   }
 
   private loadBatch(ids: string[]): void {
     const generation = this.generation;
 
+    for (const id of ids) {
+      this.inFlight.add(id);
+    }
+
     const request = this.api.get('/api/v1/catalogue/facts', { query: { model_ids: ids } });
 
-    request.pipe(timeout(FACTS_ANSWER_WITHIN_MS)).subscribe({
+    request.pipe(
+      timeout(FACTS_ANSWER_WITHIN_MS),
+      finalize(() => {
+        if (generation === this.generation) {
+          for (const id of ids) {
+            this.inFlight.delete(id);
+          }
+        }
+      }),
+    ).subscribe({
       next: (answers) => {
         if (generation === this.generation) {
           const arrivedMs = Date.now();

@@ -47,6 +47,8 @@ export class DeviceCopy {
 
   private work: Promise<void>;
 
+  private previewWork = Promise.resolve();
+
   private readonly savingPictures = new Set<string>();
 
   readonly library = this.current.asReadonly();
@@ -94,6 +96,23 @@ export class DeviceCopy {
       await this.storage.keepPreviews(
         new Set(library.models.flatMap((model) => model.preview_file_id ?? [])),
       );
+
+      // Fetch one missing picture at a time without delaying writes to the offline list.
+      this.previewWork = this.previewWork.then(async () => {
+        const wanted = new Set(
+          library.models.flatMap((model) =>
+            model.preview_state === 'ready' && model.preview_file_id ? [model.preview_file_id] : [],
+          ),
+        );
+
+        for (const fileId of wanted) {
+          if (generation !== this.generation) {
+            return;
+          }
+
+          await this.rememberPicture(fileId, false);
+        }
+      });
     });
 
     return this.work;
@@ -204,7 +223,7 @@ export class DeviceCopy {
     return this.storage.readPreview(fileId);
   }
 
-  /** Keep a thumbnail after the browser has loaded it into a visible or nearby tile. */
+  /** Fill a missing thumbnail from the visible tile or the offline copy's background queue. */
   async rememberPicture(fileId: string, retried: boolean): Promise<void> {
     const generation = this.generation;
     const key = `${generation}:${fileId}`;
@@ -233,7 +252,7 @@ export class DeviceCopy {
       }
 
       const url = retried ? `${thumbnailUrl(fileId)}?again=1` : thumbnailUrl(fileId);
-      // The visible image just loaded this URL. Take it from the browser cache if possible.
+      // Reuse an image the browser has already loaded, including a tile's retry.
       const response = await fetch(url, {
         cache: 'force-cache',
         signal: AbortSignal.timeout(30_000),
@@ -261,6 +280,7 @@ export class DeviceCopy {
 
   forget(): Promise<void> {
     this.generation++;
+    this.previewWork = Promise.resolve();
     this.current.set(null);
     this.connection.keptFrom(null);
     this.work = this.work.then(() => this.storage.clear());

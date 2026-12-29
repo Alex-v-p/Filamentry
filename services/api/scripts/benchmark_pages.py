@@ -144,7 +144,8 @@ class Sample:
 @contextmanager
 def test_database(server_url: str, root: Path) -> Iterator[None]:
     name = f"filamentry_benchmark_{uuid4().hex[:12]}"
-    url = make_url(server_url).set(database=name).render_as_string(hide_password=False)
+    target = make_url(server_url).difference_update_query(["dbname"]).set(database=name)
+    url = target.render_as_string(hide_password=False)
     server = create_engine(server_url, isolation_level="AUTOCOMMIT", hide_parameters=True)
 
     try:
@@ -168,6 +169,10 @@ def test_database(server_url: str, root: Path) -> Iterator[None]:
                 os.environ[f"FILAMENTRY_{name_of_folder.upper()}_DIR"] = str(folder)
 
             get_settings.cache_clear()
+            with get_engine().connect() as connection:
+                if connection.scalar(text("SELECT current_database()")) != name:
+                    raise RuntimeError("The connection is not to the disposable benchmark database")
+
             config = Config(str(API_ROOT / "alembic.ini"))
             config.set_main_option("script_location", str(API_ROOT / "migrations"))
             command.upgrade(config, "head")

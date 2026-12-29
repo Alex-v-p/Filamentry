@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { PlanPageStore } from './plan-page-store';
 
 describe('PlanPageStore', () => {
-  it('refreshes live status every five seconds and reads hours every thirty seconds', async () => {
+  it('reads current hours with live status when the accepted plan is unchanged', async () => {
     vi.useFakeTimers();
 
     try {
@@ -24,19 +24,22 @@ describe('PlanPageStore', () => {
 
       TestBed.tick();
       answerPlan();
-      http.expectOne('/api/v1/planner/settings').flush({ version: 1 });
+      http.expectOne('/api/v1/planner/settings').flush({
+        version: 1,
+        weekday_hours: [{ start: '18:00', end: '22:00' }],
+      });
 
-      for (let round = 1; round <= 5; round++) {
+      expect(store.plan.data()?.hours?.version).toBe(1);
+
+      const newHours = [{ start: '19:00', end: '21:00' }];
+      for (let round = 1; round <= 6; round++) {
         await vi.advanceTimersByTimeAsync(5000);
         answerPlan();
-        http.expectNone('/api/v1/planner/settings');
-        expect(store.plan.data()?.hours?.version).toBe(1);
+        http.expectOne('/api/v1/planner/settings').flush({ version: 2, weekday_hours: newHours });
+        expect(store.plan.data()?.hours?.version).toBe(2);
+        expect(store.plan.data()?.hours?.weekday_hours).toEqual(newHours);
       }
 
-      await vi.advanceTimersByTimeAsync(5000);
-      answerPlan();
-      http.expectOne('/api/v1/planner/settings').flush({ version: 2 });
-      expect(store.plan.data()?.hours?.version).toBe(2);
       http.verify();
     } finally {
       TestBed.resetTestingModule();

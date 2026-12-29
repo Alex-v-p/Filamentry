@@ -3,7 +3,7 @@ import { DestroyRef, Injectable, effect, inject, untracked } from '@angular/core
 import { forkJoin, map, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { type Resource, createResource } from '../../../core/data/resource';
+import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { ProjectChanges } from './project-changes';
 import type { AcceptedRow, HoursSettings, PageView } from './page-types';
@@ -34,43 +34,26 @@ export interface PlanPageData {
 export class PlanPageStore {
   private readonly api = inject(ApiClient);
 
-  private hoursReadAt = -Infinity;
-
-  private isStatusRefresh = false;
-
-  readonly plan: Resource<PlanPageData> = createResource<true, PlanPageData>({
+  readonly plan = createResource<true, PlanPageData>({
     params: () => true,
-    load: () => {
-      const previous = this.isStatusRefresh ? untracked(this.plan.data) : undefined;
-
-      return this.api.get('/api/v1/planner/page').pipe(
+    load: () =>
+      this.api.get('/api/v1/planner/page').pipe(
         switchMap((page) => {
           if (page.state !== 'plan') {
             return of({ page, rows: [], platesTotal: 0, hours: null });
           }
 
           const query = { limit: PLATES_AT_ONCE };
-          const cachedHours =
-            previous?.page.plan?.plan_id === page.plan?.plan_id &&
-            Date.now() - this.hoursReadAt < LIST_REFRESH_MS
-              ? previous?.hours
-              : null;
 
+          // Settings can change without replacing the accepted plan.
           return forkJoin([
             this.api.get('/api/v1/planner/plates', { query }),
-            cachedHours ? of(cachedHours) : this.api.get('/api/v1/planner/settings'),
+            this.api.get('/api/v1/planner/settings'),
           ]).pipe(
-            map(([plates, hours]) => {
-              if (!cachedHours) {
-                this.hoursReadAt = Date.now();
-              }
-
-              return { page, rows: plates.items, platesTotal: plates.total, hours };
-            }),
+            map(([plates, hours]) => ({ page, rows: plates.items, platesTotal: plates.total, hours })),
           );
         }),
-      );
-    },
+      ),
     keepPrevious: true,
   });
 
@@ -82,15 +65,10 @@ export class PlanPageStore {
 
     let waited = 0;
 
-    const refresh = (statusOnly = false) => {
+    const refresh = () => {
       if (document.visibilityState !== 'hidden' && !this.plan.busy()) {
         waited = 0;
-        this.isStatusRefresh = statusOnly;
-        try {
-          this.plan.reload();
-        } finally {
-          this.isStatusRefresh = false;
-        }
+        this.plan.reload();
       }
     };
 
@@ -100,17 +78,15 @@ export class PlanPageStore {
       const isRunning = this.plan.data()?.page.state === 'plan';
 
       if (isRunning || waited >= LIST_REFRESH_MS) {
-        refresh(isRunning);
+        refresh();
       }
     }, STATUS_REFRESH_MS);
 
-    const onVisibility = () => refresh();
-
-    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', refresh);
 
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', refresh);
     });
 
     effect(() => {
