@@ -317,20 +317,23 @@ def last_ended_print(session: Session, *, simulated: bool) -> UUID | None:
 
 def has_confirmed_print_since(session: Session, source: SourceState, since: datetime) -> bool:
     """Whether a print of this source started at or after the given time and was confirmed."""
-    return session.scalar(
-        select(Attempt.id)
-        .where(
-            Attempt.started_at >= since,
-            Attempt.ended_by.is_not(None),
-            Attempt.usage_confirmed.is_(True),
-            Attempt.origin != AttemptOrigin.IMPORTED,
-            Attempt.merged_into_id.is_(None),
-            Attempt.removed_at.is_(None),
-            Attempt.simulated.is_(source.kind is SourceKind.DEMO),
-            or_(Attempt.printer_id == source.printer_id, Attempt.printer_id.is_(None)),
+    return (
+        session.scalar(
+            select(Attempt.id)
+            .where(
+                Attempt.started_at >= since,
+                Attempt.ended_by.is_not(None),
+                Attempt.usage_confirmed.is_(True),
+                Attempt.origin != AttemptOrigin.IMPORTED,
+                Attempt.merged_into_id.is_(None),
+                Attempt.removed_at.is_(None),
+                Attempt.simulated.is_(source.kind is SourceKind.DEMO),
+                or_(Attempt.printer_id == source.printer_id, Attempt.printer_id.is_(None)),
+            )
+            .limit(1)
         )
-        .limit(1)
-    ) is not None
+        is not None
+    )
 
 
 def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:

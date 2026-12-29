@@ -8,7 +8,13 @@ type Plans = components['schemas']['PlansOfPrintOut'];
 
 type PlanThen = components['schemas']['PlanThenOut'];
 
-function row(plan: PlanThen, lead: string, isRunning: boolean, now: number, fullDemoDates: boolean) {
+function row(
+  plan: PlanThen,
+  lead: string,
+  isRunning: boolean,
+  now: number,
+  fullDemoDates: boolean,
+) {
   const date = calendarDate(plan.accepted_at, now, {
     weekday: false,
     full: plan.is_demo && fullDemoDates,

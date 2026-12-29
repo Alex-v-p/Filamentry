@@ -224,7 +224,9 @@ def test_only_spools_that_may_have_been_used_keep_their_slot_after_confirmation(
     )
     assert saved.status_code == 200, saved.text
     [original] = [
-        line for line in saved.json()["usage_lines"] if line["spool_id"] == str(scene.spools["Black C"])
+        line
+        for line in saved.json()["usage_lines"]
+        if line["spool_id"] == str(scene.spools["Black C"])
     ]
     assert (None if original["grams"] is None else Decimal(original["grams"])) == (
         None if grams is None else Decimal(grams)
