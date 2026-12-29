@@ -128,7 +128,9 @@ def test_proxy_size_refusal_seals_the_drop_and_leaves_existing_receipts_alone(
     assert refusal.status_code == 201, refusal.text
     result = refusal.json()
     assert (result["stored"], result["reason_code"], result["measured"]) == (
-        False, "file_too_large", 1_400_000_000,
+        False,
+        "file_too_large",
+        1_400_000_000,
     )
     assert result["reason"]
     assert proxy_refused(rejected, "large.3mf").json() == result
@@ -344,9 +346,12 @@ def test_renaming_a_model_before_reading_keeps_its_plates_and_prevents_batch_und
     assert parsed_plate["total_grams"] == "12.345"
     assert parsed_plate["estimate_provenance"] == "slicer"
     assert client.get(f"{IMPORTS}/files/{receipt['id']}").json()["status"] == "added"
-    assert client.post(
-        f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
-    ).status_code == 409
+    assert (
+        client.post(
+            f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
+        ).status_code
+        == 409
+    )
 
 
 def test_enrichment_conflict_preserves_parsed_facts_for_review(
@@ -372,7 +377,9 @@ def test_enrichment_conflict_preserves_parsed_facts_for_review(
     import_url = f"{IMPORTS}/files/{receipt['id']}"
     review = client.get(import_url).json()
     assert (review["status"], review["reason_code"], review["found"]["plates"]) == (
-        "not_read", "model_changed", 1,
+        "not_read",
+        "model_changed",
+        1,
     )
     assert client.get(f"{IMPORTS}/drops/{drop}").json()["review"] == 1
     assert client.get(f"{IMPORTS}/models/{model_id}/plates").json()["plates"] == []

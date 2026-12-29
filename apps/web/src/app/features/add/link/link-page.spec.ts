@@ -141,10 +141,12 @@ describe('LinkPage', () => {
     document.querySelector('main')!.append(again.nativeElement);
     await settle();
 
-    expect(again.nativeElement.querySelector('textarea').value).toBe('Allow space behind the guard.');
-    expect(again.nativeElement.querySelector('a[href="/models/existing"]')?.textContent?.trim()).toBe(
-      'Open',
+    expect(again.nativeElement.querySelector('textarea').value).toBe(
+      'Allow space behind the guard.',
     );
+    expect(
+      again.nativeElement.querySelector('a[href="/models/existing"]')?.textContent?.trim(),
+    ).toBe('Open');
 
     await press('Save another copy');
     const copy = http.expectOne(MODELS);
