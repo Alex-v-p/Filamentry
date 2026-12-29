@@ -119,7 +119,11 @@ describe('ProposalPage', () => {
     const [request, ...more] = http.match(ACCEPT);
 
     expect(more).toEqual([]);
-    expect(request.request.body).toEqual({ basis: 'basis-1', feasible_only: true, printed_before: [] });
+    expect(request.request.body).toEqual({
+      basis: 'basis-1',
+      feasible_only: true,
+      printed_before: [],
+    });
 
     request.flush({ event_id: 'event-1', reserved_g: '64' });
     await settle();

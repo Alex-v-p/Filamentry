@@ -64,7 +64,9 @@ export class FigureFields {
   );
 
   readonly isChanged = computed(() =>
-    Boolean(this.hours() || this.minutes() || Object.values(this.grams()).some((one) => one.trim())),
+    Boolean(
+      this.hours() || this.minutes() || Object.values(this.grams()).some((one) => one.trim()),
+    ),
   );
 
   readonly issues = computed<SubmitIssue[]>(() => {

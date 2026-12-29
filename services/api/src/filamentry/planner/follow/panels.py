@@ -208,9 +208,7 @@ class _Panels:
             return _panel(
                 PanelCode.GRAMS_MISSING,
                 f"{who} waits for a weight",
-                [
-                    "Filament used is unknown. Weigh the spool or enter grams to update stock."
-                ],
+                ["Filament used is unknown. Weigh the spool or enter grams to update stock."],
                 plates=[self._names.plate(one.run.run_id)],
                 spools=spools,
                 attempt_id=one.attempt.attempt_id,

@@ -130,10 +130,12 @@ export class EstimateForm {
       return issues;
     }
     const first = plate.lines.find((line) => line.isUsed);
-    return [{
-      field: first ? this.gramsKey(plate, first) : this.timeKey(plate),
-      message: 'Enter the grams of a colour or the print time.',
-    }];
+    return [
+      {
+        field: first ? this.gramsKey(plate, first) : this.timeKey(plate),
+        message: 'Enter the grams of a colour or the print time.',
+      },
+    ];
   });
 
   protected gramsKey(plate: PlateTyping, line: EstimateLine): string {

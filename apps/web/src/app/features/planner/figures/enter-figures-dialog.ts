@@ -20,7 +20,15 @@ export interface EnterFiguresData {
 
 @Component({
   selector: 'app-planner-enter-figures-dialog',
-  imports: [Button, FigureFields, SubmitFeedbackDirective, SubmitSummary, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    FigureFields,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame
       [appSubmitFeedback]="feedback"

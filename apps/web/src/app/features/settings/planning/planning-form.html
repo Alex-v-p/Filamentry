@@ -1,4 +1,9 @@
-<form #edit="appEditForm" class="col g48" [appEditForm]="editForm" [saveUnavailable]="connection.isOffline()">
+<form
+  #edit="appEditForm"
+  class="col g48"
+  [appEditForm]="editForm"
+  [saveUnavailable]="connection.isOffline()"
+>
   <section class="col g24" aria-labelledby="hours">
     <div class="col g4">
       <!-- On a phone the bar at the top already names the page. -->

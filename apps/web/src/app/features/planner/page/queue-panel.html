@@ -41,7 +41,12 @@
             } @else {
               Grams unknown
             }
-            · {{ card.row.duration_s === null ? 'Time unknown' : '≈' + formatDuration(card.row.duration_s) }}
+            ·
+            {{
+              card.row.duration_s === null
+                ? 'Time unknown'
+                : '≈' + formatDuration(card.row.duration_s)
+            }}
             @if (card.row.state === 'ready' && card.row.starts_at) {
               · ≈{{ formatWhen(card.row.starts_at) }}
             }
@@ -50,35 +55,62 @@
             }
           </p>
 
-          <p class="s">
-            Done records {{ doneText() }}.
-          </p>
+          <p class="s">Done records {{ doneText() }}.</p>
 
           @if (!card.plateId) {
             <p>Check the project before recording this print. The plate name is missing.</p>
           } @else {
             <div class="row wrap g8">
-              @if (!card.attempt && card.row.state !== 'running' && !card.row.reasons.includes('Result still open.')) {
-                <button appButton class="min-h-11" (click)="choose(card, 'started', $any($event.currentTarget))">
+              @if (
+                !card.attempt &&
+                card.row.state !== 'running' &&
+                !card.row.reasons.includes('Result still open.')
+              ) {
+                <button
+                  appButton
+                  class="min-h-11"
+                  (click)="choose(card, 'started', $any($event.currentTarget))"
+                >
                   Started
                 </button>
               }
 
-              <button appButton class="min-h-11" kind="primary" (click)="choose(card, 'good', $any($event.currentTarget))">
+              <button
+                appButton
+                class="min-h-11"
+                kind="primary"
+                (click)="choose(card, 'good', $any($event.currentTarget))"
+              >
                 Done
               </button>
-              <button appButton class="min-h-11" (click)="choose(card, 'failed', $any($event.currentTarget))">
+              <button
+                appButton
+                class="min-h-11"
+                (click)="choose(card, 'failed', $any($event.currentTarget))"
+              >
                 Failed
               </button>
-              <button appButton class="min-h-11" (click)="choose(card, 'change', $any($event.currentTarget))">
+              <button
+                appButton
+                class="min-h-11"
+                (click)="choose(card, 'change', $any($event.currentTarget))"
+              >
                 Change
               </button>
               @if (card.row.state !== 'running' && card.row.run_id && !card.attempt) {
-                <button appButton class="min-h-11" (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))">
+                <button
+                  appButton
+                  class="min-h-11"
+                  (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))"
+                >
                   Choose spool
                 </button>
                 @if (card.row.duration_s === null || card.row.estimate_g === null) {
-                  <button appButton class="min-h-11" (click)="enter(card, $any($event.currentTarget))">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="enter(card, $any($event.currentTarget))"
+                  >
                     Enter estimate
                   </button>
                 }
@@ -97,13 +129,27 @@
               <div class="col g8">
                 <p>{{ plateName(plate.plate) }} · {{ part.name ?? 'Part' }}</p>
                 <div class="row wrap g8">
-                  <button appButton class="min-h-11" [saving]="saving()" (click)="fit(plate, part.part_id, 'fits')">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    [saving]="saving()"
+                    (click)="fit(plate, part.part_id, 'fits')"
+                  >
                     Fits
                   </button>
-                  <button appButton class="min-h-11" [saving]="saving()" (click)="fit(plate, part.part_id, 'does_not_fit')">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    [saving]="saving()"
+                    (click)="fit(plate, part.part_id, 'does_not_fit')"
+                  >
                     Doesn’t fit
                   </button>
-                  <a class="btn min-h-11" [routerLink]="links.fitCheck" [queryParams]="{ plate: plate.plate.plate_id }">
+                  <a
+                    class="btn min-h-11"
+                    [routerLink]="links.fitCheck"
+                    [queryParams]="{ plate: plate.plate.plate_id }"
+                  >
                     More
                   </a>
                 </div>
@@ -114,22 +160,35 @@
       }
 
       @if (savedFit(); as plateId) {
-        <a class="btn min-h-11 self-start" [routerLink]="links.fitCheck" [queryParams]="{ plate: plateId }">
+        <a
+          class="btn min-h-11 self-start"
+          [routerLink]="links.fitCheck"
+          [queryParams]="{ plate: plateId }"
+        >
           Change fit answer
         </a>
       }
 
       @if (others().length) {
         <details>
-          <summary class="min-h-11 cursor-pointer py-3">More plates ({{ others().length }})</summary>
+          <summary class="min-h-11 cursor-pointer py-3">
+            More plates ({{ others().length }})
+          </summary>
 
           @for (card of others(); track card.row.run_id ?? card.row.item_id) {
             <div class="col g8 border-t border-line py-3">
               <b>{{ card.title }} <app-demo-mark [demo]="card.demo" /></b>
               <p>{{ card.row.reasons.join(' ') || 'Ready' }}</p>
               <p class="s m">
-                {{ card.row.estimate_g === null ? 'Grams unknown' : '≈' + card.row.estimate_g + ' g' }} ·
-                {{ card.row.duration_s === null ? 'Time unknown' : '≈' + formatDuration(card.row.duration_s) }}
+                {{
+                  card.row.estimate_g === null ? 'Grams unknown' : '≈' + card.row.estimate_g + ' g'
+                }}
+                ·
+                {{
+                  card.row.duration_s === null
+                    ? 'Time unknown'
+                    : '≈' + formatDuration(card.row.duration_s)
+                }}
                 @if (card.row.reserved_g !== null) {
                   · {{ card.row.reserved_g }} g held
                 }
@@ -137,18 +196,34 @@
               @if (card.row.run_id && card.plateId) {
                 <div class="row wrap g8">
                   @if (!card.attempt && !card.row.reasons.includes('Result still open.')) {
-                    <button appButton class="min-h-11" (click)="choose(card, 'started', $any($event.currentTarget))">
+                    <button
+                      appButton
+                      class="min-h-11"
+                      (click)="choose(card, 'started', $any($event.currentTarget))"
+                    >
                       Started
                     </button>
                   }
-                  <button appButton class="min-h-11" (click)="choose(card, 'change', $any($event.currentTarget))">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="choose(card, 'change', $any($event.currentTarget))"
+                  >
                     More
                   </button>
-                  <button appButton class="min-h-11" (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))"
+                  >
                     Choose spool
                   </button>
                   @if (card.row.duration_s === null || card.row.estimate_g === null) {
-                    <button appButton class="min-h-11" (click)="enter(card, $any($event.currentTarget))">
+                    <button
+                      appButton
+                      class="min-h-11"
+                      (click)="enter(card, $any($event.currentTarget))"
+                    >
                       Enter estimate
                     </button>
                   }
@@ -160,7 +235,11 @@
       }
 
       @if (plan.data()?.page.state === 'plan') {
-        <button appButton class="min-h-11 self-start" (click)="menu.remove($any($event.currentTarget))">
+        <button
+          appButton
+          class="min-h-11 self-start"
+          (click)="menu.remove($any($event.currentTarget))"
+        >
           Remove schedule
         </button>
       }

@@ -32,7 +32,10 @@
       <div [appSubmitFeedback]="feedback">
         <div appSubmitField="plates">
           @for (one of view.plates; track one.plate.run_id) {
-            <section class="col g16 border-t border-line py-6" [attr.aria-label]="plateName(one.plate)">
+            <section
+              class="col g16 border-t border-line py-6"
+              [attr.aria-label]="plateName(one.plate)"
+            >
               <div>
                 <h2 class="t2">{{ plateName(one.plate) }}</h2>
 
@@ -87,7 +90,6 @@
                           </button>
                         }
                       </div>
-
                     </div>
 
                     <div class="col g8 max-w-[420px]" appSubmitField="ready">
@@ -111,7 +113,6 @@
               }
             </section>
           }
-
         </div>
         @if (openPlates().length > 0) {
           @if (showsMoves()) {
@@ -186,53 +187,25 @@
           <app-submit-summary [feedback]="feedback" />
           <div class="row g12 wrap mt-6">
             @if (allFit()) {
-              <button
-                appButton
-                kind="primary"
-                [saving]="saving()"
-                (click)="submit()"
-              >
+              <button appButton kind="primary" [saving]="saving()" (click)="submit()">
                 {{ openPlates().length === 1 ? 'Save, it fits' : 'Save, both fit' }}
               </button>
             } @else if (showsMoves()) {
               @if (moves().kind === 'changed') {
-                <button
-                  appButton
-                  kind="primary"
-                  (click)="calculateAgain()"
-                >
-                  Calculate again
-                </button>
+                <button appButton kind="primary" (click)="calculateAgain()">Calculate again</button>
               } @else {
-                <button
-                  appButton
-                  kind="primary"
-                  [saving]="saving()"
-                  (click)="submit(true)"
-                >
+                <button appButton kind="primary" [saving]="saving()" (click)="submit(true)">
                   Accept new plan
                 </button>
               }
 
-              <button appButton [saving]="saving()" (click)="submit()">
-                Save the answer only
-              </button>
+              <button appButton [saving]="saving()" (click)="submit()">Save the answer only</button>
             } @else if (hasSeveralMisfits()) {
-              <button
-                appButton
-                kind="primary"
-                [saving]="saving()"
-                (click)="submit()"
-              >
+              <button appButton kind="primary" [saving]="saving()" (click)="submit()">
                 Save the answer only
               </button>
             } @else {
-              <button
-                appButton
-                kind="primary"
-                [saving]="saving()"
-                (click)="submit()"
-              >
+              <button appButton kind="primary" [saving]="saving()" (click)="submit()">
                 Save answers
               </button>
             }

@@ -109,14 +109,19 @@ describe('PlateMenus', () => {
   it('chooses a matching spool in two taps, with no comparison or reservation', async () => {
     const origin = document.body.appendChild(document.createElement('button'));
     const row = { ...ROW, status: 'planned' } as ServerRow;
-    origin.addEventListener('click', () => void TestBed.inject(PlateMenus).chooseSpool([row], origin));
+    origin.addEventListener(
+      'click',
+      () => void TestBed.inject(PlateMenus).chooseSpool([row], origin),
+    );
     origin.click();
     await answer(http, '/api/v1/planner/plates/run-1/spools', {
       plates: [ROW.plate],
-      groups: [{
-        ...BLACK,
-        choices: [spool('a', 'Black', 'fits', true), spool('b', 'Black', 'fits')],
-      }],
+      groups: [
+        {
+          ...BLACK,
+          choices: [spool('a', 'Black', 'fits', true), spool('b', 'Black', 'fits')],
+        },
+      ],
       none_holds_all: false,
       without_sample_spools: 0,
     });

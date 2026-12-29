@@ -333,7 +333,9 @@ describe('AcceptedPlan', () => {
     });
     fixture.detectChanges();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Times use another printer clock');
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'Times use another printer clock',
+    );
   });
 
   it('says what to do next and keeps unknown times unknown', () => {

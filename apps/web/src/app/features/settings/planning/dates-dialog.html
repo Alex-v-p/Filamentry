@@ -1,4 +1,9 @@
-<form #edit="appEditForm" novalidate [appEditForm]="editForm" [saveUnavailable]="connection.isOffline()">
+<form
+  #edit="appEditForm"
+  novalidate
+  [appEditForm]="editForm"
+  [saveUnavailable]="connection.isOffline()"
+>
   <app-surface-frame [unsaved]="unsaved()">
     <div class="col g16">
       <app-segmented-field
@@ -54,13 +59,7 @@
       {{ editForm.noAnswer() ? 'Close' : 'Cancel' }}
     </button>
 
-    <button
-      surfaceMain
-      appButton
-      kind="primary"
-      type="submit"
-      [saving]="editForm.saving()"
-    >
+    <button surfaceMain appButton kind="primary" type="submit" [saving]="editForm.saving()">
       {{ submitText }}
     </button>
   </app-surface-frame>

@@ -35,7 +35,11 @@ const NOTICES: Partial<Record<Outcome, Notice>> = {
     text: 'Calculate again, so the grams are right.',
     action: 'again',
   },
-  nothing_to_plan: { title: 'No schedule yet', text: 'Check the waiting plates in your queue.', action: null },
+  nothing_to_plan: {
+    title: 'No schedule yet',
+    text: 'Check the waiting plates in your queue.',
+    action: null,
+  },
   no_plan: {
     title: 'No plan is possible',
     text: 'A rule you set can’t be kept for one of the plates.',

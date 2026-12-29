@@ -104,15 +104,19 @@ describe('PlannerPage', () => {
     const { forecast } = makeQuickFixtures();
     const run = forecast.next_run_id!;
 
-    await answer([{
-      ...item('Box'),
-      plates: [{
-        plate_id: 'p',
-        name: 'Clip',
-        number: '01',
-        prints: [{ run_id: run, copy_number: 1, is_demo: false, is_waiting: true, spools: [] }],
-      }],
-    }]);
+    await answer([
+      {
+        ...item('Box'),
+        plates: [
+          {
+            plate_id: 'p',
+            name: 'Clip',
+            number: '01',
+            prints: [{ run_id: run, copy_number: 1, is_demo: false, is_waiting: true, spools: [] }],
+          },
+        ],
+      },
+    ]);
     http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
     await vi.advanceTimersByTimeAsync(0);
     fixture.detectChanges();
@@ -126,10 +130,12 @@ describe('PlannerPage', () => {
     buttons.find((one) => one.textContent?.trim() === label)!.click();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(port.calls).toEqual([{
-      input: { use: 'log', about: { plannedRunId: run, plateId: 'p', name: 'Clip' } },
-      action,
-    }]);
+    expect(port.calls).toEqual([
+      {
+        input: { use: 'log', about: { plannedRunId: run, plateId: 'p', name: 'Clip' } },
+        action,
+      },
+    ]);
     http.expectNone('/api/v1/planner/calculations');
   });
 
@@ -144,13 +150,15 @@ describe('PlannerPage', () => {
     await vi.advanceTimersByTimeAsync(0);
     fixture.detectChanges();
     http.expectOne('/api/v1/planner/fit').flush({
-      plates: [{
-        plate: { run_id: 'test', plate_id: 'p', name: 'Clip' },
-        parts: [{ part_id: 'part', name: 'Pin', answer: null }],
-        can_answer: true,
-        note: null,
-        photo_id: null,
-      }],
+      plates: [
+        {
+          plate: { run_id: 'test', plate_id: 'p', name: 'Clip' },
+          parts: [{ part_id: 'part', name: 'Pin', answer: null }],
+          can_answer: true,
+          note: null,
+          photo_id: null,
+        },
+      ],
     });
     await vi.advanceTimersByTimeAsync(0);
     fixture.detectChanges();
@@ -159,12 +167,14 @@ describe('PlannerPage', () => {
     buttons.find((one) => one.textContent?.trim() === label)!.click();
     await vi.advanceTimersByTimeAsync(0);
     const save = http.expectOne('/api/v1/planner/fit');
-    expect(save.request.body.plates).toEqual([{
-      run_id: 'test',
-      parts: [{ part_id: 'part', answer: answerFit }],
-      note: null,
-      photo_id: null,
-    }]);
+    expect(save.request.body.plates).toEqual([
+      {
+        run_id: 'test',
+        parts: [{ part_id: 'part', answer: answerFit }],
+        note: null,
+        photo_id: null,
+      },
+    ]);
     http.expectNone('/api/v1/planner/previews');
   });
 

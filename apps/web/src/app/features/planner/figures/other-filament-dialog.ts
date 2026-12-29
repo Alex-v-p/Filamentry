@@ -45,7 +45,16 @@ export interface OtherFilamentData {
 
 @Component({
   selector: 'app-planner-other-filament-dialog',
-  imports: [Button, FigureFields, SubmitFeedbackDirective, SubmitSummary, RouterLink, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    FigureFields,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    RouterLink,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame
       [appSubmitFeedback]="feedback"

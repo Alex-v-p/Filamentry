@@ -34,7 +34,9 @@ export class FinishedPlan {
   protected readonly heading = computed(() => {
     const waiting = this.page().left_out;
 
-    return waiting ? `Scheduled plates finished · ${waiting} still waiting` : 'Scheduled plates finished';
+    return waiting
+      ? `Scheduled plates finished · ${waiting} still waiting`
+      : 'Scheduled plates finished';
   });
 
   protected readonly text = computed(() => {

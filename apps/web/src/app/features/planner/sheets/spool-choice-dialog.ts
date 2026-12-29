@@ -8,7 +8,13 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { RadioField, SubmitFeedback, SubmitFeedbackDirective, SubmitSummary, type Choice } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+  type Choice,
+} from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import type { DraftChange } from '../messages/draft-changes';
 import { plateName, spoolName } from '../plates/plate-row';
@@ -91,7 +97,9 @@ export function refusalOf(choice: SpoolChoice, isOnePlate = false): string | und
     case 'too_little':
       return choice.needed_g === null
         ? 'Enter the plate grams first'
-        : choice.short_g ? `${gramsUp(choice.short_g)} short` : 'Too little filament';
+        : choice.short_g
+          ? `${gramsUp(choice.short_g)} short`
+          : 'Too little filament';
 
     case 'in_use':
       return spoolInUseText('in_use', choice.in_use_by);
@@ -123,9 +131,21 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
 
 @Component({
   selector: 'app-planner-spool-choice-dialog',
-  imports: [Button, PreviewLines, RadioField, SubmitFeedbackDirective, SubmitSummary, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    PreviewLines,
+    RadioField,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
-    <app-surface-frame [appSubmitFeedback]="feedback" [unsaved]="isChanged() ? 'You haven’t saved this choice.' : null">
+    <app-surface-frame
+      [appSubmitFeedback]="feedback"
+      [unsaved]="isChanged() ? 'You haven’t saved this choice.' : null"
+    >
       @if (spools.data(); as view) {
         <p class="s m">{{ names() }}</p>
 
@@ -165,8 +185,12 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
 
       <app-submit-summary surfaceNote [feedback]="feedback" />
 
-      @if (groups().length && spools.data()?.none_holds_all === false && (!direct() || isChanged())) {
-        <button appButton surfaceMain kind="primary" (click)="feedback.submit()">Compare plans</button>
+      @if (
+        groups().length && spools.data()?.none_holds_all === false && (!direct() || isChanged())
+      ) {
+        <button appButton surfaceMain kind="primary" (click)="feedback.submit()">
+          Compare plans
+        </button>
       }
 
       @if (spools.status() === 'failed' && refused() === null) {

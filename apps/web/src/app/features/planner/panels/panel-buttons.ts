@@ -72,16 +72,10 @@ export function panelButtons(panel: PanelView): PanelButton[] {
         : [];
     case 'print_outside':
       return attemptId
-        ? [
-            { text: 'Link to a plate', command: { kind: 'link_print', attemptId } },
-          ]
+        ? [{ text: 'Link to a plate', command: { kind: 'link_print', attemptId } }]
         : [];
     case 'print_outside_linked':
-      return attemptId
-        ? [
-            { text: 'Open the print', link: printerLinks.print(attemptId) },
-          ]
-        : [];
+      return attemptId ? [{ text: 'Open the print', link: printerLinks.print(attemptId) }] : [];
     case 'away':
       return [newPlan('rules'), { text: 'Hours and rules', link: plannerLinks.rules }];
     case 'rule_broken':

@@ -59,10 +59,12 @@ export class QueuePanel {
   protected readonly formatDuration = formatDuration;
   protected readonly plateMenus = inject(PlateMenus);
   protected formatWhen(value: string): string {
-    return formatWhen(value, Date.parse(this.plan.data()!.page.now), {
-      style: 'moment',
-      withTime: true,
-    })?.text ?? 'time unknown';
+    return (
+      formatWhen(value, Date.parse(this.plan.data()!.page.now), {
+        style: 'moment',
+        withTime: true,
+      })?.text ?? 'time unknown'
+    );
   }
   protected readonly plateName = plateName;
 
@@ -76,11 +78,11 @@ export class QueuePanel {
   protected readonly check = createResource({
     params: () => {
       const open = this.plan.data()?.page.open_fit_checks;
-      const waiting = this.forecast.data()?.rows.some((row) =>
-        row.reasons.some((reason) => reason.includes('fit check')),
-      );
+      const waiting = this.forecast
+        .data()
+        ?.rows.some((row) => row.reasons.some((reason) => reason.includes('fit check')));
 
-      return open || waiting ? this.plan.updatedAt() ?? undefined : undefined;
+      return open || waiting ? (this.plan.updatedAt() ?? undefined) : undefined;
     },
     load: () => this.api.get('/api/v1/planner/fit'),
   });
@@ -141,7 +143,7 @@ export class QueuePanel {
         attempt: one?.attempt_id ?? null,
         spools: spools?.length
           ? spools
-          : one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? [],
+          : (one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? []),
         pieces: one?.pieces ?? null,
       };
     });
@@ -222,13 +224,12 @@ export class QueuePanel {
       this.forecast.reload();
       return;
     }
-    const input: ResultFormInput =
-      card.attempt
-        ? { use: 'confirm', printId: card.attempt }
-        : {
-            use: 'log',
-            about: { plannedRunId: card.row.run_id!, plateId: card.plateId, name: card.name },
-          };
+    const input: ResultFormInput = card.attempt
+      ? { use: 'confirm', printId: card.attempt }
+      : {
+          use: 'log',
+          about: { plannedRunId: card.row.run_id!, plateId: card.plateId, name: card.name },
+        };
 
     const result =
       action === 'change'
