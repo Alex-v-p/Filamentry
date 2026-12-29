@@ -77,10 +77,12 @@ describe('saving in the weigh panel', () => {
     );
     await page.settle();
     await page.press('Use 23 g');
-    page.http.expectOne('/api/v1/filament/weigh-ins/weigh-in-1/apply').flush(
-      problemBody('print_not_measured', 409, 'Check the print’s grams.'),
-      { status: 409, statusText: 'Conflict' },
-    );
+    page.http
+      .expectOne('/api/v1/filament/weigh-ins/weigh-in-1/apply')
+      .flush(problemBody('print_not_measured', 409, 'Check the print’s grams.'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
     await page.settle();
     expect(page.finished).toBe(0);
     expect(page.element.textContent).toContain('Weight saved');

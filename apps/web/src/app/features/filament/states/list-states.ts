@@ -17,8 +17,8 @@ import { filamentLinks } from '../data/filament-links';
       <h2 class="t2">Add your first spool</h2>
 
       <p>
-        Save it now and we’ll give it a name and a code. You can add the material, colour and
-        weight later.
+        Save it now and we’ll give it a name and a code. You can add the material, colour and weight
+        later.
       </p>
 
       <a

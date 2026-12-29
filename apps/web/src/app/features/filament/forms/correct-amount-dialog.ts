@@ -128,7 +128,6 @@ const LONGEST_NOTE = 200;
             />
           }
 
-
           @if (isTooMuch()) {
             <button type="button" class="btn sm self-start" (click)="weighInstead()">
               Weigh instead
