@@ -8,7 +8,8 @@ from filamentry.planner.engine.calendar import Calendar, to_seconds
 from filamentry.planner.engine.horizon import build_calendar, reaches_far_enough
 from filamentry.planner.engine.input_checks import check
 from filamentry.planner.engine.matching import is_accepted
-from filamentry.planner.engine.material import Need, Stock, to_mg_down, to_mg_up
+from filamentry.planner.engine.material import Fit, Need, Stock, check_fit, to_mg_down, to_mg_up
+from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.run_rules import (
     can_print,
     may_switch,
@@ -38,6 +39,8 @@ class Prepared:
         check(problem)
 
         self.problem = problem
+        self._fits: dict[frozenset[str], Fit] = {}
+        self._needs: dict[str, tuple[Need, ...]] = {}
         self.start = to_seconds(problem.as_of)
         self.runs = {run.id: run for run in sorted(problem.runs, key=lambda run: run.id)}
         self.printers = tuple(sorted(problem.printers, key=lambda printer: printer.id))
@@ -246,36 +249,53 @@ class Prepared:
 
     def needs(self, run_ids: Iterable[str]) -> list[Need]:
         """Filament of runs whose amounts are known. Channels that use nothing need no spool."""
+        return [need for run_id in sorted(run_ids) for need in self._needs_of(run_id)]
+
+    def fit(self, run_ids: Iterable[str], meter: Meter) -> Fit:
+        """Only reuse proofs for this exact stock, pins and set of runs."""
+        key = frozenset(run_ids)
+        if key in self._fits:
+            return self._fits[key]
+
+        answer = check_fit(self.needs(key), self.capacities, meter)
+        if answer is not Fit.UNDECIDED and len(self._fits) < 4096:
+            self._fits[key] = answer
+
+        return answer
+
+    def _needs_of(self, run_id: str) -> tuple[Need, ...]:
+        if run_id in self._needs:
+            return self._needs[run_id]
+
         needs: list[Need] = []
+        run = self.runs[run_id]
+        slots = max((printer.channel_count for printer in self.printers_for(run)), default=1)
 
-        for run_id in sorted(run_ids):
-            run = self.runs[run_id]
-            slots = max((printer.channel_count for printer in self.printers_for(run)), default=1)
+        for need in run.channels:
+            if need.reserve_g is None or need.grams is None:
+                if run.waits_for_slice:
+                    continue  # nothing is held until the new slice says how much
 
-            for need in run.channels:
-                if need.reserve_g is None or need.grams is None:
-                    if run.waits_for_slice:
-                        continue  # nothing is held until the new slice says how much
+                raise ValueError(f"run {run_id} has unknown grams")
 
-                    raise ValueError(f"run {run_id} has unknown grams")
+            if need.reserve_g == 0:
+                continue
 
-                if need.reserve_g == 0:
-                    continue
-
-                needs.append(
-                    Need(
-                        run_id=run_id,
-                        channel=need.channel,
-                        reserve_mg=to_mg_up(need.reserve_g),
-                        estimate_mg=to_mg_up(need.grams),
-                        spools=self.accepted_spools(run, need),
-                        may_switch=may_switch(run, need),
-                        most_spools=slots,
-                        held=self.held.get((run_id, need.channel), ()),
-                    )
+            needs.append(
+                Need(
+                    run_id=run_id,
+                    channel=need.channel,
+                    reserve_mg=to_mg_up(need.reserve_g),
+                    estimate_mg=to_mg_up(need.grams),
+                    spools=self.accepted_spools(run, need),
+                    may_switch=may_switch(run, need),
+                    most_spools=slots,
+                    held=self.held.get((run_id, need.channel), ()),
                 )
+            )
 
-        return needs
+        self._needs[run_id] = tuple(needs)
+        return self._needs[run_id]
 
     def active_on(self, printer_id: str) -> ActiveRun | None:
         return next((run for run in self.problem.active if run.printer_id == printer_id), None)

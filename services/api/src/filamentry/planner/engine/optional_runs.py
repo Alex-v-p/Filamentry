@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import NamedTuple
 
-from filamentry.planner.engine.material import Fit, check_fit
+from filamentry.planner.engine.material import Fit
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.types import GateState
@@ -275,8 +275,7 @@ class _Questions:
         return self._answers[key]
 
     def _ask(self, run_ids: set[str]) -> Lateness:
-        needs = self._prepared.needs(run_ids)
-        fit = check_fit(needs, self._prepared.capacities, self._meter.part(self._steps))
+        fit = self._prepared.fit(run_ids, self._meter.part(self._steps))
 
         if fit is not Fit.FITS:
             return Lateness(None, fit is Fit.IMPOSSIBLE)

@@ -25,7 +25,9 @@ from filamentry.planner.engine.timing import (
 )
 from filamentry.planner.engine.turns import Turns
 
-# Even without budget this many partial plans go on, so that a plan is usually found.
+# Small searches can finish a narrow layer even with a tiny step allowance. Larger ones
+# start with a single path and use a strict work limit for improvements.
+_SMALL_SEARCH = 12
 _NARROWEST_SEARCH = 24
 
 
@@ -49,13 +51,69 @@ class TimelineSearch:
         self._meter = meter
         self._limits = limits
         self._to_beat = to_beat
+        self._skipped = False
+        self._try_later = to_beat is not None
+        self._large = len(timing.jobs) > _SMALL_SEARCH
         self._moves = Moves(timing, aim, limits)
         self._turns = Turns(timing, self._moves)
         self._count_order = timing.count_order and aim is Aim.DETAILS
         self._twin_before = twins(timing)
         self._kind = kinds(timing)
+        distinct = sum(not bit for bit in self._twin_before.values())
+        # Estimate branches along a path. Many copies of a few distinct jobs can
+        # still be searched exactly without cutting the later window choices.
+        self._many_orders = distinct * len(timing.jobs) > _SMALL_SEARCH**2
 
     def run(self) -> SearchOutcome:
+        seed = None
+        if self._large and self._aim is Aim.FASTEST and not self._try_later:
+            seed = self._greedy()
+            if seed is not None:
+                self._to_beat = (seed.late, seed.nights, seed.finish)
+
+        outcome = self._improve()
+        if seed is None or outcome.complete:
+            return outcome
+
+        return SearchOutcome((*outcome.timelines, seed), complete=False)
+
+    def _greedy(self) -> Timeline | None:
+        """Prefer a print that leaves the bed ready just as a swap becomes possible."""
+        # A first path has a small allowance even when its share of the improvement
+        # budget is tiny (previews, or trying the accepted order). It shares the clock.
+        count = len(self._timing.jobs)
+        allowance = count * (count + 1) + 1
+        meter = self._meter
+        if meter.max_steps - meter.steps < allowance:
+            meter = meter.aside(allowance)
+
+        step = self._root()
+        for _ in self._timing.jobs:
+            choices: dict[tuple[int, int, frozenset[int]], list[Step]] = {}
+            if not self._extend(step, choices, meter):
+                return None
+
+            options = (option for group in choices.values() for option in group)
+            chosen = min(options, key=self._idle, default=None)
+            if chosen is None:
+                return None
+            step = chosen
+
+        return self._finished(step)
+
+    def _idle(self, step: Step) -> tuple[int, ...]:
+        expected = self._free_bed(step) + step.work_left
+
+        return (step.late, step.nights, expected, step.moved, step.finish)
+
+    def _free_bed(self, step: Step) -> int:
+        removal = self._moves.hours_on_bed(step).fit(
+            step.finish + self._timing.cooling, self._timing.handling
+        )
+
+        return removal.end if removal else self._timing.calendar.horizon_end + self._moves.between
+
+    def _improve(self) -> SearchOutcome:
         frontier = [self._root()]
         complete = True
         job_count = len(self._timing.jobs)
@@ -74,13 +132,14 @@ class TimelineSearch:
                     complete = False
                     break
 
-                self._extend(step, following)
+                if not self._extend(step, following, self._meter):
+                    return SearchOutcome((), complete=False)
 
             frontier = [step for steps in following.values() for step in steps]
 
         timelines = [timeline for step in frontier if (timeline := self._finished(step))]
 
-        return SearchOutcome(tuple(timelines), complete)
+        return SearchOutcome(tuple(timelines), complete and not self._skipped)
 
     # --- Breadth ---------------------------------------------------------------------------------
 
@@ -88,15 +147,27 @@ class TimelineSearch:
         """Spread what is left of the budget over the layers that are left."""
         steps_per_layer = self._meter.remaining // layers_left
 
-        return max(_NARROWEST_SEARCH, 2 * steps_per_layer // (layers_left + 1))
+        width = 2 * steps_per_layer // (layers_left + 1)
+        if self._many_orders:
+            # Searches for fewer visits try several windows for each job.
+            if self._aim is not Aim.FASTEST or self._try_later:
+                width //= 3
+            return max(1, width)
+
+        return max(_NARROWEST_SEARCH, width)
 
     def _promise(self, step: Step) -> tuple[int, ...]:
-        expected = step.finish + self._moves.work_after(step.done)
+        expected = step.finish + step.work_left
 
         if self._aim is Aim.FASTEST:
             return (step.late, step.nights, expected, step.done)
 
         if self._aim is Aim.VISITS:
+            if self._large and not self._timing.one_swap:
+                # A separate removal can add a long wait before the next start.
+                # Between equal visit counts, prefer the earlier free bed.
+                expected = self._free_bed(step) + step.work_left
+
             return (step.visits, expected, step.late, step.nights, step.done)
 
         return (step.loads, step.moved, step.visits, expected, step.done)
@@ -114,6 +185,7 @@ class TimelineSearch:
             start=self._timing.start,
             finish=max(on_bed.finish, self._timing.start) if on_bed else self._timing.start,
             done=done,
+            work_left=self._moves.total_work,
             last=done,
             late=0,
             nights=0,
@@ -130,8 +202,14 @@ class TimelineSearch:
         return root
 
     def _extend(
-        self, step: Step, following: dict[tuple[int, int, frozenset[int]], list[Step]]
-    ) -> None:
+        self,
+        step: Step,
+        following: dict[tuple[int, int, frozenset[int]], list[Step]],
+        meter: Meter,
+    ) -> bool:
+        if meter.tally.stopped_by_clock:
+            return False
+
         jobs = [
             (job, self._turns.start_before(step, job))
             for job in self._turns.candidates(step)
@@ -148,21 +226,31 @@ class TimelineSearch:
                 ready += self._timing.cooling
 
             for job, before in jobs:
-                not_before = max(job.release, *self._moves.review_ends(job, reviewed), 0)
+                not_before = job.release
+                if reviewed:
+                    not_before = max(not_before, *self._moves.review_ends(job, reviewed))
 
                 for loaded, loads in self._moves.loadings(step, job):
                     lead = swap + loads * self._timing.loading
 
-                    for start, start_window, night in self._moves.starts(
+                    starts = self._moves.starts(
                         step,
                         job,
                         ready,
                         not_before,
                         lead,
                         before=before,
-                        every_window=self._to_beat is not None,
-                    ):
-                        self._meter.spend()
+                        every_window=self._try_later,
+                    )
+                    for index, (start, start_window, night) in enumerate(starts):
+                        # Keep the first opportunity and one alternative. An omitted
+                        # start costs the proof, even if the order search finishes.
+                        if self._many_orders and index >= 2:
+                            self._skipped = True
+                            break
+
+                        if not meter.spend() and (self._large or meter.tally.stopped_by_clock):
+                            return False
 
                         if takes_off_later:
                             taken_off = self._moves.part_of_the_swap(
@@ -189,6 +277,8 @@ class TimelineSearch:
                             loads=step.loads + (loads if self._timing.count_loads else 0),
                         )
 
+        return True
+
     # --- Keeping only what can still win ---------------------------------------------------------
 
     def _offer(
@@ -209,8 +299,9 @@ class TimelineSearch:
     ) -> None:
         finish = start + job.duration
         done = parent.done | job.bit
+        work_left = parent.work_left - job.duration - self._moves.between
 
-        if self._is_hopeless(late, nights, visits, finish, done):
+        if self._is_hopeless(late, nights, visits, finish, done, work_left):
             return
 
         if reviewed:
@@ -224,6 +315,7 @@ class TimelineSearch:
             start=start,
             finish=finish,
             done=done,
+            work_left=work_left,
             last=job.bit,
             late=late,
             nights=nights,
@@ -253,12 +345,22 @@ class TimelineSearch:
 
         return (parent.done & ~on_bed).bit_count() + 1 != job.accepted_place
 
-    def _is_hopeless(self, late: int, nights: int, visits: int, finish: int, done: int) -> bool:
+    def _is_hopeless(
+        self, late: int, nights: int, visits: int, finish: int, done: int, work_left: int
+    ) -> bool:
         if self._timing.dues and self._moves.misses_hard_deadline(finish, done):
             return True
 
         limits = self._limits
-        earliest_end = finish + self._moves.work_after(done)
+        earliest_end = finish + work_left
+        if self._large and work_left and (limits is not None or self._to_beat is not None):
+            # Even without loading or night rules the next swap may have to wait.
+            block = self._timing.calendar.attended.fit(
+                finish + self._timing.cooling, self._timing.handling
+            )
+            if block is None:
+                return True
+            earliest_end += block.begin - finish - self._timing.cooling
 
         if self._to_beat is not None and (late, nights, earliest_end) > self._to_beat:
             return True
@@ -267,7 +369,7 @@ class TimelineSearch:
             return False
 
         # Lateness and nights are ranked in that order: fewer seconds late may cost a night.
-        if (late, nights) > (limits.late, limits.nights) and late >= limits.late:
+        if (late, nights) > (limits.late, limits.nights):
             return True
 
         if limits.visits is not None and visits > limits.visits:

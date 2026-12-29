@@ -116,6 +116,7 @@ class Step:
         "start",
         "visits",
         "window",
+        "work_left",
     )
 
     def __init__(
@@ -127,6 +128,7 @@ class Step:
         start: int,
         finish: int,
         done: int,
+        work_left: int,
         last: int,
         late: int,
         nights: int,
@@ -145,6 +147,7 @@ class Step:
         self.start = start
         self.finish = finish
         self.done = done
+        self.work_left = work_left  # remaining print, handling and cooling seconds
         self.last = last  # which kind of run is on the bed, 0 for none
         self.late = late
         self.nights = nights

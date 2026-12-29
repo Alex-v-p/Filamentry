@@ -146,15 +146,29 @@ class OnePrinter:
             item
             for item in [*fastest, *fewest]
             if (item.timeline.late, item.timeline.nights) == (late, nights)
-            and item.timeline.finish <= first_finish + tolerance
         ]
-        chosen = min(found, key=lambda item: (item.timeline.visits, item.timeline.finish))
+        # A later pass may beat the first one when the order search was cut short.
+        # Apply the tolerance to the fastest finish actually found.
+        first_finish = min(item.timeline.finish for item in found)
+        close = [item for item in found if item.timeline.finish <= first_finish + tolerance]
+
+        # Keep the accepted order on a tie even if the details search runs out of time.
+        chosen = min(
+            close,
+            key=lambda item: (item.timeline.visits, item.timeline.finish, item.timeline.moved),
+        )
         fastest_visits = min(
             item.timeline.visits for item in found if item.timeline.finish == first_finish
         )
 
         limits = Limits(late, nights, chosen.timeline.finish, chosen.timeline.visits)
         best, details_complete = self._best_details(choices, chosen, limits)
+
+        if best.score.finish < first_finish:
+            first_finish = best.score.finish
+            fastest_visits = best.score.visits
+        elif best.score.finish == first_finish:
+            fastest_visits = min(fastest_visits, best.score.visits)
 
         proven: set[Level] = set()
 
@@ -276,6 +290,9 @@ class OnePrinter:
         outcome = self._search(None, Aim.DETAILS, limits, meter)
         found = [item for item in outcome.timelines if _keeps(item, limits)]
         best = min(found, key=lambda item: (item.moved, item.order), default=timeline)
+
+        if best.moved > timeline.moved:
+            return timeline, False
 
         return best, outcome.complete
 

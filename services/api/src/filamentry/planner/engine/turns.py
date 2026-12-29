@@ -10,6 +10,8 @@ leaves loading out of it. Waiting on purpose inside a window, only to get round 
 tried: such a plan would go against what the owner asked for.
 """
 
+from collections.abc import Iterable, Iterator
+
 from filamentry.planner.engine.moves import Moves
 from filamentry.planner.engine.timing import Job, Step, Timing
 
@@ -18,6 +20,16 @@ class Turns:
     def __init__(self, timing: Timing, moves: Moves) -> None:
         self._timing = timing
         self._moves = moves
+        # These runs all have the same earliest start, regardless of print length.
+        self._ordinary = {
+            job.bit
+            for job in timing.jobs
+            if job.release <= timing.start
+            and job.pinned_start is None
+            and not job.no_overnight_running
+            and not job.no_overnight_swaps
+            and not timing.reviews
+        }
         self._at_place = {job.place: job for job in timing.jobs if job.place is not None}
         self._on_bed = timing.on_bed.bit if timing.on_bed else 0
         self.first_ones = sum(job.bit for job in timing.jobs if job.goes_first)
@@ -28,14 +40,18 @@ class Turns:
         """The runs that this search may try next."""
         return [job for job in self._could_be_next(step) if not job.kept_behind & ~step.done]
 
-    def _could_be_next(self, step: Step) -> list[Job]:
+    def _could_be_next(self, step: Step) -> Iterator[Job]:
         """The runs that may come next, as far as places and waiting go."""
         pinned = self._at_place.get(self._next_place(step))
 
         if pinned is not None:
-            return [pinned] if self._is_free(step, pinned) else []
+            if self._is_free(step, pinned):
+                yield pinned
+            return
 
-        return [job for job in self._timing.jobs if job.place is None and self._is_free(step, job)]
+        for job in self._timing.jobs:
+            if job.place is None and self._is_free(step, job):
+                yield job
 
     def others_from(self, step: Step) -> int | None:
         """From when a run of the first project could go after this step. None: not at all."""
@@ -43,11 +59,11 @@ class Turns:
             return None
 
         is_next = step.job is None
-        waiting = [
+        waiting = (
             job
             for job in self._could_be_next(step)
             if job.goes_first and not (is_next and job.waits_for_slice)
-        ]
+        )
 
         return self._earliest(step, waiting)
 
@@ -79,9 +95,15 @@ class Turns:
     def _next_place(self, step: Step) -> int:
         return (step.done & ~self._on_bed).bit_count() + 1
 
-    def _earliest(self, step: Step, jobs: list[Job]) -> int | None:
-        starts = [
-            start for job in jobs if (start := self._moves.earliest_start(step, job)) is not None
-        ]
+    def _earliest(self, step: Step, jobs: Iterable[Job]) -> int | None:
+        earliest = None
+        for job in jobs:
+            start = self._moves.earliest_start(step, job)
+            # No other job can start before one with no extra restrictions.
+            if job.bit in self._ordinary:
+                return start
 
-        return min(starts, default=None)
+            if start is not None and (earliest is None or start < earliest):
+                earliest = start
+
+        return earliest

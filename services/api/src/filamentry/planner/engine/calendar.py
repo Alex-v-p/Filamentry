@@ -53,6 +53,7 @@ class AttendedHours:
 
     def __init__(self, segments: tuple[Segment, ...]) -> None:
         self.segments = segments
+        self._fits: dict[tuple[int, int], Block | None] = {}
         self._ends = [segment.end for segment in segments]
         self._windows = [segment.window for segment in segments]
 
@@ -72,6 +73,15 @@ class AttendedHours:
 
     def fit(self, ready: int, length: int) -> Block | None:
         """The earliest attended block of this length."""
+        key = (ready, length)
+        if key not in self._fits:
+            if len(self._fits) >= 8192:
+                self._fits.clear()
+            self._fits[key] = self._find_fit(ready, length)
+
+        return self._fits[key]
+
+    def _find_fit(self, ready: int, length: int) -> Block | None:
         for index in range(self.index_at(ready), len(self.segments)):
             segment = self.segments[index]
             begin = max(segment.begin, ready)
