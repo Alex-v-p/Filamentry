@@ -87,7 +87,9 @@ describe('prints to confirm', () => {
 
     const dates = [...element.querySelectorAll('app-time')];
     expect(dates[0].textContent?.trim()).toBe('Today, 19:30');
-    expect(dates[1].parentElement?.textContent?.trim()).toBe('Before today, 19:30');
+    expect(dates[1].parentElement?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Before today, 19:30',
+    );
   });
 
   it('accepts exactly the rows that were shown, after asking', async () => {

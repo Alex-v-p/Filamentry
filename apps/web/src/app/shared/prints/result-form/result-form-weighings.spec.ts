@@ -360,7 +360,7 @@ it('chooses No when logging an end after the weighing with no start entered', as
   await saveLog();
   expect(http.expectOne(LOG).request.body).toMatchObject({
     started_at: null,
-    ended_at: '2026-01-15T19:00:00Z',
+    ended_at: '2026-01-15T19:00:00.000Z',
     lines: [{ grams: '25', after_weigh_in_g: '5.00' }],
   });
 });
