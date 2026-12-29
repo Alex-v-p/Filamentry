@@ -7,6 +7,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from filamentry.core.quantities import Grams, UtcInstant
+from filamentry.core.quick_contracts import QuickResult, QuickWrite
+from filamentry.core.signals import Provenance
 from filamentry.filament.schemas_amounts import SlotRefOut, SpoolRefOut
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools.contracts import SlotContent, SlotKind
@@ -52,9 +54,10 @@ class FilamentSlots(BaseModel):
     active_channel: int | None
     active_is_fresh: bool
     active_seen_at: UtcInstant | None
+    basis: str | None = None
 
 
-class SlotChangeRequest(BaseModel):
+class SlotChangeRequest(QuickWrite):
     """What the owner says is in a slot, and since when.
 
     ``since`` null is "Just now", ``since_unknown`` "I don't know". ``move`` takes the spool out of
@@ -69,6 +72,10 @@ class SlotChangeRequest(BaseModel):
     since: UtcInstant | None = None
     since_unknown: bool = False
     move: bool = False
+    # Omit the new defaults when hashing requests from existing clients.
+    basis: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    version: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    override_tokens: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def _names_its_spool(self) -> Self:
@@ -122,6 +129,7 @@ class ConfirmedPrint(BaseModel):
     from_spool: SpoolRefOut
     channel: int | None
     grams: Grams | None
+    provenance: Provenance | None = None
 
 
 class SlotPreview(BaseModel):
@@ -137,7 +145,7 @@ class SlotPreview(BaseModel):
     confirmed_prints_that_stay: list[ConfirmedPrint]
 
 
-class SlotChanged(BaseModel):
+class SlotChanged(QuickResult):
     """``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.
 
     The grams can move to ``grams_can_move_to``: the new spool, or the one that was in the slot
@@ -146,7 +154,6 @@ class SlotChanged(BaseModel):
     """
 
     changed: bool
-    event_id: UUID | None
     slot: SlotRefOut
     since: UtcInstant | None
     left: SlotRefOut | None
@@ -171,7 +178,7 @@ class LateSwapRequest(BaseModel):
     moves: Annotated[list[LateSwapMove], Field(min_length=1, max_length=100)]
 
 
-class LateSwapResult(BaseModel):
+class LateSwapResult(QuickResult):
     """``event_ids``: one entry per print, to undo together; empty when that isn't possible.
 
     ``left_out``: prints to which this no longer applies, because they were corrected or moved in
@@ -182,6 +189,7 @@ class LateSwapResult(BaseModel):
     moved: list[UUID]
     left_out: list[UUID]
     spools: list[SpoolAfter]
+    reopened_prints: list[UUID] = []
 
 
 class SlotColourKept(FilamentSlots):

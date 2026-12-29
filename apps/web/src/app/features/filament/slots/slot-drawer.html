@@ -1,8 +1,40 @@
 <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
-  @if (!slots()) {
-    <p class="s m" role="status">Loading</p>
+  @if (receipt(); as saved) {
+    <p role="status">{{ saved.text }}</p>
+
+    @if (saved.changed.confirmed_prints.length) {
+      <p>{{ reviewMessage(saved.changed) }}</p>
+    }
+
+    @if (saved.evidence) {
+      <p class="s m">{{ saved.evidence }}</p>
+    }
+
+    @for (id of saved.changed.reopened_prints; track id) {
+      <div class="col g4">
+        <p>A print may have used both spools. Check how much came from each.</p>
+        <button
+          appButton
+          #change
+          type="button"
+          class="min-h-11 self-start"
+          (click)="correctUsage(id, change)"
+        >
+          Check print grams
+        </button>
+      </div>
+    }
+  } @else if (!slots()) {
+    @if (slotsProblem(); as problem) {
+      <p class="err-t" role="alert">{{ problem.detail }}</p>
+      <button appButton type="button" class="min-h-11 self-start" (click)="reloadSlots()">
+        Try again
+      </button>
+    } @else {
+      <p class="s m" role="status">Loading slots</p>
+    }
   } @else {
-    <form class="col g16" [appEditForm]="form" [saveUnavailable]="saveUnavailable()">
+    <form class="col g16" [appEditForm]="form">
       @if (current(); as current) {
         <div>
           <p class="s m">
@@ -20,117 +52,210 @@
         </div>
       }
 
-      <div class="col g4">
-        <app-spool-picker
-          #picker
-          [offersSlotContents]="true"
-          [spoolId]="values().spoolId"
-          [content]="values().content"
-          [offers]="offers()"
-          [locked]="locked()"
-          (picked)="picked($event)"
-          (addRequested)="addSpool($event)"
-        />
+      @if (detailed()) {
+        <div appSubmitField="content" submitTarget="button" class="col g4">
+          <app-spool-picker
+            #picker
+            [offersSlotContents]="true"
+            [spoolId]="values().spoolId"
+            [content]="values().content"
+            [offers]="offers()"
+            [locked]="locked()"
+            (picked)="picked($event)"
+            (addRequested)="addSpool($event)"
+          />
+        </div>
 
-        @if (spoolProblem()) {
-          <p class="err-t" role="alert">
-            <app-icon name="warn" [size]="16" />
-            <span>{{ spoolProblem() }}</span>
-          </p>
-        }
-      </div>
+        @if (taken(); as taken) {
+          <div class="col g8">
+            <div class="note warn" role="status">
+              <app-icon name="warn" />
 
-      @if (taken(); as taken) {
-        <div class="col g8">
-          <div class="note warn" role="status">
-            <app-icon name="warn" />
-
-            <div class="grow">
-              <p class="b">{{ taken.title }}</p>
-              <p class="s">{{ taken.text }}</p>
+              <div class="grow">
+                <p class="b">{{ taken.title }}</p>
+                <p class="s">{{ taken.text }}</p>
+              </div>
             </div>
+
+            <fieldset appSubmitField="move" class="col g4">
+              <legend class="lab">Move this spool?</legend>
+
+              <label class="radio">
+                <input
+                  type="radio"
+                  name="slot-move"
+                  [checked]="false"
+                  [disabled]="locked()"
+                  (change)="chooseMove('other', picker)"
+                />
+                <span>{{ taken.pickOther }}</span>
+              </label>
+
+              <label class="radio">
+                <input
+                  type="radio"
+                  name="slot-move"
+                  [checked]="values().move === 'move'"
+                  [disabled]="locked()"
+                  (change)="chooseMove('move', picker)"
+                />
+
+                <span>
+                  {{ taken.move }}
+                  <span class="s m block">{{ taken.emptied }}</span>
+                </span>
+              </label>
+            </fieldset>
           </div>
+        }
 
-          <fieldset class="col g4">
-            <legend class="lab">What do you want to do?</legend>
+        <fieldset class="col g4">
+          <legend class="lab">Since when?</legend>
 
-            <label class="radio">
-              <input
-                type="radio"
-                name="slot-move"
-                [checked]="false"
-                [disabled]="locked()"
-                (change)="chooseMove('other', picker)"
-              />
-              <span>{{ taken.pickOther }}</span>
-            </label>
+          <label class="radio">
+            <input
+              type="radio"
+              name="slot-when"
+              [checked]="values().when === 'now'"
+              [disabled]="locked()"
+              (change)="chooseWhen('now')"
+            />
+            <span>Just now</span>
+          </label>
 
-            <label class="radio">
-              <input
-                type="radio"
-                name="slot-move"
-                [checked]="values().move === 'move'"
-                [disabled]="locked()"
-                (change)="chooseMove('move', picker)"
-              />
+          <label class="radio">
+            <input
+              type="radio"
+              name="slot-when"
+              [checked]="values().when === 'earlier'"
+              [disabled]="locked()"
+              (change)="chooseWhen('earlier')"
+            />
+            <span>Earlier</span>
+          </label>
 
-              <span>
-                {{ taken.move }}
-                <span class="s m block">{{ taken.emptied }}</span>
-              </span>
-            </label>
-          </fieldset>
+          <label class="radio">
+            <input
+              type="radio"
+              name="slot-when"
+              [checked]="values().when === 'unknown'"
+              [disabled]="locked()"
+              (change)="chooseWhen('unknown')"
+            />
+
+            <span>
+              I don’t know
+              <span class="s m block">The print then asks how much came from each spool</span>
+            </span>
+          </label>
+        </fieldset>
+      } @else {
+        <div class="flex flex-wrap gap-2">
+          <button
+            appButton
+            type="button"
+            class="min-h-11"
+            [disabled]="locked()"
+            [attr.aria-pressed]="values().when === 'earlier'"
+            (click)="chooseWhen('earlier')"
+          >
+            Earlier
+          </button>
+
+          <button
+            appButton
+            type="button"
+            class="min-h-11"
+            [disabled]="locked()"
+            [attr.aria-pressed]="values().when === 'unknown'"
+            (click)="chooseWhen('unknown')"
+          >
+            Time unknown
+          </button>
+
+          @if (values().when !== 'now') {
+            <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="chooseWhen('now')">
+              Just now
+            </button>
+          }
         </div>
       }
 
-      <fieldset class="col g4">
-        <legend class="lab">Since when?</legend>
-
-        <label class="radio">
-          <input
-            type="radio"
-            name="slot-when"
-            [checked]="values().when === 'now'"
-            [disabled]="locked()"
-            (change)="chooseWhen('now')"
+      @if (values().when === 'earlier') {
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
+          <app-date-field
+            appSubmitField="day"
+            label="Day"
+            short
+            [formField]="form.fields.day"
+            [latest]="today()"
           />
-          <span>Just now</span>
-        </label>
+          <app-time-field appSubmitField="time" label="Time" [formField]="form.fields.time" />
+        </div>
+      }
 
-        <label class="radio">
+      @if (!detailed()) {
+        <div class="flex flex-wrap gap-2">
+          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="placeNow({ kind: 'empty' })">
+            Empty
+          </button>
+          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="placeNow({ kind: 'unknown' })">
+            Unknown spool
+          </button>
+        </div>
+
+        <section appSubmitField="content" submitTarget="input" class="col g8">
           <input
-            type="radio"
-            name="slot-when"
-            [checked]="values().when === 'earlier'"
+            #search
+            type="search"
+            class="input min-h-11"
+            aria-label="Find a spool or code"
+            placeholder="Find a spool or code"
+            [value]="typed()"
             [disabled]="locked()"
-            (change)="chooseWhen('earlier')"
-          />
-          <span>Earlier</span>
-        </label>
-
-        @if (values().when === 'earlier') {
-          <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-            <app-date-field label="Day" short [formField]="form.fields.day" [latest]="today()" />
-
-            <app-time-field label="Time" [formField]="form.fields.time" />
-          </div>
-        }
-
-        <label class="radio">
-          <input
-            type="radio"
-            name="slot-when"
-            [checked]="values().when === 'unknown'"
-            [disabled]="locked()"
-            (change)="chooseWhen('unknown')"
+            (input)="typed.set(search.value)"
+            (keydown.enter)="$event.preventDefault(); $event.stopPropagation()"
           />
 
-          <span>
-            I don’t know
-            <span class="s m block">The print then asks how much came from each spool</span>
-          </span>
-        </label>
-      </fieldset>
+          @if (stockState() === 'failed') {
+            <p class="err-t" role="alert">Couldn’t load spools.</p>
+            <button appButton type="button" class="min-h-11 self-start" (click)="retryStock()">Try again</button>
+          } @else if (stockState() !== 'ready' && !quickOptions().length) {
+            <p class="s m" role="status">Loading spools</p>
+          }
+
+          @for (option of quickOptions(); track option.spool.id) {
+            <button
+              appButton
+              type="button"
+              class="min-h-11 w-full justify-start gap-3 text-left whitespace-normal"
+              [disabled]="locked()"
+              (click)="placeNow({ kind: 'spool', spool: option.spool }, option.move)"
+            >
+              <app-filament-dot [colour]="option.spool.colour_hex" [unknownWeight]="option.unknownWeight" />
+              <span class="min-w-0 wrap-anywhere">
+                <span class="b">{{ option.label }}</span>
+                <span class="s m block">{{ option.spool.code }} · {{ option.detail }}</span>
+              </span>
+            </button>
+          } @empty {
+            @if (stockState() === 'ready') {
+              <p class="s m" role="status">No matching spools.</p>
+            }
+          }
+        </section>
+
+        <div class="flex flex-wrap gap-2">
+          @if (offers() !== 'demo') {
+            <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="addSpool(typed().trim())">
+              Add a spool
+            </button>
+          }
+          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="detailed.set(true)">
+            More
+          </button>
+        </div>
+      }
 
       @for (note of notes(); track note.text) {
         <div class="note" role="status">
@@ -145,28 +270,30 @@
           </div>
         </div>
       }
-
-      <app-save-problem [form]="form" what="The slot" />
-
-      @if (saveUnavailable()) {
-        <p class="s m" id="slot-save-reason">Choose what to do first</p>
-      }
     </form>
   }
 
-  <button appButton surfaceOther (click)="surface.requestClose()">
-    {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+  <div surfaceNote class="w-full">
+    @if (editForm(); as edit) {
+      <app-submit-summary [feedback]="edit.submission" />
+    }
+  </div>
+
+  <button appButton surfaceOther type="button" (click)="surface.requestClose()">
+    {{ receipt() || form.noAnswer() ? 'Close' : 'Cancel' }}
   </button>
 
-  <button
-    appButton
-    surfaceMain
-    kind="primary"
-    [saving]="form.saving()"
-    [unavailable]="saveUnavailable()"
-    [reasonId]="saveUnavailable() ? 'slot-save-reason' : null"
-    (click)="save()"
-  >
-    Save change
-  </button>
+  @if (receipt(); as saved) {
+    @if (saved.changed.event_id; as eventId) {
+      <button appButton surfaceOther type="button" (click)="undoSlot(eventId)">Undo</button>
+    }
+
+    @if (saved.changed.confirmed_prints.length) {
+      <button appButton surfaceMain kind="primary" type="button" (click)="review()">Review</button>
+    }
+  } @else if (!form.noAnswer() && !editForm()?.submission.warnings()?.length && (detailed() || values().content)) {
+    <button appButton surfaceMain kind="primary" type="button" [saving]="form.saving()" (click)="save()">
+      Save change
+    </button>
+  }
 </app-surface-frame>

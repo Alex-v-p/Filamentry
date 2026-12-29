@@ -6,6 +6,8 @@ First version in progress. The library, filament, the live printer page, activit
 
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
+- Choose a spool directly from a slot, or record when it went in.
+- Review a late swap later. Moving its saved grams offers Undo.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

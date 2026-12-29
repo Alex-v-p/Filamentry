@@ -65,7 +65,7 @@ interface Option {
             placeholder="Find a spool or code"
             data-surface-focus
             [attr.aria-controls]="id"
-            [attr.aria-activedescendant]="options().length ? id + '-' + active() : null"
+            [attr.aria-activedescendant]="options()[active()] ? id + '-' + active() : null"
             [value]="typed()"
             (input)="type($event)"
             (keydown)="handleKey($event)"
@@ -180,8 +180,7 @@ class SpoolList {
       row,
     }));
 
-    // Enter on a misspelled name may not choose "Slot is empty".
-    if (!this.surface.data.offersSlotContents || this.findsNothing()) {
+    if (!this.surface.data.offersSlotContents) {
       return spools;
     }
 
@@ -194,7 +193,8 @@ class SpoolList {
 
   protected type(event: Event): void {
     this.typed.set((event.target as HTMLInputElement).value);
-    this.active.set(0);
+    // Keep Empty and Unknown visible, but require a deliberate choice on a search miss.
+    this.active.set(this.findsNothing() ? -1 : 0);
   }
 
   protected handleKey(event: KeyboardEvent): void {

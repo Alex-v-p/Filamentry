@@ -1,5 +1,6 @@
 """What is in the printer that is followed, and colours that don't match (D4, "Slots")."""
 
+from dataclasses import asdict
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityFilter, Actor
 from filamentry.core.errors import ConflictError
+from filamentry.core.idempotency import fingerprint
 from filamentry.filament.reading import FilamentNow
 from filamentry.filament.schemas_slots import (
     ColourAnswerRequest,
@@ -18,7 +20,7 @@ from filamentry.filament.slot_colours import is_another_colour, reported_name
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots, SourceKind
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotColourAnswer, SlotKind, SlotState
+from filamentry.spools.contracts import SlotColourAnswer, SlotKind, SlotState, SlotStates
 from filamentry.spools.schemas import AmountOut
 
 
@@ -31,7 +33,7 @@ def filament_slots(session: Session) -> FilamentSlots:
     }
 
     def out(place: SlotState) -> SlotOut:
-        colour = _reported_colour(reported, place.slot_kind, place.channel)
+        colour = reported_colour(reported, place.slot_kind, place.channel)
         spool_id = place.spool_id
         note = None
 
@@ -64,10 +66,16 @@ def filament_slots(session: Session) -> FilamentSlots:
         active_channel=reported.active_channel,
         active_is_fresh=reported.is_fresh,
         active_seen_at=reported.observed_at,
+        basis=slot_basis(places),
     )
 
 
-def _reported_colour(reported: ReportedSlots, kind: SlotKind, channel: int | None) -> str | None:
+def slot_basis(places: SlotStates) -> str:
+    """Only placement facts affect this token, so watching the printer cannot expire it."""
+    return fingerprint(asdict(places))
+
+
+def reported_colour(reported: ReportedSlots, kind: SlotKind, channel: int | None) -> str | None:
     if kind is not SlotKind.FEEDER:
         return None
 
@@ -84,7 +92,7 @@ def keep_spool_in_slot(session: Session, actor: Actor, request: ColourAnswerRequ
     """
     reported = printer.reported_slots(session)
     refuse_other_printer(session, reported, request.printer_id)
-    colour = _reported_colour(reported, request.slot_kind, request.channel)
+    colour = reported_colour(reported, request.slot_kind, request.channel)
 
     if colour is None or colour != reported_name(request.reported_colour):
         raise ConflictError(

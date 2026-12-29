@@ -25,6 +25,8 @@ export interface SlotValues {
   time: LocalTime | null;
 
   printerId: string | null;
+
+  basis: string | null;
 }
 
 export const NEW_SLOT_VALUES: SlotValues = {
@@ -36,6 +38,7 @@ export const NEW_SLOT_VALUES: SlotValues = {
   day: null,
   time: null,
   printerId: null,
+  basis: null,
 };
 
 /** Null while there is nothing that can be asked or sent. */
@@ -60,6 +63,7 @@ export function slotRequest(values: SlotValues, slot: SlotAddress): SlotChangeRe
     since,
     since_unknown: when === 'unknown',
     move: values.move === 'move',
+    ...(values.basis ? { basis: values.basis } : {}),
   };
 }
 
@@ -71,6 +75,8 @@ export interface SlotFormOptions {
 
   /** The latest change of this slot or of the one the spool comes from. */
   lastChange: () => string | null;
+
+  needsMove: () => boolean;
 
   send: (request: SlotChangeRequest, key: string) => Observable<SlotChanged>;
 
@@ -96,6 +102,7 @@ export function createSlotForm(options: SlotFormOptions) {
       day: { label: 'Day', noun: 'the day' },
       time: { label: 'Time', noun: 'the time' },
       printerId: { label: 'Printer', noun: 'the printer', same },
+      basis: { label: 'Slots', noun: 'the slots', same },
     },
     rules: (path) => {
       validate(path.content, ({ value, valueOf }) => {
@@ -103,6 +110,11 @@ export function createSlotForm(options: SlotFormOptions) {
 
         return isChosen ? null : { kind: 'choose', message: 'Choose a spool.' };
       });
+      validate(path.move, ({ value }) =>
+        options.needsMove() && value() !== 'move'
+          ? { kind: 'move', message: 'Choose to move the spool or pick another one.' }
+          : null,
+      );
       applyWhen(
         path,
         ({ value }) => value().when === 'earlier',
@@ -124,8 +136,13 @@ export function createSlotForm(options: SlotFormOptions) {
         return problem ? { kind: 'since', message: problem } : null;
       });
     },
-    send: ({ values, idempotencyKey }) =>
-      options.send(slotRequest(values, options.slot)!, idempotencyKey),
+    send: ({ values, idempotencyKey, override_tokens = [] }) => {
+      const request = slotRequest(values, options.slot)!;
+      return options.send(
+        override_tokens.length ? { ...request, override_tokens } : request,
+        idempotencyKey,
+      );
+    },
     readStored: (result) => of(result as unknown as SlotChanged),
     whenClosed: {
       name: () => 'the slot',
