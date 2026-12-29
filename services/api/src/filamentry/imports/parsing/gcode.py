@@ -252,7 +252,7 @@ def _merge_slots(first: list[str], later: list[str]) -> None:
             if value is None or value != to_decimal(after):
                 first[index] = "?"
 
-    first.extend(later[len(first):])
+    first.extend(later[len(first) :])
 
 
 def _quantities(usage: dict[str, list[str]], keys: tuple[str, ...]) -> list[str]:

@@ -312,8 +312,10 @@ def _send_and_wait(
         while (now := time.monotonic()) < deadline:
             ready, _, _ = select.select(watching, [], [], max(0, min(deadline, next_check) - now))
             ended = descriptor in ready
-            if answer is not None and stdout is not None and (
-                stdout in ready or (ended and stdout in watching)
+            if (
+                answer is not None
+                and stdout is not None
+                and (stdout in ready or (ended and stdout in watching))
             ):
                 # Once the reader ends, drain what is already in the pipe without waiting for
                 # descendants that may still have it open. The caller kills the group next.
