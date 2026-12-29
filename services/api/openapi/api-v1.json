@@ -3947,7 +3947,6 @@
             "type": "boolean"
           },
           "issues": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/Issue"
             },
@@ -4014,7 +4013,6 @@
             "$ref": "#/components/schemas/AttemptOrigin"
           },
           "outside_plan": {
-            "default": false,
             "title": "Outside Plan",
             "type": "boolean"
           },

@@ -8943,11 +8943,8 @@ export interface components {
             id: string;
             /** Is Demo */
             is_demo: boolean;
-            /**
-             * Issues
-             * @default []
-             */
-            issues: components["schemas"]["Issue"][];
+            /** Issues */
+            issues?: components["schemas"]["Issue"][];
             /** Joined Late */
             joined_late: boolean;
             /** Label */
@@ -8960,11 +8957,8 @@ export interface components {
             /** Notes */
             notes: string | null;
             origin: components["schemas"]["AttemptOrigin"];
-            /**
-             * Outside Plan
-             * @default false
-             */
-            outside_plan: boolean;
+            /** Outside Plan */
+            outside_plan?: boolean;
             owner_result: components["schemas"]["OwnerResult"] | null;
             /** Planned Run Id */
             planned_run_id: string | null;
