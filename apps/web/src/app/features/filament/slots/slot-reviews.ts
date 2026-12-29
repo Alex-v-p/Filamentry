@@ -41,9 +41,7 @@ function useReviews() {
   imports: [Button],
   template: `
     @if (reviews.data()?.length || reviews.status() === 'failed') {
-      <button appButton type="button" class="min-h-11" (click)="open($event)">
-        Review swaps
-      </button>
+      <button appButton type="button" class="min-h-11" (click)="open($event)">Review swaps</button>
     }
   `,
 })
