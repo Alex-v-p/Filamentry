@@ -86,6 +86,25 @@ describe('ProjectsPage', () => {
       .click();
   }
 
+  it('moves an open project to Next in one tap using its queue version', async () => {
+    const guard = project('Fan guard');
+    await answerLists([guard], []);
+    const url = '/api/v1/planner/queue';
+    const item = {
+      item_id: 'wish',
+      project_id: guard.project_id,
+      run_ids: ['run'],
+      state: 'queued',
+      reasons: [],
+      version: 7,
+    };
+    await answer(http, url, [item]);
+    await press('Next');
+    const move = http.expectOne(url + '/wish');
+    expect(move.request.body).toEqual({ operation: 'next', version: 7 });
+    http.expectNone((req) => req.url.endsWith('/stop'));
+  });
+
   it('links to the current plan', () => {
     expect(button('Open plan').getAttribute('href')).toBe('/planner');
   });

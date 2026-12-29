@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import type { ModelHead, ModelPageView } from '../data/model-types';
 import { DetailsList } from '../details/details-list';
 import { TagSection } from '../tags/tag-section';
@@ -144,28 +145,67 @@ describe('the plan on the model page', () => {
     return opened;
   }
 
-  const printButton = (view: HTMLElement) =>
-    [...view.querySelectorAll('button')].find((button) =>
+  async function detailedPrint(view: HTMLElement, element: () => HTMLElement) {
+    [...view.querySelectorAll('button')].find((button) => button.textContent?.includes('More'))!.click();
+    await settle();
+    return [...element().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((button) =>
       /Print again|Plan a print|Open plan/.test(button.textContent!),
-    );
+    )!;
+  }
 
   const openBuild = { project_id: 'build', model_id: 'm1', status: 'not_planned' };
 
-  it('asks which parts before it plans a model with several parts', async () => {
-    const { view } = await showHeader(false, []);
+  it('queues a multipart model in two taps, without an earlier-piece decision', async () => {
+    const { view, http } = await showHeader(false, []);
+    const tap = async (label: string) => {
+      [...view.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click();
+      await settle();
+    };
+    await tap('Plan this project');
+    http.expectOne((req) => req.url === '/api/v1/planner/add/models').flush({
+      items: [{ model_id: 'm1', plates: 12 }],
+    });
+    await settle();
+    await tap('Add 12 plates');
+    const add = http.expectOne('/api/v1/planner/queue');
+    expect(add.request.body).toMatchObject({ model_id: 'm1', sets: 1, mode: 'reuse' });
+    http.expectNone((req) => req.url.endsWith('/printed-before'));
+  });
+
+  it('opens the shared outside-plan form in one tap even with an open build', async () => {
+    const { view, http } = await showHeader(false, [openBuild]);
+    const opened = vi.spyOn(TestBed.inject(PrintResultForms), 'open').mockResolvedValue({
+      kind: 'cancelled',
+    });
+    const log = [...view.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Log a print',
+    )!;
+    log.click();
+    await settle();
+    expect(opened).toHaveBeenCalledWith(
+      { use: 'log', outsidePlan: true, about: { modelId: 'm1' } },
+      log,
+    );
+    http.expectNone('/api/v1/planner/queue');
+  });
+
+  it('keeps the detailed parts form in More', async () => {
+    const { view, element } = await showHeader(false, []);
     const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-    printButton(view)!.click();
+    (await detailedPrint(view, element)).click();
+    await settle();
 
     expect(go).toHaveBeenCalledWith(['/models', 'm1'], { queryParams: { plan: '1' } });
   });
 
-  it('does not offer to plan a print while a build is open', async () => {
-    const { view } = await showHeader(false, [openBuild]);
+  it('keeps Open plan in More while a build is open', async () => {
+    const { view, element } = await showHeader(false, [openBuild]);
     const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 
     expect(view.textContent).not.toContain('Plan a print');
-    printButton(view)!.click();
+    (await detailedPrint(view, element)).click();
+    await settle();
 
     expect(go).toHaveBeenCalledWith('/planner');
   });

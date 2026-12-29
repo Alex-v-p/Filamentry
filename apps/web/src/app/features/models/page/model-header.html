@@ -34,19 +34,23 @@
       }
     </div>
 
-    <div class="col g8 min-[640px]:max-lg:flex-none">
+    <div class="col g8 min-w-0 min-[640px]:max-lg:max-w-[55%]">
+      <app-queue-actions
+        placement="model"
+        [name]="data.model.name"
+        [multipart]="!!data.parts"
+        [request]="{
+          model_id: data.model.id,
+          revision_id: store.revisionId() && !data.rev_missing ? data.shown : null,
+        }"
+        (details)="planParts()"
+        (changed)="store.builds.reload()"
+      />
+
       <div class="row g8 wrap">
-        @if (printText(); as text) {
-          <button
-            appButton
-            kind="primary"
-            [unavailable]="connection.isOffline() || printReason() !== null"
-            [reasonId]="printReason() ? 'print-reason' : null"
-            (click)="printAgain()"
-          >
-            {{ text }}
-          </button>
-        }
+        <button appButton class="min-h-11" (click)="actions.logPrint(data.model, $any($event.currentTarget))">
+          Log a print
+        </button>
 
         <button
           appButton
@@ -62,10 +66,6 @@
           More
         </button>
       </div>
-
-      @if (printText() && printReason(); as reason) {
-        <p id="print-reason" class="s m">{{ reason }}</p>
-      }
     </div>
   </div>
 }

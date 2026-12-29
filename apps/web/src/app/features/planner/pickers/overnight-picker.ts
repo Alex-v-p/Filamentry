@@ -1,16 +1,24 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { RadioField, type Choice } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  type Choice,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 
 export type Overnight = 'rules' | 'always' | 'never';
 
 /** Overnight per plate (boards K26.26 and K26.27). Saves nothing. */
 @Component({
   selector: 'app-overnight-picker',
-  imports: [RadioField],
+  imports: [SubmitFeedbackDirective, SubmitSummary, RadioField],
   template: `
-    <form class="col g12" novalidate (submit)="done($event)">
+    <form class="col g12" [appSubmitFeedback]="feedback">
       <app-radio-field label="Overnight" [choices]="choices()" [(value)]="pick" />
+
+      <app-submit-summary [feedback]="feedback" />
 
       <div class="row g8 wrap">
         <button type="submit" class="btn pri">Done</button>
@@ -41,8 +49,11 @@ export class OvernightPicker {
   /** For the host's closing question. */
   readonly isChanged = computed(() => this.pick() !== this.value());
 
-  protected done(event: Event): void {
-    event.preventDefault();
+  protected readonly feedback = new SubmitFeedback({
+    submit: () => this.done(),
+  });
+
+  private done(): void {
     this.chosen.emit(this.pick() ?? this.value());
   }
 }

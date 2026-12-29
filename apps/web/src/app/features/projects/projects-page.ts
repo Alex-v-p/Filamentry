@@ -45,6 +45,8 @@ export class ProjectsPage {
   private readonly toasts = inject(Toasts);
 
   protected readonly planLink = plannerLinks.plan;
+  protected readonly addLink = plannerLinks.addModels;
+  protected readonly queueLink = plannerLinks.whatToPrint;
 
   protected readonly chips: readonly { show: ProjectsShown; text: string }[] = [
     { show: 'open', text: 'Open' },

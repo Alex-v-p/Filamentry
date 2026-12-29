@@ -1,20 +1,31 @@
-import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { StepperField } from '../../../shared/ui/forms';
+import {
+  StepperField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 
 const MOST_COPIES = 99;
 
 /** Copies of a plate, 1 to 99 (board K26.28). Saves nothing. */
 @Component({
   selector: 'app-copies-picker',
-  imports: [StepperField],
+  imports: [SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary, StepperField],
   template: `
-    <form class="col g12" novalidate (submit)="done($event)">
-      <app-stepper-field label="Copies" [(value)]="copies" [least]="least()" [most]="most" />
+    <form class="col g12" [appSubmitFeedback]="feedback">
+      <app-stepper-field
+        appSubmitField="copies"
+        submitTarget="input"
+        label="Copies"
+        [(value)]="copies"
+        [least]="least()"
+        [most]="most"
+      />
 
-      @if (mistake()) {
-        <p class="err-t" role="alert">{{ mistake() }}</p>
-      }
+      <app-submit-summary [feedback]="feedback" />
 
       <div class="row g8 wrap">
         <button type="submit" class="btn pri">Done</button>
@@ -41,13 +52,7 @@ export class CopiesPicker {
   /** For the host's closing question. */
   readonly isChanged = computed(() => this.copies() !== this.value());
 
-  private readonly tried = signal(false);
-
   protected readonly mistake = computed(() => {
-    if (!this.tried()) {
-      return null;
-    }
-
     const copies = this.copies();
 
     if (copies === null || !Number.isInteger(copies) || copies > MOST_COPIES) {
@@ -63,10 +68,15 @@ export class CopiesPicker {
     return null;
   });
 
-  protected done(event: Event): void {
-    event.preventDefault();
-    this.tried.set(true);
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const message = this.mistake();
+      return message ? [{ field: 'copies', message }] : [];
+    },
+    submit: () => this.done(),
+  });
 
+  private done(): void {
     const copies = this.copies();
 
     if (copies !== null && this.mistake() === null) {

@@ -136,6 +136,10 @@ def _item(
     spool: SpoolInPlan | None,
 ) -> ModelToAdd:
     known = [one for one in needs.plates if one.plate is not None and one.plate.plate_id in plates]
+    # The quick action starts a new model with its required and test plates only.
+    # An existing build can have a deliberate choice of optional plates.
+    if not is_in_plan:
+        known = [one for one in known if not one.is_optional]
     why_not = None if known else "no_plates" if needs.has_file else "no_file"
 
     return ModelToAdd(

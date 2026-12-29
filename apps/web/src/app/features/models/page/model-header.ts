@@ -11,6 +11,7 @@ import { DemoMark } from '../../../shared/ui/numbers';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { openSuggestTagsDialog } from '../../ai/tags/suggest-tags-dialog';
 import { ADD_REVISION_IS_BUILT } from '../adding/open-add-revision';
+import { QueueActions } from '../../planner/add-models/queue-actions';
 import { isOpen } from '../builds/build-words';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
@@ -27,7 +28,7 @@ const NO_CONNECTION = 'No connection.';
 
 @Component({
   selector: 'app-model-header',
-  imports: [Button, DemoMark, FoldedText, Icon],
+  imports: [Button, DemoMark, FoldedText, Icon, QueueActions],
   templateUrl: './model-header.html',
 })
 export class ModelHeader {
@@ -35,7 +36,7 @@ export class ModelHeader {
 
   protected readonly connection = inject(Connection);
 
-  private readonly actions = inject(ModelActions);
+  protected readonly actions = inject(ModelActions);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -80,6 +81,10 @@ export class ModelHeader {
     const model = this.store.data()!.model;
 
     this.actions.setFavourite(model, !model.is_favourite, origin as HTMLElement);
+  }
+
+  protected planParts(): void {
+    void this.router.navigate(...modelLinks.planParts(this.store.modelId()!));
   }
 
   protected edit(): void {
@@ -134,6 +139,15 @@ export class ModelHeader {
       (this.store.detail.data()?.files.length ?? 0) > 0 ||
       data.revisions.some((revision) => revision.has_file);
     const entries: MenuEntry[] = [];
+
+    const print = this.printText();
+    if (print) {
+      entries.push({
+        text: print,
+        unavailable: offline ?? this.printReason() ?? undefined,
+        run: () => this.printAgain(),
+      });
+    }
 
     if (this.viewport.isPhone()) {
       entries.push({ text: 'Edit', unavailable: offline, link: modelLinks.edit(model.id) });

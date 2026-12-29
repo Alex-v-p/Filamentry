@@ -1,7 +1,7 @@
 """The planned prints of a project: one row per copy and try, with an ID that never changes."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
@@ -58,7 +58,13 @@ def started_copies(session: Session, project_id: UUID, plate_id: UUID) -> int:
     return len({run.copy_number for run in runs if run.id in started})
 
 
-def match_copies(session: Session, plate: ProjectPlateRow, *, is_demo: bool) -> None:
+def match_copies(
+    session: Session,
+    plate: ProjectPlateRow,
+    *,
+    is_demo: bool,
+    before_drop: Callable[[list[UUID]], None] | None = None,
+) -> None:
     """Makes the missing planned prints of this plate, and drops those it has too many.
 
     What started stays. Of the others the owner's own go before those that a calculation added, as
@@ -77,7 +83,12 @@ def match_copies(session: Session, plate: ProjectPlateRow, *, is_demo: bool) -> 
 
         return (not any(run.id in started for run in by_copy[number]), is_calculated, number)
 
-    for number in sorted(by_copy, key=order)[plate.copies :]:
+    dropping = sorted(by_copy, key=order)[plate.copies :]
+    if dropping and before_drop:
+        # Reservations are looked up through existing run IDs, before their rows disappear.
+        before_drop([run.id for number in dropping for run in by_copy[number]])
+
+    for number in dropping:
         # A copy that started is never one of these: ``copies`` counts it.
         for run in by_copy[number]:
             session.delete(run)

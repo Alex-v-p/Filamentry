@@ -23,7 +23,10 @@ import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
 import {
   CheckboxField,
-  ErrorText,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
   RadioField,
   SegmentedField,
   StepperField,
@@ -34,8 +37,6 @@ import {
   type PiecesQuestion,
   answersFor,
   askedPieces,
-  firstAnswerText,
-  openQuestions,
 } from './older-pieces';
 
 type PartOut = components['schemas']['PartOut'];
@@ -76,7 +77,9 @@ export const freshParts = (): PartsValue => ({ sets: 1, included: null, chosen: 
   imports: [
     Button,
     CheckboxField,
-    ErrorText,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
     LoadContent,
     LoadState,
     Note,
@@ -89,8 +92,6 @@ export const freshParts = (): PartsValue => ({ sets: 1, included: null, chosen: 
 })
 export class PartsChoice {
   private readonly api = inject(ApiClient);
-
-  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
@@ -131,9 +132,6 @@ export class PartsChoice {
     { value: true, text: 'Print it' },
     { value: false, text: 'Leave it out' },
   ];
-
-  /** Set by the main button while questions are open. */
-  protected readonly tried = signal(false);
 
   protected readonly model = createResource<string, Loaded>({
     params: () => this.modelId(),
@@ -196,10 +194,6 @@ export class PartsChoice {
     this.hasSeveral() && this.asksPieces() ? askedPieces(this.pieces.data()?.questions ?? []) : [],
   );
 
-  protected readonly openCount = computed(() => openQuestions(this.asked(), this.chosen()).length);
-
-  protected readonly firstAnswer = computed(() => firstAnswerText(this.openCount()));
-
   protected readonly noPart = computed(
     () => this.hasSeveral() && !this.openPart() && this.included().length === 0,
   );
@@ -214,7 +208,6 @@ export class PartsChoice {
         this.ticked.set(initial.included);
         this.chosen.set({ ...initial.chosen });
         this.picks.set({ ...initial.picks });
-        this.tried.set(false);
       });
     });
 
@@ -225,7 +218,6 @@ export class PartsChoice {
   /** For the page around it, after the server said that pieces went elsewhere. */
   askAgain(): void {
     this.chosen.set({});
-    this.tried.set(false);
     this.pieces.reload();
   }
 
@@ -279,25 +271,24 @@ export class PartsChoice {
     };
   }
 
-  protected confirm(): void {
-    const sets = this.sets();
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const sets = this.sets();
+      const issues = [];
+      if (sets === null || !Number.isInteger(sets) || sets < 1 || sets > 99) {
+        issues.push({ field: 'sets', message: 'Enter 1 to 99 sets for this build.' });
+      }
+      if (this.openPart()) {
+        issues.push({ field: 'parts', message: 'Choose for every part.' });
+      } else if (this.noPart()) {
+        issues.push({ field: 'parts', message: 'Choose at least one part.' });
+      }
+      return issues;
+    },
+    submit: () => this.confirm(),
+  });
 
-    if (this.busy() || sets === null || sets < 1 || sets > 99 || this.noPart() || this.openPart()) {
-      this.tried.set(true);
-      return;
-    }
-
-    // Not yet known whether there is something to ask.
-    if (this.asksPieces() && this.hasSeveral() && this.pieces.busy()) {
-      return;
-    }
-
-    if (this.openCount() > 0) {
-      this.tried.set(true);
-      this.element.nativeElement.querySelector<HTMLElement>('[data-open-question] input')?.focus();
-      return;
-    }
-
+  private confirm(): void {
     this.confirmed.emit({
       value: this.value(),
       parts: this.hasSeveral()

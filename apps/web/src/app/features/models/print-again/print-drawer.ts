@@ -31,6 +31,14 @@ import { durationText } from '../../../shared/ui/forms/values/duration-text';
 import { gramsText } from '../../../shared/ui/forms/values/grams-text';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+  type SubmitIssue,
+} from '../../../shared/ui/forms';
+import { QueueActions } from '../../planner/add-models/queue-actions';
 import { formatWhen } from '../../../shared/ui/numbers';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { stateWords, verdictLines } from '../../../shared/figures/figure-words';
@@ -142,13 +150,25 @@ interface LineRow {
 
 @Component({
   selector: 'app-print-drawer',
-  imports: [Button, Note, PrintFilesBlock, RouterLink, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    Note,
+    PrintFilesBlock,
+    QueueActions,
+    RouterLink,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   templateUrl: './print-drawer.html',
 })
 export class PrintDrawer {
   protected readonly surface = injectSurface<PrintAgainData>();
 
-  private readonly modelId = this.surface.data.modelId;
+  protected readonly modelId = this.surface.data.modelId;
 
   private readonly api = inject(ApiClient);
 
@@ -206,6 +226,8 @@ export class PrintDrawer {
    * question or changed request could repeat a change before its outcome is known.
    */
   protected readonly unanswered = signal<UnsettledSave | null>(null);
+
+  protected readonly queued = signal(false);
 
   protected readonly added = signal<{ answer: PrintAgain; plates: number } | null>(null);
 
@@ -317,8 +339,12 @@ export class PrintDrawer {
       return 'Needs a connection';
     }
 
-    if (this.figuresChanged() || hasMistake(this.choices())) {
-      return 'Check your figures to continue.';
+    if (this.figuresChanged()) {
+      return 'The saved estimate changed. Review it beside your figures.';
+    }
+
+    if (hasMistake(this.choices())) {
+      return 'Correct the marked grams or print time.';
     }
 
     if (this.isStale()) {
@@ -334,6 +360,71 @@ export class PrintDrawer {
 
     return need ? needWords(need, answer.plates) : 'Check the choices above to continue.';
   });
+
+  protected readonly quickWish = computed(() => {
+    const answer = this.answer();
+    const plates = answer?.plates.filter((plate) => plate.is_ticked) ?? [];
+    if (!answer || !plates.length || (plates.length > 1 && plates.length !== answer.plates.length)) {
+      return null;
+    }
+    return {
+      model_id: this.modelId,
+      revision_id: answer.revision.revision_id,
+      plate_id: plates.length === 1 ? plates[0].plate_id : null,
+      sets: this.choices().copies,
+    };
+  });
+
+  protected readonly feedback = new SubmitFeedback({
+    revision: this.wishText,
+    validate: () => this.blockers(),
+    submit: () => this.add(),
+  });
+
+  private blockers(): SubmitIssue[] {
+    const answer = this.answer();
+    if (this.queued()) {
+      return [{ message: 'These copies are in the queue. Change them in What to print.' }];
+    }
+    if (!answer || this.unanswered()?.action === 'add' || this.added()) {
+      return [];
+    }
+
+    if (this.unanswered()) {
+      return [{ message: 'Check whether the figures were saved.' }];
+    }
+    const issues: SubmitIssue[] = [];
+    for (const plate of answer.plates.filter((one) => one.is_ticked)) {
+      for (const row of this.rowsOf(plate)) {
+        if (row.mistake) {
+          issues.push({ field: row.key, message: row.mistake });
+        }
+      }
+      const time = this.timeOf(plate);
+      if (time.mistake) {
+        issues.push({ field: this.timeFieldId(plate), message: time.mistake });
+      }
+    }
+    if (issues.length || this.canAdd()) {
+      return issues;
+    }
+    if (
+      !this.isWaiting() &&
+      !this.isStale() &&
+      !this.figuresChanged() &&
+      !this.connection.isOffline()
+    ) {
+      for (const need of answer.still_needed) {
+        const plate = answer.plates.find((one) => one.plate_id === need.plate_id);
+        const time = need.code === 'print_time' && plate && !this.needsSlice(plate);
+        issues.push({
+          message: needWords(need, answer.plates),
+          field: time && plate ? this.timeFieldId(plate) : null,
+        });
+      }
+    }
+    return issues.length ? issues : [{ message: this.addReason() ?? 'Review the selected plates.' }];
+  }
 
   protected readonly canSave = computed(
     () =>
@@ -618,6 +709,10 @@ export class PrintDrawer {
 
   protected timeFieldId(plate: PrintPlate): string {
     return `print-time-${plateKey(plate.plate_id)}`;
+  }
+
+  protected revealTime(plate: PrintPlate): () => void {
+    return () => this.openForm(plate);
   }
 
   protected openTime(plate: PrintPlate): void {

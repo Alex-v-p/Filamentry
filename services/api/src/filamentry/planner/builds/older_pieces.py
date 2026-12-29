@@ -57,7 +57,10 @@ def take_answers(session: Session, added: Sequence[tuple[UUID, NewProject]]) -> 
         ):
             raise pieces.pieces_taken(questions)
 
-        unanswered = unanswered or not left.keys() <= said.keys()
+        # Older callers omit the whole field to ask for the questions. An explicit list
+        # can now answer just some (or none), leaving the rest free for later.
+        if "printed_before" not in new.model_fields_set:
+            unanswered = unanswered or not left.keys() <= said.keys()
         answers += [
             PrintedBefore(project_id, one.revision_id, one.use_them, one.offered)
             for one in said.values()

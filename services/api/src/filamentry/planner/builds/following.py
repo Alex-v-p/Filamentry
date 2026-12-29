@@ -25,12 +25,14 @@ from filamentry.planner.builds.finishing import (
 )
 from filamentry.planner.builds.pieces import take_late_pieces
 from filamentry.planner.builds.stored import FINISHED, OPEN, lock_projects
-from filamentry.planner.models import ProjectPartRow, ProjectRow
+from filamentry.planner.models import ProjectPartRow, ProjectRow, QueueRow
+from filamentry.planner.queue.service import refresh_waiting
 
 
 def follow_prints(session: Session) -> None:
     """For the planner's own round, after prints got a result: older pieces go where the owner said,
     and projects are finished or opened again. Safe to run at any time and twice."""
+    refresh_waiting(session)
     take_late_pieces(session)
     settle_all(session)
 
@@ -78,6 +80,7 @@ def revision_in_use(session: Session, part_id: UUID, revision_id: UUID) -> None:
         .where(
             ProjectPartRow.part_id == part_id,
             ProjectPartRow.revision_id != revision_id,
+            ~ProjectRow.id.in_(select(QueueRow.id)),
             ProjectRow.state == OPEN,
         )
     ).all()

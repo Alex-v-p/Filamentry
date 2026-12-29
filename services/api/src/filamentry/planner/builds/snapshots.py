@@ -6,13 +6,14 @@ leaves alone what changed again since, because per value the later change counts
 
 from collections.abc import Collection, Mapping
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from filamentry.core.database import UtcDateTime
+from filamentry.core.database import Base, UtcDateTime
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_models import ApprovalRow, PlateLinkRow
 from filamentry.printer import service as printer
@@ -38,7 +39,7 @@ def take(session: Session, project_ids: Collection[UUID]) -> Snapshot:
 
     return {
         table: {
-            str(row.id): _values(row)
+            str(row.id): row_values(row)
             for row in session.scalars(
                 _rows_of(table, project_ids).execution_options(populate_existing=True)
             )
@@ -66,14 +67,14 @@ def _rows_of(table: str, project_ids: Collection[UUID]) -> Select[Any]:
             return select(row).where(row.project_id.in_(project_ids))
 
 
-def _values(row: Any) -> Values:
+def row_values(row: Any) -> Values:
     names = _OF_PROJECT if isinstance(row, ProjectRow) else row.__table__.columns.keys()
 
     return {name: _to_json(getattr(row, name)) for name in names}
 
 
 def _to_json(value: Any) -> Any:
-    if isinstance(value, UUID):
+    if isinstance(value, (UUID, Decimal)):
         return str(value)
 
     return value.isoformat() if isinstance(value, datetime) else value
@@ -166,4 +167,10 @@ def _load(row: type[Any], name: str, value: Any) -> Any:
     if isinstance(column_type, UtcDateTime):
         return datetime.fromisoformat(value)
 
+    if column_type.python_type is Decimal:
+        return Decimal(value)
     return UUID(value) if column_type.python_type is UUID else value
+
+
+def from_values[Row: Base](row: type[Row], values: Values) -> Row:
+    return row(**{name: _load(row, name, one) for name, one in values.items()})

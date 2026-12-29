@@ -66,9 +66,16 @@
 </div>
 
 <div class="row g8 wrap">
-  <button appButton small [unavailable]="connection.isOffline()" (click)="open.set('copies')">
-    Copies: {{ plate().copies }}
-  </button>
+  <section class="col g4" [appSubmitFeedback]="copiesFeedback">
+    <div class="row wrap g4" appSubmitField="copies">
+      <button appButton class="min-h-11" (click)="adjust(-1)">− copy</button>
+      <button appButton class="min-h-11" (click)="open.set('copies')">
+        Copies: {{ plate().copies }}
+      </button>
+      <button appButton class="min-h-11" (click)="adjust(1)">+ copy</button>
+    </div>
+    <app-submit-summary [feedback]="copiesFeedback" />
+  </section>
 
   @if (plate().can_be_changed) {
     <app-segmented-field

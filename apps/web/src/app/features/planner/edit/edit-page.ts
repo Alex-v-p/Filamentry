@@ -19,11 +19,15 @@ import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import type { QueueItem } from '../../../core/api/quick-contracts';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
+import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
+import { QueueActions } from '../add-models/queue-actions';
+import { QueueApi } from '../add-models/queue-api';
 import { CalculateRun } from '../add-models/calculate-run';
 import {
   PartsChoice,
@@ -51,13 +55,18 @@ type EditProject = components['schemas']['EditProjectView'];
     LoadState,
     PartsChoice,
     ProjectSection,
+    QueueActions,
     RouterLink,
+    SubmitFeedbackDirective,
+    SubmitSummary,
   ],
   templateUrl: './edit-page.html',
   host: { class: 'block' },
 })
 export class EditPage {
   private readonly api = inject(ApiClient);
+
+  private readonly queueApi = inject(QueueApi);
 
   private readonly router = inject(Router);
 
@@ -79,6 +88,51 @@ export class EditPage {
   protected readonly view = createResource<boolean, EditView>({
     params: () => true,
     load: () => this.api.get('/api/v1/planner/edit'),
+  });
+
+  protected readonly queue = createResource({
+    params: () => true,
+    load: () => this.queueApi.get('/api/v1/planner/queue'),
+    keepPrevious: true,
+  });
+
+  protected readonly byProject = computed(
+    () => new Map(this.queue.data()?.map((item) => [item.project_id, item])),
+  );
+
+  protected readonly waiting = computed(
+    () => this.queue.data()?.filter((item) => !item.project_id) ?? [],
+  );
+
+  protected readonly recent = signal<QueueItem | undefined>(undefined);
+
+  protected remember(item: QueueItem | undefined): void {
+    this.recent.set(item?.state === 'removed' || item?.state === 'complete' ? item : undefined);
+  }
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (this.connection.isOffline()) {
+        return [{ message: 'Connect to see the new plan.' }];
+      }
+      const view = this.view.data();
+      if (view?.can_calculate) {
+        return [];
+      }
+      const message = view?.projects.length
+        ? 'Change a plate or add a model to see a new plan.'
+        : 'Add a plate to see a time for it.';
+      return [{ message }];
+    },
+    submit: () => this.seeNewPlan(),
+  });
+
+  protected readonly ordered = computed(() => {
+    const projects = this.view.data()?.projects ?? [];
+    const order = new Map(this.queue.data()?.map((item, index) => [item.project_id, index]));
+    return [...projects].sort(
+      (a, b) => (order.get(a.project_id) ?? Infinity) - (order.get(b.project_id) ?? Infinity),
+    );
   });
 
   /** The project whose "Parts and colours" is open. */
@@ -115,6 +169,7 @@ export class EditPage {
   constructor() {
     inject(PlannerClock).ask();
     keepProjectsFresh(this.view);
+    keepProjectsFresh(this.queue);
 
     effect(() => {
       const wanted = this.project();

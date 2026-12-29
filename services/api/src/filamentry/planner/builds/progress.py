@@ -14,7 +14,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import PartKind
 from filamentry.planner.builds.counted import CountedPieces
 from filamentry.planner.builds.stored import OPEN, find_project, runs_in_accepted_plan
-from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, QueueRow, RunRow
 from filamentry.planner.plan_contracts import (
     BuildProgress,
     GoodPrint,
@@ -92,6 +92,10 @@ class KnownOfProjects:
     ) -> None:
         project_ids = {one.id for one in projects}
         model_ids = sorted({one.model_id for one in projects})
+        self.wishes = {
+            row.id: row
+            for row in session.scalars(select(QueueRow).where(QueueRow.id.in_(project_ids)))
+        }
         self.parts = _rows(session, ProjectPartRow, project_ids, ProjectPartRow.part_id)
         self.plates = _rows(session, ProjectPlateRow, project_ids, ProjectPlateRow.position)
         self.answers = _rows(session, ProjectRevisionRow, project_ids, ProjectRevisionRow.id)
@@ -142,6 +146,7 @@ class ProjectStanding:
         known = known or KnownOfProjects(session, [project], [counted])
         self.project = project
         self.counted = counted
+        self.wish = known.wishes.get(project.id)
         self.parts: Sequence[ProjectPartRow] = known.parts[project.id]
         self.plates: Sequence[ProjectPlateRow] = known.plates[project.id]
         self.answers = {row.revision_id: row for row in known.answers[project.id]}
@@ -362,7 +367,12 @@ class ProjectStanding:
     def progress(self) -> BuildProgress:
         counts = self._count_parts()
         parts = tuple(self._part_progress(part, counts[part.part_id]) for part in self.parts)
-        needed = [part for part in parts if part.kind == PartKind.NEEDED]
+        included = {part.part_id for part in self.parts if part.is_included}
+        needed = [
+            part
+            for part in parts
+            if part.kind == PartKind.NEEDED and (not self.wish or part.part_id in included)
+        ]
         done, total, has_open_copies = self._count_plates()
         unknown = {
             attempt.attempt_id
@@ -379,6 +389,25 @@ class ProjectStanding:
                 and not has_open_copies
                 and (bool(unknown) or all(part.still_to_do == 0 for part in parts))
             )
+
+        if self.wish:
+            # An uncovered requirement cannot be satisfied by finishing the scheduled subset.
+            if self.wish.plate_id:
+                expected: Counter[UUID] = Counter()
+                for copy in self.copies():
+                    for revision, number in self._contents_of(copy) or []:
+                        expected[revision] += number
+                ready = self.counted.per_revision(self.project.id)
+                is_complete = (
+                    bool(expected)
+                    and not has_open_copies
+                    and all(ready.get(key, 0) >= number for key, number in expected.items())
+                )
+            elif self.wish.part_id or self.wish.revision_id:
+                chosen = [part for part in parts if part.part_id in included]
+                is_complete = bool(chosen) and all(part.still_to_do == 0 for part in chosen)
+            if self.wish.missing or self.wish.reason or unknown:
+                is_complete = False
 
         return BuildProgress(
             project_id=self.project.id,

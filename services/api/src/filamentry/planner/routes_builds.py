@@ -4,13 +4,24 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from sqlalchemy import select
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset
 from filamentry.planner import add_models, draft, fit_checks
-from filamentry.planner.builds import adding, editing, listing, pieces, progress, revisions
+from filamentry.planner.builds import (
+    adding,
+    editing,
+    listing,
+    older_pieces,
+    pieces,
+    progress,
+    revisions,
+    stored,
+)
+from filamentry.planner.models import ProjectRow, QueueRow
 from filamentry.planner.schemas_builds import (
     AddModelsFilter,
     AddModelsRequest,
@@ -52,7 +63,18 @@ def get_older_pieces(
     part: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     is_another_one: bool = False,
 ) -> OlderPiecesView:
-    """What has to be answered before this model can be added. ``part``: the ticked ones."""
+    """Earlier pieces for a queued model, or a proposed build with the given part choices."""
+    if part is None and not is_another_one and sets == 1:
+        current = session.scalar(
+            select(ProjectRow.id)
+            .join(QueueRow, QueueRow.id == ProjectRow.id)
+            .where(ProjectRow.model_id == model_id, ProjectRow.state == stored.OPEN)
+            .order_by(ProjectRow.created_at.desc(), ProjectRow.id.desc())
+        )
+        if current:
+            return OlderPiecesView(questions=older_pieces.open_questions(session, current))
+
+
     new = NewProject(
         model_id=model_id,
         sets=sets,

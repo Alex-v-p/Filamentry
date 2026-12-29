@@ -273,9 +273,8 @@ class OlderPiecesAnswer(BaseModel):
 class NewProject(BaseModel):
     """One ticked model. A model with one part has no ``parts``.
 
-    ``printed_before`` answers the questions about older pieces. While one is open the request is
-    refused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than
-    the page showed. Both name the questions, and nothing is made.
+    Send an empty list to leave earlier pieces free. Omitting ``printed_before`` retains the
+    older client's question round. A stale allocation still returns ``pieces_taken``.
     """
 
     model_id: UUID

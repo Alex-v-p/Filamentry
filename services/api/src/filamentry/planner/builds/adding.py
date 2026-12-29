@@ -311,7 +311,7 @@ class _Adding:
             draft_rows.raise_sets(self._session, project.id, self._new.sets)
 
         if len(self._parts) > 1:
-            _add_first_checks(self._session, project.id, on_plate, kinds)
+            add_first_checks(self._session, project.id, on_plate, kinds)
 
     def _copies_of(
         self,
@@ -405,7 +405,7 @@ def new_part(project_id: UUID, part: PartInfo, choice: PartChoice | None) -> Pro
     return row
 
 
-def _add_first_checks(
+def add_first_checks(
     session: Session,
     project_id: UUID,
     on_plate: dict[UUID, set[UUID]],

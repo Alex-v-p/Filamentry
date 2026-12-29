@@ -1,6 +1,14 @@
-import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { CheckGroupField, RadioField, type Choice } from '../../../shared/ui/forms';
+import {
+  CheckGroupField,
+  RadioField,
+  type Choice,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 
 export type FilamentRule =
   | { kind: 'any' }
@@ -12,22 +20,31 @@ export type SameValue = 'brand' | 'family' | 'finish';
 /** Which spools a plate may use (boards K26.10 and K26.29). Saves nothing. */
 @Component({
   selector: 'app-filament-picker',
-  imports: [CheckGroupField, RadioField],
+  imports: [
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    CheckGroupField,
+    RadioField,
+  ],
   template: `
-    <form class="col g12" novalidate (submit)="done($event)">
+    <form class="col g12" [appSubmitFeedback]="feedback">
       <app-radio-field label="Filament" [choices]="choices()" [(value)]="pick" />
 
       @if (pick() === 'same') {
-        <app-check-group-field label="Same as now" [choices]="sameChoices()" [(value)]="same" />
+        <app-check-group-field
+          appSubmitField="same"
+          label="Same as now"
+          [choices]="sameChoices()"
+          [(value)]="same"
+        />
 
         @if (matches(); as count) {
           <p class="s m" role="status">{{ count }}</p>
         }
       }
 
-      @if (mistake()) {
-        <p class="err-t" role="alert">{{ mistake() }}</p>
-      }
+      <app-submit-summary [feedback]="feedback" />
 
       <div class="row g8 wrap">
         <button type="submit" class="btn pri">Done</button>
@@ -92,18 +109,21 @@ export class FilamentPicker {
   /** For the host's closing question. */
   readonly isChanged = computed(() => JSON.stringify(this.rule()) !== JSON.stringify(this.value()));
 
-  private readonly tried = signal(false);
-
   protected readonly mistake = computed(() =>
-    this.tried() && this.pick() === 'same' && this.same().length === 0
+    this.pick() === 'same' && this.same().length === 0
       ? 'Tick at least one of the three.'
       : null,
   );
 
-  protected done(event: Event): void {
-    event.preventDefault();
-    this.tried.set(true);
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const message = this.mistake();
+      return message ? [{ field: 'same', message }] : [];
+    },
+    submit: () => this.done(),
+  });
 
+  private done(): void {
     if (this.mistake() === null) {
       this.chosen.emit(this.rule());
     }

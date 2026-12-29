@@ -1,25 +1,29 @@
-/**
- * Adding models to the plan (boards K31 to K33, and Q21 for models with several parts). Ticking
- * stores nothing: all chosen models go in one request at the end, or none does.
- */
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+/** Quick wishes save independently. The detailed parts editor keeps the project route. */
+import { Component, computed, inject, signal, viewChild, viewChildren } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { of } from 'rxjs';
+import { forkJoin, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { RequestKey } from '../../../core/api/idempotency';
+import type { QueueItem } from '../../../core/api/quick-contracts';
 import { createResource } from '../../../core/data/resource';
 import { formatDuration } from '../../../core/format/duration';
 import { formatGrams } from '../../../core/format/grams';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
-import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { Chip } from '../../../shared/ui/button/chip';
 import { EmptyState, LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
-import { ErrorText, SearchField, StepperField } from '../../../shared/ui/forms';
+import {
+  SearchField,
+  StepperField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { protectChanges } from '../../../shared/ui/surface';
@@ -29,6 +33,7 @@ import { ProjectChanges } from '../data/project-changes';
 import { CalculateRun, type CalculationCause } from './calculate-run';
 import { takenNote, type PiecesQuestion } from './older-pieces';
 import { PartsChoice, type PartsDone, type PartsValue, freshParts } from './parts-choice';
+import { QueueActions } from './queue-actions';
 
 type ModelToAdd = components['schemas']['ModelToAdd'];
 type ModelsToAdd = components['schemas']['ModelsToAdd'];
@@ -47,7 +52,7 @@ const FILTERS: readonly { value: Filter; text: string; count: keyof ModelsToAdd 
 interface Ticked {
   model: ModelToAdd;
 
-  copies: number;
+  copies: number | null;
 }
 
 @Component({
@@ -58,7 +63,10 @@ interface Ticked {
     Chip,
     DemoMark,
     EmptyState,
-    ErrorText,
+    QueueActions,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
     LoadContent,
     LoadState,
     Note,
@@ -82,11 +90,11 @@ export class AddModelsPage {
 
   private readonly router = inject(Router);
 
-  protected readonly connection = inject(Connection);
-
   protected readonly viewport = inject(Viewport);
 
   protected readonly planLink = plannerLinks.plan;
+
+  protected readonly queueLink = plannerLinks.whatToPrint;
 
   protected readonly filters = FILTERS;
 
@@ -105,11 +113,20 @@ export class AddModelsPage {
     ModelsToAdd
   >({
     params: () => ({ q: this.search(), filter: this.filter(), limit: this.wanted() }),
-    // ASSUMPTION(add-models-limit): 200 is the most one request gives.
-    load: ({ q, filter, limit }) =>
-      this.api.get('/api/v1/planner/add/models', {
-        query: { q, filter, limit: Math.min(limit, 200) },
-      }),
+    load: ({ q, filter, limit }) => {
+      const pages = Array.from({ length: Math.ceil(limit / 200) }, (_, index) => {
+        const offset = index * 200;
+        return this.api.get('/api/v1/planner/add/models', {
+          query: { q, filter, offset, limit: Math.min(200, limit - offset) },
+        });
+      });
+      return forkJoin(pages).pipe(
+        map((results) => ({
+          ...results[0],
+          items: results.flatMap((page) => page.items),
+        })),
+      );
+    },
     keepPrevious: true,
   });
 
@@ -147,9 +164,70 @@ export class AddModelsPage {
     return count === 1 ? 'Add 1 model' : `Add ${count} models`;
   });
 
-  protected readonly mainText = computed(() =>
-    this.several().length > 0 ? 'Next: choose parts' : this.addText(),
+  protected readonly selection = computed(() => [...this.ticked().values()]);
+  private readonly batch = viewChildren<QueueActions>('batch');
+  protected readonly addedIds = signal<ReadonlySet<string>>(new Set());
+
+  protected readonly allSaved = computed(
+    () =>
+      this.count() > 0 &&
+      this.selection().every(({ model }) => this.addedIds().has(model.model_id)),
   );
+  private readonly detailed = signal(false);
+
+  protected readonly feedback = new SubmitFeedback({
+    revision: this.ticked,
+    validate: () => {
+      if (!this.count()) {
+        return [{ field: 'models', message: 'Choose a model.' }];
+      }
+      if (this.detailed() && this.count() > 200) {
+        const message = 'Choose up to 200 models for details or add them to the queue.';
+        return [{ field: 'models', message }];
+      }
+      return this.selection().flatMap(({ model, copies }) => {
+        if (copies === null || !Number.isSafeInteger(copies) || copies < 1) {
+          return [{ field: model.model_id, message: `Enter at least one set for ${model.name}.` }];
+        }
+        if (this.detailed() && copies > 99) {
+          const message = 'Choose up to 99 sets for details or add them to the queue.';
+          return [{ field: model.model_id, message }];
+        }
+        return [];
+      });
+    },
+    submit: async () => {
+      if (this.detailed()) {
+        this.next();
+        return;
+      }
+      // Each request has its own outcome and Undo, including across search pages.
+      for (const row of this.batch()) {
+        if (!this.addedIds().has(row.request()!.model_id)) {
+          await row.run('add');
+        }
+      }
+    },
+  });
+
+  protected readonly isSaving = computed(() => this.feedback.busy() || this.saving());
+
+  protected submit(details: boolean): void {
+    this.detailed.set(details);
+    void this.feedback.submit();
+  }
+
+  protected received(modelId: string, saved: QueueItem | undefined): void {
+    this.addedIds.update((ids) => {
+      const next = new Set(ids);
+      if (saved && saved.state !== 'removed') {
+        next.add(modelId);
+      } else {
+        next.delete(modelId);
+      }
+      return next;
+    });
+  }
 
   protected readonly stepText = computed(() =>
     (this.step() ?? 0) + 1 < this.several().length ? 'Next model' : this.addText(),
@@ -166,7 +244,11 @@ export class AddModelsPage {
   protected readonly initialParts = computed(() => {
     const model = this.current();
 
-    return (model && this.partsValues()[model.model_id]) || freshParts();
+    if (!model) {
+      return freshParts();
+    }
+    const sets = this.ticked().get(model.model_id)?.copies ?? 1;
+    return this.partsValues()[model.model_id] ?? { ...freshParts(), sets };
   });
 
   // --- Sending ---
@@ -183,14 +265,14 @@ export class AddModelsPage {
 
   protected readonly unanswered = signal<TrackedSave<ModelsAdded> | null>(null);
 
-  protected readonly nothingChosen = signal(false);
-
   /** Set once the models are added and there is no accepted plan yet. */
   protected readonly calculating = signal<CalculationCause | null>(null);
 
   constructor() {
     protectChanges(() =>
-      this.count() > 0 && !this.calculating() ? 'You haven’t added these models.' : null,
+      this.count() && !this.allSaved() && !this.calculating()
+        ? 'You haven’t added these models.'
+        : null,
     );
   }
 
@@ -209,7 +291,12 @@ export class AddModelsPage {
   }
 
   protected toggle(model: ModelToAdd, isTicked: boolean): void {
-    this.nothingChosen.set(false);
+    this.detailed.set(false);
+    this.addedIds.update((ids) => {
+      const next = new Set(ids);
+      next.delete(model.model_id);
+      return next;
+    });
     this.problem.set(null);
     this.ticked.update((ticked) => {
       const next = new Map(ticked);
@@ -225,17 +312,14 @@ export class AddModelsPage {
   }
 
   protected setCopies(model: ModelToAdd, copies: number | null): void {
-    if (copies === null || copies < 1 || copies > 99) {
-      return;
-    }
-
+    this.detailed.set(false);
     this.ticked.update((ticked) => new Map(ticked).set(model.model_id, { model, copies }));
   }
 
   protected facts(model: ModelToAdd): string {
     const plates = model.plates === 1 ? '1 plate' : `${model.plates} plates`;
-    const grams = formatGrams(model.grams) ?? 'Unknown grams';
-    const time = formatDuration(model.duration_s) ?? 'unknown time';
+    const grams = model.grams === null ? 'Unknown grams' : `≈${formatGrams(model.grams, 3)}`;
+    const time = model.duration_s === null ? 'unknown time' : `≈${formatDuration(model.duration_s)}`;
 
     return `${plates}, ${grams}, ${time}`;
   }
@@ -258,15 +342,10 @@ export class AddModelsPage {
   }
 
   protected whyNot(model: ModelToAdd): string {
-    return model.why_not === 'no_file' ? 'Add a file first' : 'Add a sliced file first';
+    return model.why_not === 'no_file' ? 'Needs a file' : 'Needs a plate';
   }
 
-  protected next(): void {
-    if (this.count() === 0) {
-      this.nothingChosen.set(true);
-      return;
-    }
-
+  private next(): void {
     this.problem.set(null);
 
     if (this.several().length > 0) {
@@ -326,7 +405,7 @@ export class AddModelsPage {
 
       return {
         model_id: model.model_id,
-        sets: chosen?.value.sets ?? copies,
+        sets: chosen?.value.sets ?? copies ?? 1,
         parts: chosen?.parts ?? [],
         printed_before: chosen?.answers ?? [],
         is_another_one: false,

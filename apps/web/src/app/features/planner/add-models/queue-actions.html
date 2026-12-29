@@ -1,0 +1,92 @@
+<section class="col g8" [appSubmitFeedback]="feedback">
+  @let item = result();
+
+  @if (message()) {
+    <p class="s wrap-anywhere" role="status">
+      {{ message() }}{{ counts() ? ' · ' + counts() : '' }}
+    </p>
+  }
+
+  @if (item) {
+    @for (reason of item.reasons; track $index) {
+      <p class="s m wrap-anywhere">{{ reason }}</p>
+    }
+  }
+
+  <app-submit-summary [feedback]="feedback" />
+
+  @if (!feedback.waiting()) {
+    <div class="row g8 wrap">
+      @if (item) {
+        @if (item.state === 'removed' || item.state === 'skipped') {
+          <button appButton class="min-h-11" (click)="run('resume')">Resume</button>
+        } @else if (item.state !== 'complete') {
+          <button appButton class="min-h-11" (click)="run('next')">Next</button>
+          <button
+            appButton
+            class="min-h-11 min-w-11"
+            aria-label="Add one set"
+            (click)="run('increment')"
+          >
+            +
+          </button>
+          <button
+            appButton
+            class="min-h-11 min-w-11"
+            aria-label="Remove one set"
+            (click)="run('decrement')"
+          >
+            −
+          </button>
+          <button appButton class="min-h-11" (click)="run('skip')">Skip for now</button>
+        }
+
+        @if (item.undo) {
+          <button appButton class="min-h-11" (click)="run('undo')">Undo</button>
+        }
+
+        @if (item.state !== 'removed' && item.state !== 'complete') {
+          <button appButton class="min-h-11" [attr.aria-expanded]="more()" (click)="more.set(!more())">
+            Change
+          </button>
+        }
+      } @else if (placement() === 'model' && !planning()) {
+        <button appButton kind="primary" class="min-h-11" [saving]="isSaving()" (click)="run('front')">
+          Print next
+        </button>
+        @if (multipart()) {
+          <button appButton class="min-h-11" (click)="planning.set(true)">Plan this project</button>
+        } @else {
+          <button appButton class="min-h-11" (click)="run('add')">Add to queue</button>
+        }
+      } @else if (placement() === 'picker' || planning()) {
+        <button appButton class="min-h-11" [saving]="isSaving()" (click)="run('add')">
+          {{ addText() }}
+        </button>
+        @if (planning()) {
+          <button appButton class="min-h-11" (click)="details.emit()">Parts, copies and colours</button>
+          <button appButton class="min-h-11" (click)="planning.set(false)">Cancel</button>
+        }
+      }
+    </div>
+
+    @if (more() && item) {
+      <div class="row g8 wrap">
+        @if (request()) {
+          <button appButton class="min-h-11" (click)="run('another_set')">Add another set</button>
+        }
+        @if (offered(); as count) {
+          <button appButton class="min-h-11" (click)="run('reuse_pieces')">
+            Use {{ count }} earlier {{ count === 1 ? 'piece' : 'pieces' }}
+          </button>
+        }
+        @if (item.project_id && placement() !== 'edit') {
+          <a class="btn min-h-11" [routerLink]="edit" [queryParams]="{ project: item.project_id }">
+            Parts, copies and colours
+          </a>
+        }
+        <button appButton class="min-h-11" (click)="run('remove')">Remove from queue</button>
+      </div>
+    }
+  }
+</section>

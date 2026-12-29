@@ -3,6 +3,7 @@ import {
   ElementRef,
   Injector,
   afterNextRender,
+  computed,
   effect,
   inject,
   input,
@@ -11,20 +12,23 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { createResource } from '../../core/data/resource';
 import { formatDate } from '../../core/format/instant';
 import { Status } from '../../shared/ui/feedback';
 import { Icon } from '../../shared/ui/icon/icon';
 import { ShowMore } from '../../shared/ui/lists/show-more';
 import { DemoMark } from '../../shared/ui/numbers/demo-mark';
+import { QueueActions } from '../planner/add-models/queue-actions';
+import { QueueApi } from '../planner/add-models/queue-api';
 import { plannerLinks } from '../planner/data/planner-links';
-import type { PlanItem } from '../planner/data/read-projects';
+import { keepProjectsFresh, type PlanItem } from '../planner/data/read-projects';
 import { isDemo, openStatus, printsText } from '../planner/states/waiting-words';
 import { ProjectMenu } from './project-menu';
 
 /** Rows of projects with their menu, on the planner without a plan and on the projects page. */
 @Component({
   selector: 'app-project-list',
-  imports: [DemoMark, Icon, RouterLink, ShowMore, Status],
+  imports: [DemoMark, Icon, QueueActions, RouterLink, ShowMore, Status],
   host: { class: 'col g32' },
   templateUrl: './project-list.html',
 })
@@ -54,7 +58,19 @@ export class ProjectList {
   // Set by "Show 24 more": the first row that wasn't there yet.
   private focusFrom: number | null = null;
 
+  private readonly queueApi = inject(QueueApi);
+  private readonly queue = createResource({
+    params: () => (this.items().some((row) => row.state === 'open') ? true : undefined),
+    load: () => this.queueApi.get('/api/v1/planner/queue'),
+    keepPrevious: true,
+  });
+
+  protected readonly byProject = computed(
+    () => new Map(this.queue.data()?.map((one) => [one.project_id, one])),
+  );
+
   constructor() {
+    keepProjectsFresh(this.queue);
     effect(() => {
       const count = this.items().length;
       const from = untracked(() => this.focusFrom);

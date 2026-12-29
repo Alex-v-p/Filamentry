@@ -30,6 +30,7 @@
     <!-- Without an answer to a save what was chosen can be read, not changed. -->
     <fieldset
       class="col g16 m-0 min-w-0 border-0 p-0"
+      [appSubmitFeedback]="feedback"
       [disabled]="!!unanswered()"
       [attr.aria-busy]="isWaiting()"
     >
@@ -134,7 +135,12 @@
       }
 
       @for (plate of answer.plates; track plate.plate_id) {
-        <section class="col g8 border-line border-t pt-4">
+        <section
+          class="col g8 border-line border-t pt-4"
+          [appSubmitField]="timeFieldId(plate)"
+          [submitTarget]="'#' + timeFieldId(plate)"
+          [submitReveal]="revealTime(plate)"
+        >
           @if (answer.plates.length > 1) {
             <label class="check">
               <input
@@ -238,6 +244,7 @@
                     } @else {
                       <span class="row g4">
                         <input
+                          [appSubmitField]="row.key"
                           class="input w-28"
                           inputmode="decimal"
                           placeholder="Unknown"
@@ -397,7 +404,7 @@
                 <p class="row g8">
                   <span class="grow">Print time per copy</span>
 
-                  <span>{{ words.duration(plate.duration_s) }}</span>
+                  <span>≈{{ words.duration(plate.duration_s) }}</span>
                 </p>
               }
 
@@ -542,7 +549,7 @@
       </app-note>
     }
 
-    @if (addReason(); as reason) {
+    @if (!queued() && addReason(); as reason) {
       <div class="row g8 wrap">
         <p id="print-add-reason" class="s m" role="status">{{ reason }}</p>
 
@@ -556,7 +563,17 @@
       </div>
     }
 
-    @if (addProblem(); as text) {
+    <app-submit-summary [feedback]="feedback" />
+
+    @if (!added() && !unanswered() && (queued() || (!canAdd() && !isWaiting())) && quickWish(); as wish) {
+      <p class="s m">Queue these copies now. Save any new figures separately.</p>
+      <app-queue-actions
+        [request]="wish"
+        (changed)="queued.set(!!$event && $event.state !== 'removed')"
+      />
+    }
+
+    @if (!queued() && addProblem(); as text) {
       <p class="err-t" role="alert">{{ text }}</p>
     }
   </div>
@@ -575,16 +592,15 @@
     </button>
   }
 
-  @if (!added() && answer()) {
+  @if (!added() && !queued() && answer()) {
     <button
       surfaceMain
       appButton
       kind="primary"
       busyText="Adding"
       [saving]="isSaving()"
-      [unavailable]="unanswered() ? unanswered()!.action !== 'add' : !canAdd()"
       [reasonId]="addReason() ? 'print-add-reason' : null"
-      (click)="add()"
+      (click)="feedback.submit()"
     >
       Add to plan
     </button>
