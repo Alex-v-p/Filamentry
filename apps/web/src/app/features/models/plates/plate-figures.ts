@@ -44,6 +44,13 @@ import { PlateFiguresData, revisionPlates } from './plate-data';
 /** Without it the row "Estimate" stays closed. */
 export const PLATE_FIGURES_IS_BUILT = true;
 
+const EMPTY_GRAMS_NOTE = {
+  old: 'The grams are from an older slice.',
+  not_confirmed: 'The grams are from a slice that hasn’t been confirmed.',
+  couldnt_compare: 'The slice couldn’t be compared with this plate.',
+  incomplete: 'The grams are missing or need to be checked.',
+};
+
 @Component({
   selector: 'app-plate-figure-list',
   imports: [Button, FiguresPlan, NgTemplateOutlet, ProjectQuestion, SliceFirstNote, Status],
@@ -527,17 +534,17 @@ export class PlateFigureList {
     const plate = this.plate();
 
     const before = plate.figures;
-    // Adding the missing time can complete valid slicer grams. Old or disputed figures
-    // still start empty, so entering a time cannot make those grams usable.
-    const canKeepSlicerGrams =
-      addTime && before?.summary.state === 'incomplete' && before.conflicts.length === 0;
-    const figures = before?.summary.origin === 'typed' || canKeepSlicerGrams ? before : null;
+    const gramsState = before?.state_of_grams;
+    const fillGrams = addTime ? gramsState === 'current' : before?.summary.origin === 'typed';
+    const figures = fillGrams ? before : null;
 
     openEstimate(
       this.surfaces,
       {
         addTime,
-        keepGrams: canKeepSlicerGrams && before?.summary.origin !== 'typed',
+        keepGrams: addTime && !!figures && figures.summary.origin !== 'typed',
+        emptyGramsNote:
+          addTime && gramsState && gramsState !== 'current' ? EMPTY_GRAMS_NOTE[gramsState] : undefined,
         typed: figures
           ? [
               {

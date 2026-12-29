@@ -32,6 +32,8 @@ interface Data {
 
   keepGrams?: boolean;
 
+  emptyGramsNote?: string;
+
   /** Existing figures for this plate, or empty when starting from nothing. */
   typed: TypedEstimate[];
 
@@ -52,6 +54,9 @@ interface Data {
           />
           <p class="s m mt-2">The existing grams stay the same.</p>
         } @else {
+          @if (surface.data.emptyGramsNote; as note) {
+            <p class="s m mb-2">{{ note }}</p>
+          }
           <app-estimate-form [plates]="plates" [typed]="typed" />
         }
       </fieldset>

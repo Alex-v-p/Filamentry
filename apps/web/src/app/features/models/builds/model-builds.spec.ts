@@ -197,6 +197,31 @@ describe('ModelBuilds', () => {
     expect(text().match(/1 planned/g)).toHaveLength(2);
   });
 
+  it('shows the dated failure of both parts while their retry is planned when nobody counted the pieces', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T10:00:00Z'));
+    const parts = twoParts.progress.parts.map((part) => ({ ...part, ready: 0, planned: 1 }));
+    await open([{ ...twoParts, progress: { ...twoParts.progress, parts } }], {
+      parts: parts.map((part) => ({
+        id: part.part_id,
+        revisions: [
+          {
+            prints: [
+              {
+                outcome: 'failed',
+                copies_good: null,
+                copies_failed: null,
+                finished_at: '2026-12-28T19:00:00Z',
+              },
+            ],
+          },
+        ],
+      })),
+    });
+
+    expect(text().match(/Failed on 28 Dec, 1 piece still needed/g)).toHaveLength(2);
+    expect(text().match(/1 planned/g)).toHaveLength(2);
+  });
+
   it('puts the part actions behind menus with one link to the plan', async () => {
     await open([twoParts]);
 

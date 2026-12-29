@@ -42,6 +42,7 @@ const AT_18_12 = '2026-01-15T17:12:00Z';
 function weighed(changes: Partial<NonNullable<FormLine['question']>> = {}): ResultFormFacts {
   const question = {
     weighed_at: AT_18_12,
+    effective_weighed_at: changes.weighed_at ?? AT_18_12,
     net_g: '171',
     seen_running: false,
     first_part_g: '12',

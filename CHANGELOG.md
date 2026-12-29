@@ -7,6 +7,7 @@ First version in progress. The library, filament, the live printer page, activit
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
+- Sample-spool weighing questions use the recording’s clock and show the real weighing time.
 - Build forms scroll into view and focus their heading.
 - Activity finds logged and removed prints under Filament when a spool is linked.
 - Print dates and Activity removal details use the shared short form.
@@ -19,7 +20,7 @@ First version in progress. The library, filament, the live printer page, activit
 - Queued model previews say “Preview pending”.
 - Builds show pieces still needed and put part actions in menus.
 - Plate details expand in place.
-- Adding a print time keeps the slicer’s known grams and explicit plate total.
+- Adding a print time keeps current slicer grams and the explicit plate total. Otherwise the grams fields start empty and say why.
 - Plate rows show estimates to confirm, known grams by colour, and unchecked shapes. Each plan warning has its own line.
 - Print again explains what blocks “Add to plan” and shows filament per copy.
 - Other names accepts comma-separated entries, keeps the first spelling, and offers Undo.

@@ -217,6 +217,7 @@ describe('the plan beside the figures of a plate', () => {
       not_used: [],
       outcome_key: 'plate-basis',
       shape_not_checked: false,
+      state_of_grams: 'current',
       total_grams: grams,
       duration_s: 4800,
       verdict: {
@@ -299,6 +300,7 @@ describe('the plan beside the figures of a plate', () => {
       figures: {
         ...plate.figures,
         duration_s: null,
+        state_of_grams: 'old',
         summary: { ...plate.figures.summary, state: 'old' },
         verdict: { ...plate.figures.verdict, state: 'old', reason: 'another_shape_was_sliced' },
       },
@@ -322,6 +324,31 @@ describe('the plan beside the figures of a plate', () => {
     await settle();
 
     expect(find('[data-surface-title]').textContent).toContain('Add print time');
+  });
+
+  it.each([
+    ['old', 'The grams are from an older slice.'],
+    ['not_confirmed', 'The grams are from a slice that hasn’t been confirmed.'],
+  ] as const)('leaves grams empty and explains why when the grams verdict is %s', async (state, note) => {
+    const plate = plateOf('12.345');
+    const page = await compactPlate({
+      ...plate,
+      figures: {
+        ...plate.figures,
+        summary: { ...plate.figures.summary, origin: 'sliced_3mf', state: 'incomplete' },
+        verdict: { ...plate.figures.verdict, state: 'incomplete' },
+        state_of_grams: state,
+        duration_s: null,
+      },
+    });
+
+    [...page.querySelectorAll('button')]
+      .find((button) => button.textContent?.trim() === 'Add print time')!
+      .click();
+    await settle();
+
+    expect(document.body.textContent).toContain(note);
+    expect((find('input[aria-label^="Grams of"]') as HTMLInputElement).value).toBe('');
   });
 
   it('keeps the exact slicer grams, explicit total and waste flag when only a time is entered', async () => {

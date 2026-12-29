@@ -119,7 +119,7 @@ export class ModelBuilds {
         .filter(
           (print) =>
             !!print.copies_failed ||
-            (print.outcome === 'failed' && print.copies_good === 0) ||
+            (print.outcome === 'failed' && !print.copies_good) ||
             (print.outcome === 'success' && (print.copies_good ?? 0) > 0),
         )
         .sort((first, second) =>

@@ -1,6 +1,7 @@
 """A demo print does everything a print of the owner does, on the sample data (I416, D0 "What is
 demo", D6 "Demo and own records")."""
 
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -254,6 +255,39 @@ def test_a_demo_print_is_on_the_clock_of_the_recording_and_an_own_one_is_not(
         assert own.logged_on_recording_at == at("18:16")
         assert own.ended_by is not None and own.ended_by > at("23:59")
         assert demo.created_at > at("23:59")
+
+
+def test_weighing_question_exposes_both_clocks(demo_workshop: Workshop) -> None:
+    printed = demo_workshop.observed("Hook", started="18:00", ended="19:00")
+    real, effective = at("20:00"), at("18:40")
+    with demo_workshop.factory.begin() as session:
+        spools.record_reading(
+            session,
+            OWNER,
+            demo_workshop.spools["Black A"],
+            NewReading(gross_g=Decimal(380), measured_at=real, place_at=effective),
+        )
+
+    form = demo_workshop.form(printed)
+    [line] = form["lines"]
+    question = line["question"]
+    assert datetime.fromisoformat(question["weighed_at"]) == real
+    assert datetime.fromisoformat(question["effective_weighed_at"]) == effective
+    assert question["seen_running"]
+
+    preview = demo_workshop.client.post(
+        f"/api/v1/printer/attempts/{printed}/confirm/preview",
+        json={
+            "version": demo_workshop.get(printed)["version"],
+            "basis": form["basis"],
+            "result": "good",
+            "lines": [demo_workshop.line("Black A", "6")],
+        },
+    )
+    assert preview.status_code == 409, preview.text
+    refused = preview.json()
+    assert refused["code"] == "weigh_in_during_print"
+    assert datetime.fromisoformat(refused["context"]["effective_weighed_at"]) == effective
 
 
 def test_an_own_print_on_the_demo_printer_gets_no_demo_alert(demo_workshop: Workshop) -> None:

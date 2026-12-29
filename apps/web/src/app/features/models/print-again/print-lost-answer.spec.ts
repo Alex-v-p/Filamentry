@@ -281,6 +281,7 @@ describe('a save of Print again without an answer', () => {
       not_used: [],
       outcome_key: 'plate-basis',
       shape_not_checked: true,
+      state_of_grams: state,
       summary: {
         estimate_id: 'e1',
         for_filaments: null,

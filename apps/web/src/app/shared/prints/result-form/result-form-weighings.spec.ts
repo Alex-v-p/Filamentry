@@ -34,21 +34,28 @@ const AT_18_50 = '2026-01-15T17:50:00Z';
 
 const unknownLine = { ...line, spool: null, suggested_g: null, estimate_g: null };
 
-function question(weighed_at: string): WeighingQuestion {
-  return { weighed_at, net_g: '172', seen_running: false, first_part_g: '20' };
+function question(weighed_at: string, effective_weighed_at = weighed_at): WeighingQuestion {
+  return { weighed_at, effective_weighed_at, net_g: '172', seen_running: false, first_part_g: '20' };
 }
 
-function weighedDuring(spoolId: string, weighedAt: string) {
+function weighedDuring(spoolId: string, weighedAt: string, effectiveAt = weighedAt) {
   return {
     code: 'weigh_in_during_print',
     detail: 'It was weighed while this print may have been running.',
-    context: { spool_id: spoolId, weighed_at: weighedAt.replace('Z', '+00:00') },
+    context: {
+      spool_id: spoolId,
+      weighed_at: weighedAt.replace('Z', '+00:00'),
+      effective_weighed_at: effectiveAt.replace('Z', '+00:00'),
+    },
     about_key: true,
   };
 }
 
 /** The server as it is: it refuses grams of a weighed spool until the line says what came after. */
-async function answerAsLedger(weighed: Record<string, string>): Promise<void> {
+async function answerAsLedger(
+  weighed: Record<string, string>,
+  effective: Record<string, string> = weighed,
+): Promise<void> {
   for (let round = 0; round < 6; round += 1) {
     for (const request of previews()) {
       const unanswered = request.request.body.lines.find(
@@ -59,7 +66,7 @@ async function answerAsLedger(weighed: Record<string, string>): Promise<void> {
       if (unanswered) {
         const { spool_id: id } = unanswered;
 
-        request.flush(weighedDuring(id, weighed[id]), refusal);
+        request.flush(weighedDuring(id, weighed[id], effective[id]), refusal);
       } else {
         request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false });
       }
@@ -330,7 +337,10 @@ async function endAt(time: string): Promise<void> {
   await settle(AFTER_TYPING_MS);
 }
 
-it('chooses No when logging an end after the weighing with no start entered', async () => {
+it.each([
+  ['2026-01-15T10:45:00Z', '11:45'],
+  ['2026-01-16T14:10:00Z', '15:10'],
+])('uses the ledger weighing time when logging with no start (real time %s)', async (real, shown) => {
   await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
   const endDay = element.querySelectorAll<HTMLInputElement>('app-times-fields input')[2];
 
@@ -345,12 +355,13 @@ it('chooses No when logging an end after the weighing with no start entered', as
     request.flush(
       facts({
         said: 'by_hand',
-        lines: [{ ...line, spool: blackC, question: question('2026-01-15T10:45:00Z') }],
+        lines: [{ ...line, spool: blackC, question: question(real, '2026-01-15T10:45:00Z') }],
       }),
     ),
   );
   await settle();
 
+  expect(element.textContent).toContain(`You weighed ${blackC.label} at ${shown}.`);
   expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
   expect(radios()[0].disabled).toBe(true);
   expect(gramsField().value).toBe('');
@@ -382,14 +393,17 @@ it('uses a reported end to choose No even if a saved answer said Yes', async () 
   expect(element.textContent).toContain('You entered 26 g for the whole print.');
 });
 
-it('asks again when other times put a later weighing inside the print', async () => {
+it.each([
+  [AT_18_50, '18:50'],
+  ['2026-01-15T19:50:00Z', '20:50'],
+])('asks again when the new end is after the ledger weighing (real time %s)', async (real, shown) => {
   await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
   expect(gramsField().value).toBe('6');
 
   await endAt('19:00');
-  await answerAsLedger({ 'black-a': AT_18_50 });
+  await answerAsLedger({ 'black-a': real }, { 'black-a': AT_18_50 });
 
-  expect(element.textContent).toContain('You weighed Black A at 18:50.');
+  expect(element.textContent).toContain(`You weighed Black A at ${shown}.`);
   expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');

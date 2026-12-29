@@ -458,19 +458,20 @@ def questions_about(
     ]
     found = {}
 
-    for spool_id, weighed_at in waiting.weighed_during(session, attempt, usage).items():
+    for spool_id, moment in waiting.weighed_during(session, attempt, usage).items():
         weighing = next(
             (
                 one
                 for one in _history(session, spool_id)
-                if one.happened_at == weighed_at and one.kind in _AMOUNTS
+                if one.happened_at == moment.weighed_at and one.kind in _AMOUNTS
             ),
             None,
         )
         found[spool_id] = WeighingQuestion(
-            weighed_at=weighed_at,
+            weighed_at=moment.weighed_at,
+            effective_weighed_at=moment.effective_weighed_at,
             net_g=None if weighing is None else weighing.left_g,
-            seen_running=_was_seen_running(attempt, weighed_at),
+            seen_running=_was_seen_running(attempt, moment.effective_weighed_at),
             first_part_g=spools.used_before_weighing(session, attempt.id, spool_id),
         )
 

@@ -344,6 +344,7 @@ const CELLS: Cell[] = [
         line(BLACK_A, {
           question: {
             weighed_at: '2026-01-15T17:40:00Z',
+            effective_weighed_at: '2026-01-15T17:40:00Z',
             net_g: '180',
             seen_running: false,
             first_part_g: '12',

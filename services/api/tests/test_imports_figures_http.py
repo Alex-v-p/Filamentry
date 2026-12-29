@@ -30,6 +30,25 @@ def figures(client: TestClient, story: Story) -> list[dict[str, Any]]:
     return found
 
 
+@pytest.mark.parametrize("grams_state", ["current", "not_confirmed"])
+def test_missing_time_keeps_the_grams_verdict(
+    client: TestClient, story: Story, grams_state: str
+) -> None:
+    if grams_state == "current":
+        name, parsed = "a.3mf", three_mf(saved=on(10), grams="20")
+    else:
+        story.file("a.3mf", three_mf(saved=on(10), infill="15"))
+        name, parsed = "p.gcode", gcode("20", sliced=on(11))
+
+    [plate] = parsed.plates
+    without_time = plate.model_copy(update={"duration_s": None})
+    story.file(name, parsed.model_copy(update={"plates": (without_time,)}))
+
+    [shown] = figures(client, story)
+    assert shown["summary"]["state"] == "incomplete"
+    assert shown["state_of_grams"] == grams_state
+
+
 def test_the_tick_counts_once_and_needs_what_the_page_showed(
     client: TestClient, story: Story
 ) -> None:

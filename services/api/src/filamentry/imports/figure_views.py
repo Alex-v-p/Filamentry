@@ -71,6 +71,7 @@ def _view(state: PlateState, entry: SetState, row: Estimate) -> FigureSetView:
         not_used=tuple(line.channel for line in entry.figures.lines if line.not_used),
         total_grams=total_grams,
         duration_s=duration_s,
+        state_of_grams=state_out(verdict.state_of_grams),
         verdict=verdict_out(verdict),
         shape_not_checked=verdict.shape_not_checked,
         grams_include_waste=row.grams_include_waste,

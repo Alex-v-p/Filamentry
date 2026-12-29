@@ -48,6 +48,7 @@ function answered(answer: WeighedAnswer, weighedAt = AT_18_40) {
 
 const weighed = {
   weighed_at: AT_18_40,
+  effective_weighed_at: AT_18_40,
   net_g: '180',
   seen_running: false,
   first_part_g: '12',

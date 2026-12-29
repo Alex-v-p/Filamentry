@@ -242,6 +242,7 @@ class FigureSetView:
     not_used: tuple[int, ...]  # channels that the owner left out of these figures
     total_grams: Decimal | None
     duration_s: int | None
+    state_of_grams: EstimateState
     verdict: EstimateVerdict
     shape_not_checked: bool
     # The answer about filament flushed between colours. None: nobody said.
