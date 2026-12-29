@@ -18932,6 +18932,8 @@ export interface components {
          */
         PrintPage: {
             attempt: components["schemas"]["AttemptView"];
+            /** Basis */
+            basis?: string | null;
             /** Cost */
             cost: string | null;
             /** Cost Exact */

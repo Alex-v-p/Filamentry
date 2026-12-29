@@ -33654,6 +33654,17 @@
           "attempt": {
             "$ref": "#/components/schemas/AttemptView"
           },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "cost": {
             "anyOf": [
               {
