@@ -74,33 +74,33 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
 
         @if (plate.data(); as loaded) {
           <section class="col g16" appSubmitField="chosen">
-          @for (filament of filaments(); track filament.channel) {
-            <div class="col g8">
-              <p class="s m">{{ about(filament) }}</p>
+            @for (filament of filaments(); track filament.channel) {
+              <div class="col g8">
+                <p class="s m">{{ about(filament) }}</p>
 
-              @if (data.fact === 'colour') {
-                @if (colourField(filament.channel); as field) {
-                  <app-colour-field [label]="words.field" [formField]="field" />
+                @if (data.fact === 'colour') {
+                  @if (colourField(filament.channel); as field) {
+                    <app-colour-field [label]="words.field" [formField]="field" />
+                  }
+                } @else {
+                  @if (materialField(filament.channel); as field) {
+                    <app-text-field
+                      [label]="words.field"
+                      hint="Such as PLA or PETG"
+                      [formField]="field"
+                    />
+                  }
                 }
-              } @else {
-                @if (materialField(filament.channel); as field) {
-                  <app-text-field
-                    [label]="words.field"
-                    hint="Such as PLA or PETG"
-                    [formField]="field"
-                  />
-                }
-              }
-            </div>
-          } @empty {
-            <p>
-              {{
-                isWithoutEstimate(loaded)
-                  ? 'This plate has no estimate yet.'
-                  : 'The file names this already.'
-              }}
-            </p>
-          }
+              </div>
+            } @empty {
+              <p>
+                {{
+                  isWithoutEstimate(loaded)
+                    ? 'This plate has no estimate yet.'
+                    : 'The file names this already.'
+                }}
+              </p>
+            }
           </section>
         } @else if (plate.problem(); as problem) {
           <p role="alert">{{ problem.detail }}</p>
@@ -179,16 +179,18 @@ export class FilamentNameDialog {
           JSON.stringify(this.namesIn(first)) === JSON.stringify(this.namesIn(second)),
       },
     },
-    rules: (path) => validate(path.chosen, ({ value }) =>
-      this.namesIn(value()).length
-        ? null
-        : {
-          kind: 'missing',
-          message: this.data.fact === 'material'
-            ? 'Enter at least one material.'
-            : 'Choose at least one colour.',
-        },
-    ),
+    rules: (path) =>
+      validate(path.chosen, ({ value }) =>
+        this.namesIn(value()).length
+          ? null
+          : {
+              kind: 'missing',
+              message:
+                this.data.fact === 'material'
+                  ? 'Enter at least one material.'
+                  : 'Choose at least one colour.',
+            },
+      ),
     send: (request) =>
       this.api.post('/api/v1/imports/plates/{plate_id}/filament-names', {
         path: { plate_id: this.data.plateId },

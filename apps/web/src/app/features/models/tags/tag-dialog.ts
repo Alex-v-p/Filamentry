@@ -70,8 +70,12 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-text-field appSubmitField="tag" label="Tag" hint="Only on this model" [formField]="form.fields.tag" />
-
+        <app-text-field
+          appSubmitField="tag"
+          label="Tag"
+          hint="Only on this model"
+          [formField]="form.fields.tag"
+        />
 
         @if (form.gone()) {
           <app-record-gone

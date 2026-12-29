@@ -106,8 +106,6 @@ describe('file changes', () => {
     await settle();
 
     expect(field(element(), 'File name').value).toBe('sleeve-v2.3mf');
-    expect(element().querySelector('app-submit-summary a')?.getAttribute('href')).toBe(
-      '/storage',
-    );
+    expect(element().querySelector('app-submit-summary a')?.getAttribute('href')).toBe('/storage');
   });
 });

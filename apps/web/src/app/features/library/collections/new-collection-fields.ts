@@ -37,7 +37,6 @@ export interface MadeCollection {
         [formField]="form.fields.name"
         hint="For example a room or a project"
       />
-
     </form>
   `,
   host: { class: 'block' },

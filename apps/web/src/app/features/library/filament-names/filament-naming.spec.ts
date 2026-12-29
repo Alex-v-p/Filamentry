@@ -70,13 +70,18 @@ describe('naming the filament of a plate', () => {
     const channel = { ...plate.channels[0], material: null };
     await answer(http, PLATE, {
       ...plate,
-      channels: [{ ...channel, channel: 1 }, { ...channel, channel: 2 }],
+      channels: [
+        { ...channel, channel: 1 },
+        { ...channel, channel: 2 },
+      ],
     });
 
     await type('app-filament-name-dialog input[type=text]', 'PETG');
     await press('Save');
 
-    expect(http.expectOne(NAMES).request.body).toEqual({ channels: [{ channel: 1, material: 'PETG' }] });
+    expect(http.expectOne(NAMES).request.body).toEqual({
+      channels: [{ channel: 1, material: 'PETG' }],
+    });
   });
 
   const refusal = (code: string, detail: string, status: number) => ({

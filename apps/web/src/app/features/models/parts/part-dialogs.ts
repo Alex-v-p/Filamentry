@@ -160,11 +160,15 @@ class PartValuesDialog {
       nameRule(path.name, 'Give this part a name.');
       required(path.quantity, { message: 'Enter how many are needed.' });
     },
-    send: ({ values, idempotencyKey }) => this.data.send({
-      name: values.name.trim(),
-      quantity: values.quantity!,
-      kind: values.kind,
-    }, idempotencyKey),
+    send: ({ values, idempotencyKey }) =>
+      this.data.send(
+        {
+          name: values.name.trim(),
+          quantity: values.quantity!,
+          kind: values.kind,
+        },
+        idempotencyKey,
+      ),
     readStored: (result) => of(result as unknown as Done),
     readCurrent: this.data.readCurrent,
     explain: (problem) =>
@@ -174,7 +178,10 @@ class PartValuesDialog {
       about: 'Part',
       reopen: () =>
         openPartValues(
-          this.surfaces, this.surface.title, this.data, document.activeElement as HTMLElement,
+          this.surfaces,
+          this.surface.title,
+          this.data,
+          document.activeElement as HTMLElement,
         ),
       saved: (done) => this.finish(done),
     },
@@ -249,13 +256,7 @@ interface ChoiceData {
 
       <button surfaceOther appButton (click)="surface.close()">Cancel</button>
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        class="min-h-11"
-        (click)="feedback.submit()"
-      >
+      <button surfaceMain appButton kind="primary" class="min-h-11" (click)="feedback.submit()">
         {{ surface.data.button }}
       </button>
     </app-surface-frame>
@@ -267,7 +268,7 @@ class PartChoiceDialog {
   protected readonly chosen = signal<string | null>(null);
 
   protected readonly feedback = new SubmitFeedback({
-    validate: () => this.chosen() ? [] : [{ field: 'part_id', message: 'Choose a part.' }],
+    validate: () => (this.chosen() ? [] : [{ field: 'part_id', message: 'Choose a part.' }]),
     submit: () => this.surface.close(this.chosen()!),
   });
 }
@@ -361,7 +362,6 @@ function unrecognisedText(count: number): string {
             (valueChange)="set(keyOf(row), $event)"
           />
         }
-
       </div>
 
       <app-submit-summary surfaceNote [feedback]="feedback" />
@@ -419,10 +419,12 @@ class PlateContentsDialog {
     });
 
     if (!issues.length && !rows.some((row) => (this.copies()[keyOf(row)] ?? 0) > 0)) {
-      return [{
-        field: rows.length ? keyOf(rows[0]) : undefined,
-        message: 'Enter at least one piece on this plate.',
-      }];
+      return [
+        {
+          field: rows.length ? keyOf(rows[0]) : undefined,
+          message: 'Enter at least one piece on this plate.',
+        },
+      ];
     }
     return issues;
   }

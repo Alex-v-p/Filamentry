@@ -10,12 +10,7 @@ import { SaveEnd, TrackedSave } from '../../core/saves/tracked-save';
 import { Button } from '../../shared/ui/button/button';
 import { SubmitFeedback, SubmitSummary } from '../../shared/ui/forms';
 import { Icon } from '../../shared/ui/icon/icon';
-import {
-  SurfaceFrame,
-  SurfaceMain,
-  SurfaceOther,
-  injectSurface,
-} from '../../shared/ui/surface';
+import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
 import { DeletionPreview, deletedLines, keptLines } from './deletion-words';
 

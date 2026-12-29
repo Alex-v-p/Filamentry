@@ -106,7 +106,6 @@ const MODELS_PER_REQUEST = 200;
         }
 
         <p class="s m">They also stay in the collections they’re in now.</p>
-
       </form>
 
       <app-submit-summary surfaceNote [feedback]="editor.submission" />

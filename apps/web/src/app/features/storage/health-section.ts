@@ -16,12 +16,7 @@ import { Health, HealthContext, healthRows } from './health-rows';
     <div class="row sp wrap">
       <h2 class="t2" tabindex="-1">System health</h2>
 
-      <button
-        appButton
-        [busy]="isChecking()"
-        busyText="Checking"
-        (click)="feedback().submit()"
-      >
+      <button appButton [busy]="isChecking()" busyText="Checking" (click)="feedback().submit()">
         <app-icon name="reset" />
         Check now
       </button>

@@ -61,9 +61,19 @@ const MOST_VERSION_CHARACTERS = 120;
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-text-field appSubmitField="url" label="Link" type="url" [formField]="form.fields.url" />
+        <app-text-field
+          appSubmitField="url"
+          label="Link"
+          type="url"
+          [formField]="form.fields.url"
+        />
 
-        <app-text-field appSubmitField="version" label="Version" optional [formField]="form.fields.version" />
+        <app-text-field
+          appSubmitField="version"
+          label="Version"
+          optional
+          [formField]="form.fields.version"
+        />
 
         @if (form.gone()) {
           <app-record-gone

@@ -397,7 +397,6 @@ export class ModelParts {
       },
       origin as HTMLElement,
     );
-
   }
 
   protected async bringBack(origin: EventTarget | null): Promise<void> {
@@ -627,7 +626,6 @@ export class ModelParts {
       },
       origin,
     );
-
   }
 
   private savePart(

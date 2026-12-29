@@ -145,21 +145,27 @@ export class PasswordDialog {
     keepsNothing: true,
     send: ({ values, idempotencyKey }) => {
       if (this.wait.isWaiting()) {
-        return throwError(() => new ApiProblem({
-          kind: 'problem',
-          status: 429,
-          code: 'too_many_attempts',
-          detail: 'Wait for the countdown, then try again.',
-        }));
+        return throwError(
+          () =>
+            new ApiProblem({
+              kind: 'problem',
+              status: 429,
+              code: 'too_many_attempts',
+              detail: 'Wait for the countdown, then try again.',
+            }),
+        );
       }
 
       if (this.connection.isOffline()) {
-        return throwError(() => new ApiProblem({
-          kind: 'problem',
-          status: 409,
-          code: 'offline',
-          detail: 'No connection. Reconnect and try again.',
-        }));
+        return throwError(
+          () =>
+            new ApiProblem({
+              kind: 'problem',
+              status: 409,
+              code: 'offline',
+              detail: 'No connection. Reconnect and try again.',
+            }),
+        );
       }
 
       this.expectation.begin();

@@ -122,7 +122,6 @@ const MOST_NAMES = 5;
             <p class="s m">Removing one takes it off every selected model that has it.</p>
           }
         </div>
-
       </form>
 
       <app-submit-summary surfaceNote [feedback]="editor.submission" />

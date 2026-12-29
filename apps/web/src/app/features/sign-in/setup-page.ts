@@ -133,7 +133,9 @@ export class SetupPage implements FormChecks {
 
       const { fields } = this.setup;
       return (['code', 'password', 'repeat'] as const).flatMap((field) =>
-        fields[field]().errors().map((error) => ({ field, message: error.message ?? '' })),
+        fields[field]()
+          .errors()
+          .map((error) => ({ field, message: error.message ?? '' })),
       );
     },
     noAnswer: this.attempt.hasNoAnswer,
@@ -325,5 +327,4 @@ export class SetupPage implements FormChecks {
       heading.focus();
     }
   }
-
 }

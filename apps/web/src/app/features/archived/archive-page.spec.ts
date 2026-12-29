@@ -145,15 +145,21 @@ describe('ArchivePage', () => {
   it('keeps the confirmation open after a disk refusal and links to Storage', async () => {
     await openDelete(null);
     await press('Delete for good');
-    await answer(http, '/api/v1/catalogue/models/clip', {
-      code: 'disk_full',
-      detail: 'The disk is full.',
-      about_key: true,
-    }, 409);
+    await answer(
+      http,
+      '/api/v1/catalogue/models/clip',
+      {
+        code: 'disk_full',
+        detail: 'The disk is full.',
+        about_key: true,
+      },
+      409,
+    );
 
     expect(dialogText()).toContain('The disk is full.');
-    expect(document.querySelector('app-delete-for-good app-submit-summary a')?.getAttribute('href'))
-      .toBe('/storage');
+    expect(
+      document.querySelector('app-delete-for-good app-submit-summary a')?.getAttribute('href'),
+    ).toBe('/storage');
     expect(names()).toContain('clip');
   });
 });

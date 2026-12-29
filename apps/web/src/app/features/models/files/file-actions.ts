@@ -48,9 +48,7 @@ export class FileActions {
   savedFigureChange(text: string, eventId: string | null | undefined): void {
     this.changes.note();
     this.toasts.success(text, {
-      action: eventId
-        ? { label: 'Undo', run: () => this.undoFigureChange(eventId) }
-        : undefined,
+      action: eventId ? { label: 'Undo', run: () => this.undoFigureChange(eventId) } : undefined,
     });
   }
 

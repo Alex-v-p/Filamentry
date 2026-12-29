@@ -67,7 +67,12 @@ const MOST_NOTE_CHARACTERS = 500;
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
         <app-text-field appSubmitField="label" label="Name" [formField]="form.fields.label" />
 
-        <app-text-area-field appSubmitField="note" label="What changed" optional [formField]="form.fields.note" />
+        <app-text-area-field
+          appSubmitField="note"
+          label="What changed"
+          optional
+          [formField]="form.fields.note"
+        />
 
         @if (form.question()) {
           <app-conflict-values [form]="form" />

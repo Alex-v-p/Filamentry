@@ -340,7 +340,6 @@ export class ModelFiles {
       error: (error: unknown) => this.toasts.error(ApiProblem.from(error).detail),
     });
   }
-
 }
 
 function detailsOf(file: FileRow): string {

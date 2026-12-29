@@ -103,7 +103,6 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
             }
           }
         }
-
       }
 
       <app-submit-summary surfaceNote [feedback]="feedback" />
@@ -195,7 +194,7 @@ export class UndoDialog {
   protected readonly feedback = new SubmitFeedback({
     noAnswer: () => this.view() === 'unanswered',
     checkAgain: () => this.checkAgain(),
-    submit: () => this.view() === 'failed' ? this.loadPreview() : this.undo(),
+    submit: () => (this.view() === 'failed' ? this.loadPreview() : this.undo()),
   });
 
   constructor() {

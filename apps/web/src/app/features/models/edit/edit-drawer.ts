@@ -150,8 +150,10 @@ class EditModel {
           ...request.values,
           name:
             request.values.name.trim() ||
-            (this.stored().find((record) => record.basis === request.values.basis) ??
-              this.stored().at(-1))?.name ||
+            (
+              this.stored().find((record) => record.basis === request.values.basis) ??
+              this.stored().at(-1)
+            )?.name ||
             '',
         }),
         idempotencyKey: request.idempotencyKey,

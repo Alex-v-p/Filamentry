@@ -247,18 +247,21 @@ describe('storage and backup', () => {
     const url = '/api/v1/storage/cache/clear';
 
     await press(button('Clear cache'));
-    http.expectOne(url).flush(
-      { code: 'unavailable', detail: 'The cache can’t be reached.' },
-      { status: 422, statusText: 'Unprocessable Entity' },
-    );
+    http
+      .expectOne(url)
+      .flush(
+        { code: 'unavailable', detail: 'The cache can’t be reached.' },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
     await vi.waitFor(() =>
       expect(document.querySelector('app-space-section')?.textContent).toContain(
         'The cache can’t be reached.',
       ),
     );
 
-    const retry = [...document.querySelectorAll<HTMLButtonElement>('app-space-section button')]
-      .find((item) => item.textContent?.trim() === 'Try again')!;
+    const retry = [
+      ...document.querySelectorAll<HTMLButtonElement>('app-space-section button'),
+    ].find((item) => item.textContent?.trim() === 'Try again')!;
     await press(retry);
     http.expectOne(url);
   });

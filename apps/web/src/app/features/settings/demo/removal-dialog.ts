@@ -231,7 +231,6 @@ export class RemovalDialog {
     this.surface.close();
     this.surface.data(demo);
   }
-
 }
 
 /** Afterwards the owner is in his library, or at its first page when that is empty (F23.17). */

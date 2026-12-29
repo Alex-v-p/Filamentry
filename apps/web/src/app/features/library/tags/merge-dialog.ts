@@ -71,7 +71,6 @@ export interface MergeDialogData {
         @if (consequence(); as text) {
           <p class="s m">{{ text }}</p>
         }
-
       </form>
 
       <app-submit-summary surfaceNote [feedback]="editor.submission" />

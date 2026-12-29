@@ -228,10 +228,12 @@ class UnitDialog {
         }
 
         const values = { x: value(), y: valueOf(path.y), z: valueOf(path.z) };
-        return measuredBody(values) ? null : {
-          kind: 'required',
-          message: 'Enter at least one side you measured.',
-        };
+        return measuredBody(values)
+          ? null
+          : {
+              kind: 'required',
+              message: 'Enter at least one side you measured.',
+            };
       });
       // The sides are only on screen, and only sent, with that answer.
       applyWhen(

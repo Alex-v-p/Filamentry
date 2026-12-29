@@ -77,7 +77,6 @@ export interface EditPartsData {
             <button appButton small (click)="keep(gone.id)">Keep it</button>
           </p>
         }
-
       </div>
 
       <app-submit-summary surfaceNote [feedback]="feedback" />

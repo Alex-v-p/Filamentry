@@ -163,10 +163,9 @@ export class AiLimitsDialog {
           version: version ?? this.latest.version,
           queue_limit: values.waiting.trim() ? Number(values.waiting) : this.latest.queue_limit,
           run_timeout_s: values.timeout.trim() ? Number(values.timeout) : this.latest.run_timeout_s,
-          background_expiry_s:
-            sameLimit(values.dropAfter, recordOf(this.latest).values.dropAfter)
-              ? this.latest.background_expiry_s
-              : Number(values.dropAfter) * 3_600,
+          background_expiry_s: sameLimit(values.dropAfter, recordOf(this.latest).values.dropAfter)
+            ? this.latest.background_expiry_s
+            : Number(values.dropAfter) * 3_600,
         },
         idempotencyKey,
       ),
