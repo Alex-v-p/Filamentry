@@ -9229,6 +9229,8 @@ export interface components {
             file: string;
             /** Item Id */
             item_id?: string | null;
+            /** Proxy Refused Bytes */
+            proxy_refused_bytes?: number | null;
             /** Relative Path */
             relative_path?: string | null;
         };
@@ -15419,7 +15421,7 @@ export interface components {
             description?: string | null;
             /**
              * Keep Separate
-             * @default false
+             * @default true
              */
             keep_separate: boolean;
             /** Licence */
