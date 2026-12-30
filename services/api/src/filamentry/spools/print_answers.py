@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.spools.contracts import UsageLine
+from filamentry.spools.contracts import SlotKind, UsageLine
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
@@ -24,6 +24,7 @@ from filamentry.spools.print_rows import (
     load_prints,
     merged_records,
     stretch_of,
+    uses_of,
 )
 
 
@@ -60,6 +61,19 @@ def spools_of_print(
 
         if of_use.has_gap and not names_its_spool(attempt, use):
             found.append(PrintSpool(None, use.slot_kind, use.channel, None, None))
+
+    # A report names either slots or plate colours. With a reported holder, a slotless
+    # unknown comes from the kept form. It can describe the same gap in the holder.
+    # Match it once, leaving the stock evidence and any other colours intact. An inferred
+    # holder alongside unnumbered plate colours has no such overlap.
+    holder_gap = PrintSpool(None, SlotKind.EXTERNAL, None, None, None)
+    unnumbered = PrintSpool(None, None, None, None, None)
+    if (
+        holder_gap in found
+        and unnumbered in found
+        and any(use.slot_kind is SlotKind.EXTERNAL for use in uses_of(attempt))
+    ):
+        found.remove(unnumbered)
 
     return tuple(found)
 

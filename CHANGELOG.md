@@ -4,6 +4,7 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Merging a hand log with a printer report asks once about the same unknown spool on the holder.
 - Each colour keeps its own answer. A single zero leaves the other colours open.
 - Correcting a slot keeps the original weighing split and the holder’s grams on the right spool.
 - Undo keeps unknown amounts you entered. A resolved swap clears its own question.

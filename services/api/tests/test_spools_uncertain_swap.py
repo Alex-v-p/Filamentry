@@ -643,6 +643,81 @@ def test_only_the_incoming_spool_has_a_provisional_start(
     assert booked.provisional_starts == {BLACK_C}
 
 
+@pytest.mark.parametrize("since", [0, 15])
+def test_a_kept_unknown_and_the_reported_holder_ask_once(
+    monkeypatch: pytest.MonkeyPatch, since: int
+) -> None:
+    """A merged log kept an unknown spool, even if the holder is now known from the start."""
+    attempt_id = UUID(int=4)
+    holder = PrintUse(slot_kind=SlotKind.EXTERNAL)
+    # A spool already in the holder at the start is reported under the holder itself.
+    named = (PrintUse(chosen_spool_id=BLACK_A),) if since else ()
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        is_removed=False,
+        settlement_number=0,
+        simulated=False,
+        reported_started_at=hour(18).replace(minute=1),
+        reported_ended_by=hour(18).replace(minute=40),
+        uses=stored_uses((holder, *named, PrintUse())),
+    )
+    loaded = interval(BLACK_A, 18, None, channel=None)
+    loaded.loaded_from = hour(18).replace(minute=since)
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={PRINTER: [loaded]},
+        stock=[Spool(id=spool, simulated=False) for spool in (BLACK_A, BLACK_C)],
+    )
+    monkeypatch.setattr(print_answers, "load_prints", Mock(return_value=rows))
+    places = print_answers.spools_of_print(Mock(spec=Session), attempt_id)
+    assert [place.slot_kind for place in places if place.spool_id is None] == [
+        SlotKind.EXTERNAL if since else None
+    ]
+    assert BLACK_C in {use.spool.spool_id for use in open_uses(rows, attempt)}
+
+
+def test_an_inferred_holder_gap_and_an_unanswered_plate_colour_are_separate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Black A was on the holder until 11. The hour before C and the white spool are unknown."""
+    attempt_id = UUID(int=4)
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        settlement_number=0,
+        simulated=False,
+        reported_started_at=hour(10),
+        reported_ended_by=hour(13),
+        uses=stored_uses((PrintUse(colour_name="Black"), PrintUse(colour_name="White"))),
+    )
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_A, 8, 11, channel=None),
+                interval(BLACK_C, 12, None, channel=None),
+            ]
+        },
+        stock=[Spool(id=spool, simulated=False) for spool in (BLACK_A, BLACK_C)],
+    )
+    monkeypatch.setattr(print_answers, "load_prints", Mock(return_value=rows))
+    black = UsageLine(BLACK_A, None, Decimal(9), Provenance.MANUAL)
+    places = print_answers.spools_of_print(Mock(spec=Session), attempt_id, answers=[black])
+    gaps = [place.slot_kind for place in places if place.spool_id is None]
+    assert gaps == [SlotKind.EXTERNAL, None]
+
+
 @pytest.mark.parametrize(
     "swap", ["named during", "definite swap", "uncertain swap", "named then swapped"]
 )
