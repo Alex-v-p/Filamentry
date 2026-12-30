@@ -13,8 +13,14 @@ class Moves:
         self._aim = aim
         self._limits = limits
         self._calendar = timing.calendar
-        self._work_left: dict[int, int] = {}
+        self.between = timing.handling + timing.cooling
+        self.total_work = sum(job.duration + self.between for job in timing.jobs)
         self._still_needed: dict[int, frozenset[int]] = {}
+        self._spool_users: dict[int, int] = {}
+
+        for job in timing.jobs:
+            for spool in job.spools:
+                self._spool_users[spool] = self._spool_users.get(spool, 0) | job.bit
 
     def swap_before(self, step: Step) -> int:
         """Seconds of swapping that belong to the next start."""
@@ -64,17 +70,6 @@ class Moves:
 
         return max(start, job.pinned_start)
 
-    def work_after(self, done: int) -> int:
-        """Printing and removing that is certainly still to come."""
-        known = self._work_left.get(done)
-
-        if known is None:
-            between = self._timing.handling + self._timing.cooling
-            known = sum(job.duration + between for job in self._timing.jobs if not job.bit & done)
-            self._work_left[done] = known
-
-        return known
-
     def removals(self, step: Step) -> Iterator[tuple[Block | None, int, int, int]]:
         """Ways to take the last print off: (block, seconds late, window, visits so far).
 
@@ -122,7 +117,7 @@ class Moves:
 
         if self._limits is not None:
             # This removal, then every print that is left with the removals and cooling in between.
-            limit = self._limits.finish - self.work_after(step.done) + self._timing.cooling
+            limit = self._limits.finish - step.work_left + self._timing.cooling
 
         for window in range(after + 1, len(self._calendar.windows)):
             if self._calendar.windows[window].begin > limit:
@@ -151,6 +146,19 @@ class Moves:
 
         if before is not None:
             latest = min(latest, before - 1)
+
+        # Most runs can use exactly the same swap after this print.
+        if (
+            not every_window
+            and not self._timing.prefer_daytime_finish
+            and not job.no_overnight_running
+            and job.pinned_start is None
+            and not_before <= ready
+        ):
+            block = hours.fit(ready, lead)
+            if block is not None and block.end <= latest:
+                yield block.end, block.window, 0
+            return
 
         found_any = False
 
@@ -190,8 +198,7 @@ class Moves:
 
         if self._limits is not None:
             # Everything left has to fit before the limit. Nothing is removed after the last print.
-            between = self._timing.handling + self._timing.cooling
-            work = self.work_after(step.done) - between
+            work = step.work_left - self.between
             latest = min(latest, self._limits.finish - work)
 
         if job.pinned_start is not None:
@@ -289,8 +296,7 @@ class Moves:
         known = self._still_needed.get(done)
 
         if known is None:
-            waiting = [job.spools for job in self._timing.jobs if not job.bit & done]
-            known = frozenset().union(*waiting) if self._timing.track_spools else frozenset()
+            known = frozenset(spool for spool, jobs in self._spool_users.items() if jobs & ~done)
             self._still_needed[done] = known
 
         return known

@@ -237,7 +237,7 @@ def _as_if_full(prepared: Prepared, spool_ids: Iterable[str]) -> Prepared:
 
 
 def _fit(prepared: Prepared, run_ids: Iterable[str], meter: Meter) -> Fit:
-    return check_fit(prepared.needs(run_ids), prepared.capacities, _share(meter))
+    return prepared.fit(run_ids, _share(meter))
 
 
 def _reserve(prepared: Prepared, run_id: str) -> int:

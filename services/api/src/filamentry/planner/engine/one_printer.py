@@ -20,6 +20,7 @@ from filamentry.planner.engine.drafts import (
     Details,
     Draft,
     moved_spools,
+    pick,
     rank_details,
     score_draft,
     small_leftovers,
@@ -142,19 +143,33 @@ class OnePrinter:
         limits = Limits(late, nights, first_finish + tolerance)
 
         fewest, visits_complete = self._phase(groups, Aim.VISITS, limits, share=2)
-        found = [
+        found = [*fastest, *fewest]
+        # A later pass may beat any earlier level when a search was cut short.
+        fastest_times = min(
+            (item.timeline.late, item.timeline.nights, item.timeline.finish, item.timeline.visits)
+            for item in found
+        )
+        late, nights, first_finish, _ = fastest_times
+        close = [
             item
-            for item in [*fastest, *fewest]
+            for item in found
             if (item.timeline.late, item.timeline.nights) == (late, nights)
             and item.timeline.finish <= first_finish + tolerance
         ]
-        chosen = min(found, key=lambda item: (item.timeline.visits, item.timeline.finish))
-        fastest_visits = min(
-            item.timeline.visits for item in found if item.timeline.finish == first_finish
+        chosen = min(
+            close,
+            key=lambda item: (item.timeline.visits, item.timeline.finish, item.timeline.moved),
         )
 
         limits = Limits(late, nights, chosen.timeline.finish, chosen.timeline.visits)
-        best, details_complete = self._best_details(choices, chosen, limits)
+        candidates, details_complete = self._best_details(choices, chosen, limits)
+        # The details pass can improve earlier levels too. Its limits already
+        # require at most the chosen visits and finish, so retain every improvement.
+        best = pick(candidates, tolerance)
+        details_times = min(
+            (c.score.late, c.score.nights, c.score.finish, c.score.visits) for c in candidates
+        )
+        _, _, first_finish, fastest_visits = min(fastest_times, details_times)
 
         proven: set[Level] = set()
 
@@ -251,46 +266,39 @@ class OnePrinter:
 
     def _best_details(
         self, choices: Sequence[_SpoolChoice], chosen: _Found, limits: Limits
-    ) -> tuple[Candidate, bool]:
-        """Go through the divisions from the most promising one until none can do better."""
-        if self._loading_takes_time:
-            return self._with_spools_in_time(choices, chosen, limits, None)
-
-        order, complete = self._best_order(chosen.timeline, limits)
-
-        if self._prepared.problem.rules.fewer_loads:
-            best, all_seen = self._with_spools_in_time(
-                choices, _Found(order, None), limits, order if complete else None
-            )
-            return best, complete and all_seen
-
-        # Without loads to save, the order and the spools have nothing to do with each other.
-        return self._candidate(order, choices[0]), complete
-
-    def _best_order(self, timeline: Timeline, limits: Limits) -> tuple[Timeline, bool]:
-        """The order nearest to the accepted plan, then with the lowest numbers first."""
-        if not self._has_accepted_places and not self._prepared.has_ranks:
-            return timeline, True
-
-        meter = self._meter.part(self._meter.remaining // 2)
-        outcome = self._search(None, Aim.DETAILS, limits, meter)
-        found = [item for item in outcome.timelines if _keeps(item, limits)]
-        best = min(found, key=lambda item: (item.moved, item.order), default=timeline)
-
-        return best, outcome.complete
-
-    def _with_spools_in_time(
-        self,
-        choices: Sequence[_SpoolChoice],
-        chosen: _Found,
-        limits: Limits,
-        best_order: Timeline | None,
-    ) -> tuple[Candidate, bool]:
-        """Which spool goes on which run changes what has to be loaded, and so the best order."""
+    ) -> tuple[list[Candidate], bool]:
+        """Retain completed orders, also when a later pass beats the time limits."""
         first = chosen.choice or choices[0]
-        best = self._candidate(chosen.timeline, first)
+        order = chosen.timeline
+        best = self._candidate(order, first)
+        candidates = [best]
         complete = True
+        best_order = None
 
+        if not self._loading_takes_time:
+            best_order = order
+            if self._has_accepted_places or self._prepared.has_ranks:
+                meter = self._meter.part(self._meter.remaining // 2)
+                outcome = self._search(None, Aim.DETAILS, limits, meter)
+                complete = outcome.complete
+                orders = [order, *outcome.timelines]
+                candidates.extend(self._candidate(item, first) for item in outcome.timelines)
+                best = pick(candidates, self._prepared.problem.rules.finish_tolerance_s)
+                order = orders[candidates.index(best)]
+
+                # Only a complete search gives a lower bound for other spool choices.
+                best_order = None
+                if complete:
+                    best_order = min(
+                        outcome.timelines, key=lambda item: (item.moved, item.order), default=order
+                    )
+
+            if not self._prepared.problem.rules.fewer_loads:
+                return candidates, complete
+
+        # A spool bound can end the search for better details, but can never
+        # discard an earlier finish or a better deadline already found.
+        best_on_order = best
         for choice in choices:
             if _rank(best) <= choice.bound(best_order):
                 break
@@ -300,7 +308,8 @@ class OnePrinter:
                 break
 
             if chosen.choice is None:
-                candidate = self._candidate(chosen.timeline, choice)
+                candidate = best if choice is first else self._candidate(order, choice)
+                best_on_order = min(best_on_order, candidate, key=_rank)
                 best = min(best, candidate, key=_rank)
 
                 if _rank(candidate) <= choice.bound(best_order):
@@ -311,24 +320,31 @@ class OnePrinter:
             complete &= outcome.complete
 
             for timeline in outcome.timelines:
-                if _keeps(timeline, limits):
-                    best = min(best, self._candidate(timeline, choice), key=_rank)
+                candidate = self._candidate(timeline, choice)
+                candidates.append(candidate)
+                if candidate.score.quality == (limits.late, limits.nights):
+                    best = min(best, candidate, key=_rank)
 
-        return best, complete
+        if best_on_order is not candidates[0]:
+            candidates.append(best_on_order)
+        return candidates, complete
 
     def _search(
         self, choice: _SpoolChoice | None, aim: Aim, limits: Limits | None, meter: Meter
     ) -> SearchOutcome:
         allocation = choice.allocation if choice else None
         timing = build_timing(self._prepared, self._printer, self._dated, self._needs, allocation)
+        if not self._has_accepted_places:
+            return _search_timeline(timing, aim, limits, meter)
+
+        # Keep the accepted order in hand before unrestricted improvement can
+        # use the clock. New plates can still be inserted, so bound this pass too.
+        budget = meter.part(min(meter.remaining // 4, len(timing.jobs) ** 2 + 1))
+        kept = TimelineSearch(in_accepted_order(timing), aim, budget, limits).run()
         outcome = _search_timeline(timing, aim, limits, meter)
 
-        if outcome.complete or not self._has_accepted_places:
+        if outcome.complete:
             return outcome
-
-        # A search that had to skip something may miss the order the owner has now. That order is
-        # quickly tried, so a new plan is never worse than the accepted one for lack of time.
-        kept = TimelineSearch(in_accepted_order(timing), aim, meter, limits).run()
 
         return SearchOutcome((*outcome.timelines, *kept.timelines), complete=False)
 
@@ -356,10 +372,6 @@ def _search_timeline(
     thorough = TimelineSearch(timing, aim, meter, limits, to_beat).run()
 
     return SearchOutcome((*quick.timelines, *thorough.timelines), thorough.complete)
-
-
-def _keeps(timeline: Timeline, limits: Limits) -> bool:
-    return (timeline.late, timeline.nights) == (limits.late, limits.nights)
 
 
 def _rank(candidate: Candidate) -> _Rank:

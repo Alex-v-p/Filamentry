@@ -9,7 +9,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from itertools import combinations
 
-from filamentry.planner.engine.material import Fit, Need, check_fit, components
+from filamentry.planner.engine.material import Fit, components
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
 
@@ -236,12 +236,8 @@ def _groups(prepared: Prepared, run_ids: frozenset[str]) -> list[frozenset[str]]
 
 
 def _fit(prepared: Prepared, run_ids: Collection[str], meter: Meter) -> Fit:
-    needs: list[Need] = prepared.needs(run_ids)
-
     # Many questions share one budget, and most are easy. A hard one may not use up the rest.
-    return check_fit(
-        needs, prepared.capacities, meter.part(max(_LEAST_STEPS, meter.max_steps // 50))
-    )
+    return prepared.fit(run_ids, meter.part(max(_LEAST_STEPS, meter.max_steps // 50)))
 
 
 def _reserve(prepared: Prepared, run_id: str) -> int:

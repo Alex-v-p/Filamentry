@@ -42,7 +42,7 @@ class Meter:
 
     @property
     def exhausted(self) -> bool:
-        return self.steps >= self.max_steps or self._out_of_time()
+        return self._out_of_time() or self.steps >= self.max_steps
 
     def spend(self, steps: int = 1) -> bool:
         """Count the steps; False once nothing is left."""
