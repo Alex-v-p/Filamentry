@@ -460,9 +460,14 @@ describe('the slot drawer', () => {
     await settle();
     expect(drawer.textContent).toContain('This is a sample spool.');
 
+    await pick(drawer, option('Black C'));
+    expect(drawer.textContent).toContain('This is a sample spool.');
+
     await pick(drawer, option('Black A'));
 
     expect(drawer.textContent).not.toContain('This is a sample spool.');
+    await press('Save change', drawer);
+    expect(saves()[0].request.body).toMatchObject({ spool_id: blackA.id });
   });
 
   it('asks again where the spool is when the save is refused', async () => {

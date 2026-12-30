@@ -55,6 +55,8 @@
         <div appSubmitField="content" submitTarget="button" class="col g4">
           <app-spool-picker
             #picker
+            appSubmitField="spoolId"
+            submitTarget="button"
             [offersSlotContents]="true"
             [spoolId]="values().spoolId"
             [content]="values().content"
@@ -243,6 +245,7 @@
         <section appSubmitField="content" submitTarget="input" class="col g8">
           <input
             #search
+            appSubmitField="spoolId"
             type="search"
             class="input min-h-11"
             aria-label="Find a spool or code"

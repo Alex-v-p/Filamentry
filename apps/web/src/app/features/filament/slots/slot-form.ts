@@ -7,6 +7,14 @@ import type { SlotAddress } from '../data/filament-types';
 import { SinceWhen, earlierInstant, earlierProblem } from './slot-since';
 import type { SlotChangeRequest, SlotChanged, SlotContent } from './slot-types';
 
+const SPOOL_REFUSALS = new Set([
+  'spool_in_other_slot',
+  'spool_not_found',
+  'spool_retired',
+  'demo_print_own_spool',
+  'own_print_demo_spool',
+]);
+
 export interface SlotValues {
   content: SlotContent | null;
 
@@ -151,11 +159,21 @@ export function createSlotForm(options: SlotFormOptions) {
         return problem ? { kind: 'since', message: problem } : null;
       });
     },
-    explain: ({ code }) => {
-      if (code === 'slot_changed') {
+    explain: (problem) => {
+      if (problem.code === 'slot_changed') {
         options.slotsChanged();
       }
-      return null;
+
+      if (!SPOOL_REFUSALS.has(problem.code)) {
+        return null;
+      }
+
+      // These errors belong to the spool's ID, even though the API points at its content choice.
+      const message = problem.fieldErrors
+        .filter((error) => error.field === 'content')
+        .map((error) => error.message)
+        .join(' ');
+      return message ? { content: undefined, spoolId: { message } } : null;
     },
     send: ({ values, idempotencyKey, override_tokens = [] }) => {
       const request = slotRequest(values, options.slot)!;

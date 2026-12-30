@@ -397,8 +397,17 @@ export class SlotDrawer {
     fields.spoolId().value.set(choice.kind === 'spool' ? choice.spool.id : null);
     fields.spoolName().value.set(choice.kind === 'spool' ? choice.spool.label : '');
     fields.move().value.set(move ? 'move' : null);
-    this.editForm()?.submission.corrected('content');
-    this.editForm()?.submission.corrected('move');
+    this.clearChoiceFeedback();
+  }
+
+  private clearChoiceFeedback(): void {
+    const feedback = this.editForm()?.submission;
+    if (feedback) {
+      feedback.corrected('content');
+      feedback.corrected('spoolId');
+      feedback.corrected('move');
+      feedback.announcement.set('');
+    }
   }
 
   protected placeNow(choice: PickedSpool, move = false): void {
@@ -466,6 +475,7 @@ export class SlotDrawer {
     content().value.set('spool');
     spoolId().value.set(added.spoolId);
     spoolName().value.set(name);
+    this.clearChoiceFeedback();
 
     const label = await this.nameOf(added.spoolId, name);
 
@@ -504,6 +514,7 @@ export class SlotDrawer {
     this.form.fields.content().value.set(null);
     this.form.fields.spoolId().value.set(null);
     this.form.fields.spoolName().value.set('');
+    this.clearChoiceFeedback();
     afterNextRender(() => void picker.open(), { injector: this.injector });
   }
 
