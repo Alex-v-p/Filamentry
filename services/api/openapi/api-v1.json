@@ -43553,6 +43553,18 @@
           "waste_missing": {
             "title": "Waste Missing",
             "type": "boolean"
+          },
+          "weigh_in_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weigh In Id"
           }
         },
         "required": [
@@ -51769,6 +51781,18 @@
               }
             ],
             "title": "Spool Id"
+          },
+          "weigh_in_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weigh In Id"
           }
         },
         "title": "UsageLine",
@@ -51838,7 +51862,6 @@
             "title": "Line Id"
           },
           "part_after_unknown": {
-            "default": false,
             "title": "Part After Unknown",
             "type": "boolean"
           },
@@ -51857,6 +51880,18 @@
               }
             ],
             "title": "Spool Id"
+          },
+          "weigh_in_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weigh In Id"
           }
         },
         "title": "UsageLineRequest",
@@ -51938,6 +51973,18 @@
               }
             ],
             "title": "Spool Id"
+          },
+          "weigh_in_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weigh In Id"
           }
         },
         "required": [
@@ -53350,6 +53397,18 @@
           "seen_running": {
             "title": "Seen Running",
             "type": "boolean"
+          },
+          "weigh_in_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weigh In Id"
           },
           "weighed_at": {
             "format": "date-time",

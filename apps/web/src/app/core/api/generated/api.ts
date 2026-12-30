@@ -21967,6 +21967,8 @@ export interface components {
             superseded_by: number | null;
             /** Waste Missing */
             waste_missing: boolean;
+            /** Weigh In Id */
+            weigh_in_id?: string | null;
         };
         /**
          * SetupCodeKind
@@ -24524,6 +24526,8 @@ export interface components {
             provenance?: components["schemas"]["Provenance"];
             /** Spool Id */
             spool_id?: string | null;
+            /** Weigh In Id */
+            weigh_in_id?: string | null;
         };
         /** UsageLineRequest */
         UsageLineRequest: {
@@ -24537,15 +24541,14 @@ export interface components {
             grams?: string | null;
             /** Line Id */
             line_id?: string | null;
-            /**
-             * Part After Unknown
-             * @default false
-             */
-            part_after_unknown: boolean;
+            /** Part After Unknown */
+            part_after_unknown?: boolean;
             /** @default manual */
             provenance: components["schemas"]["Provenance"];
             /** Spool Id */
             spool_id?: string | null;
+            /** Weigh In Id */
+            weigh_in_id?: string | null;
         };
         /** UsageLineView */
         UsageLineView: {
@@ -24565,6 +24568,8 @@ export interface components {
             provenance: components["schemas"]["Provenance"];
             /** Spool Id */
             spool_id: string | null;
+            /** Weigh In Id */
+            weigh_in_id?: string | null;
         };
         /** UsageRow */
         UsageRow: {
@@ -24858,6 +24863,8 @@ export interface components {
             net_g: string | null;
             /** Seen Running */
             seen_running: boolean;
+            /** Weigh In Id */
+            weigh_in_id?: string | null;
             /**
              * Weighed At
              * Format: date-time
