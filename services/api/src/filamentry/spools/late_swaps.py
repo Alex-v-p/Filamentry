@@ -119,9 +119,7 @@ def _place_of_line(rows: PrintRows, move: UsageMove) -> Place | None:
     """The slot that the line without one belongs to. None: nobody can tell."""
     # A pending feeder question may predate the holder arriving on the same spool.
     # _still_current then follows the original feeder line to its newly assigned number.
-    places = rows.line_places(
-        move.attempt_id, move.from_spool_id, at_number=move.settlement_number
-    )
+    places = rows.line_places(move.attempt_id, move.from_spool_id, at_number=move.settlement_number)
     return next(iter(places)) if len(places) == 1 else None
 
 
