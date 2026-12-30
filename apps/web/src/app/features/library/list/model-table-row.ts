@@ -131,7 +131,7 @@ export class ModelTableRow {
     effect((onCleanup) => {
       const modelId = this.modelId();
 
-      onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+      onCleanup(untracked(() => this.libraryFacts.watch(modelId, this.element)));
     });
   }
 

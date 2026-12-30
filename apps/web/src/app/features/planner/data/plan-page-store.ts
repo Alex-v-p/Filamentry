@@ -45,6 +45,7 @@ export class PlanPageStore {
 
           const query = { limit: PLATES_AT_ONCE };
 
+          // Settings can change without replacing the accepted plan.
           return forkJoin([
             this.api.get('/api/v1/planner/plates', { query }),
             this.api.get('/api/v1/planner/settings'),

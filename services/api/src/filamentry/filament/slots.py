@@ -23,7 +23,7 @@ from filamentry.spools.schemas import AmountOut
 
 
 def filament_slots(session: Session) -> FilamentSlots:
-    now = FilamentNow(session)
+    now = FilamentNow(session, only_loaded=True)
     reported, places = now.reported, now.places
     answers = {
         (one.slot_kind, one.channel): one.reported_colour

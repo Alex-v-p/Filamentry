@@ -58,6 +58,9 @@ First version in progress. The library, filament, the live printer page, activit
 - Filament holds possible spools even when the printer gave no slot. Correcting a swap time releases ruled-out suggestions, including older holds, and keeps spools you named.
 - Correcting a known swap time keeps confirmed grams on the same side of a weighing.
 - When two slots swap, you can save both changes and answer their questions in either order.
+- Library browsing reads fewer rows, refreshes nearby tiles and saves offline previews in the background.
+- Model and print history lookups are indexed. Filament and Planner do less work on refresh.
+- Planner refreshes the displayed swap hours along with the accepted plan.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

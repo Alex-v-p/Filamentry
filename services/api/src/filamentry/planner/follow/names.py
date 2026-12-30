@@ -63,10 +63,7 @@ class Names:
     def _projects(self) -> dict[UUID, str]:
         """A project is called after its model."""
         rows = self._now.projects
-        models = library.model_summaries(
-            self._now.session, sorted({row.model_id for row in rows.values()})
-        )
-        names = {model.id: model.name for model in models}
+        names = library.model_names(self._now.session, {row.model_id for row in rows.values()})
 
         return {
             project_id: names[row.model_id]

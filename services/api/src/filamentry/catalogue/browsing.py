@@ -64,7 +64,7 @@ class Browser:
         self._needs: dict[UUID, ModelNeeds] = {}
         self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}
         self._days: tuple[date, date | None] | None = None
-        self._unconfirmed: tuple[UnconfirmedPrint, ...] = ()
+        self._unconfirmed: tuple[UnconfirmedPrint, ...] | None = None
 
     # --- What the filters go by ---
 
@@ -89,17 +89,30 @@ class Browser:
 
         return {one: known[one] for one in model_ids if one in known}
 
-    def query(self, view: SavedFilters) -> LibraryQuery:
+    def query(self, view: SavedFilters, *, for_choices: bool = False) -> LibraryQuery:
         """The library's part of the filters, on the right day and with the waiting prints."""
+        query = view.query()
+        uses_prints = (
+            query.sort is LibrarySort.LAST_PRINTED
+            or query.printers
+            or query.last_results
+            or query.printed_within is not None
+        )
+
         if self._days is None:
             self._days = _days(self.session)
-            self._unconfirmed = unconfirmed_prints(self.session)
+
+        unconfirmed: tuple[UnconfirmedPrint, ...] = ()
+
+        if for_choices or uses_prints:
+            if self._unconfirmed is None:
+                self._unconfirmed = unconfirmed_prints(self.session)
+
+            unconfirmed = self._unconfirmed
 
         today, demo_today = self._days
 
-        return replace(
-            view.query(), today=today, demo_today=demo_today, unconfirmed=self._unconfirmed
-        )
+        return replace(query, today=today, demo_today=demo_today, unconfirmed=unconfirmed)
 
     # --- The filters that the library doesn't know ---
     #
@@ -233,7 +246,7 @@ def list_models(session: Session, page: CataloguePage) -> CatalogueList:
 def choices(session: Session, view: CatalogueView) -> CatalogueChoices:
     """Per choice what is left with it, while the other filters stay as they are."""
     browser = Browser(session)
-    query = browser.query(view)
+    query = browser.query(view, for_choices=True)
     has_own_filter = (
         view.max_grams is not None or bool(view.estimates) or view.fits_on_hand is not None
     )

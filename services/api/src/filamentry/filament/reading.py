@@ -72,14 +72,29 @@ def plans_of_spools(session: Session, spool_ids: Collection[UUID]) -> dict[UUID,
 class FilamentNow:
     """The spools with what is free on each, and what is in the printer that is followed."""
 
-    def __init__(self, session: Session, *, only: Collection[UUID] | None = None) -> None:
-        """``only``: these spools, also used up ones. None: all of them."""
+    def __init__(
+        self, session: Session, *, only: Collection[UUID] | None = None, only_loaded: bool = False
+    ) -> None:
+        """Read the selected spools, the loaded ones, or the whole stock."""
         self._session = session
         self.reported: ReportedSlots = printer.reported_slots(session)
         self.places: SlotStates = spools.slot_states(
             session, self.reported.source.slots_id, self.reported.source.channels
         )
         demo_now = demo_age_clock(session, self.reported)
+        self.details: dict[UUID, SpoolDetails]
+        self.free: dict[UUID, FreeFilament]
+
+        if only_loaded:
+            ids = {
+                one.spool_id
+                for one in (*self.places.slots, self.places.holder)
+                if one.spool_id is not None
+            }
+            amounts = spools.spool_amounts(session, ids, demo_now=demo_now)
+            self.details = {spool_id: details for spool_id, (details, _) in amounts.items()}
+            self.free = {spool_id: free for spool_id, (_, free) in amounts.items()}
+            return
 
         if only is None:
             found, _ = spools.find_spools(
@@ -88,10 +103,8 @@ class FilamentNow:
         else:
             found = [spools.get_spool(session, spool_id, demo_now=demo_now) for spool_id in only]
 
-        self.details: dict[UUID, SpoolDetails] = {one.stock.spool_id: one for one in found}
-        self.free: dict[UUID, FreeFilament] = spools.free_filament(
-            session, self.details.keys(), demo_now=demo_now
-        )
+        self.details = {one.stock.spool_id: one for one in found}
+        self.free = spools.free_filament(session, self.details.keys(), demo_now=demo_now)
 
     @property
     def in_use(self) -> list[SpoolDetails]:
@@ -150,7 +163,7 @@ class FilamentNow:
         certainty = self.free[spool_id].certainty
 
         if stock.measured_at is None:
-            return self._weighing_that_waits(details)
+            return self._weighing_that_waits(details) if spool_id in self._weighing_notes else None
 
         net_g = None if details.gross_g is None else details.gross_g - (details.tare_g or 0)
 
@@ -160,10 +173,15 @@ class FilamentNow:
             tare_g=details.tare_g,
             tare_is_guess=details.tare_is_guess,
             during_print=certainty is AmountCertainty.AT_MOST
+            and spool_id in self._weighing_notes
             and self._was_during_a_print(spool_id),
             empty_weight_missing=False,
             is_whole_story=net_g is not None and net_g == stock.net_g,
         )
+
+    @cached_property
+    def _weighing_notes(self) -> set[UUID]:
+        return spools.spools_with_weighing_notes(self._session, self.details.keys())
 
     def _weighing_that_waits(self, details: SpoolDetails) -> LastWeighing | None:
         """Weighed, but nobody entered the empty weight, so it doesn't count yet."""

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from filamentry.core.clock import utc_now
@@ -68,6 +68,10 @@ def load_books(
     weigh-ins had not been saved.
     """
     wanted = set(spool_ids)
+
+    if not wanted:
+        return {}
+
     spools = session.scalars(
         select(Spool)
         .where(Spool.id.in_(wanted))
@@ -142,6 +146,25 @@ def counts() -> ColumnElement[bool]:
 def in_order(reading: WeighIn) -> tuple[datetime, datetime, UUID]:
     """At the same place in the history, the one saved last counts."""
     return reading.place_at, reading.created_at, reading.id
+
+
+def spools_with_weighing_notes(session: Session, spool_ids: Collection[UUID]) -> set[UUID]:
+    """Spools with a weighing that could need a note on the list."""
+    return set(
+        session.scalars(
+            select(WeighIn.spool_id)
+            .where(
+                WeighIn.spool_id.in_(spool_ids),
+                WeighIn.undone_at.is_(None),
+                or_(
+                    WeighIn.during_attempt_id.is_not(None),
+                    WeighIn.not_counted.is_not(None),
+                    and_(WeighIn.stated_net_g.is_(None), WeighIn.tare_id.is_(None)),
+                ),
+            )
+            .distinct()
+        )
+    )
 
 
 def readings_of(
@@ -280,7 +303,7 @@ def _prints(session: Session, spool_ids: Collection[UUID], without: Collection[U
         _after_anchor(SettlementLine.spool_id, AttemptUsage.effective_at, without),
     )
 
-    return load_prints(session, [has_line, open_or_unclear() if spool_ids else true()])
+    return load_prints(session, [has_line, open_or_unclear()])
 
 
 def _active_reservations(

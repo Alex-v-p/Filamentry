@@ -5,7 +5,7 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
-import { timeout } from 'rxjs';
+import { finalize, timeout } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionCache } from '../../../core/data/session-cache';
@@ -47,7 +47,23 @@ export class LibraryFacts {
   /** How many tiles show each model. */
   private readonly watched = new Map<string, number>();
 
+  private readonly visibility = new Map<Element, (nearby: boolean) => void>();
+
+  private readonly observer =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              this.visibility.get(entry.target)?.(entry.isIntersecting);
+            }
+          },
+          { rootMargin: '400px' },
+        );
+
   private readonly asked = new Set<string>();
+
+  private readonly inFlight = new Set<string>();
 
   private isAsking = false;
 
@@ -63,11 +79,13 @@ export class LibraryFacts {
     const unregister = inject(SessionCache).register(() => {
       this.generation++;
       this.lastKnown.clear();
+      this.inFlight.clear();
       this.states.set(new Map());
     });
 
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      this.observer?.disconnect();
       unregister();
     });
   }
@@ -97,10 +115,39 @@ export class LibraryFacts {
     return this.lastKnown.get(modelId) ?? this.deviceCopy.library()?.tiles?.[modelId];
   }
 
-  /** Call the result when the tile is gone. */
-  watch(modelId: string): () => void {
-    this.watched.set(modelId, (this.watched.get(modelId) ?? 0) + 1);
-    this.ask(modelId);
+  /** Refresh a tile while it is near the viewport. Call the result when the tile is gone. */
+  watch(modelId: string, element: Element): () => void {
+    const observer = this.observer;
+
+    if (!observer) {
+      return this.watchNearby(modelId);
+    }
+
+    let stop: (() => void) | null = null;
+    this.visibility.set(element, (nearby) => {
+      if (nearby) {
+        stop ??= this.watchNearby(modelId);
+      } else {
+        stop?.();
+        stop = null;
+      }
+    });
+    observer.observe(element);
+
+    return () => {
+      observer.unobserve(element);
+      this.visibility.delete(element);
+      stop?.();
+    };
+  }
+
+  private watchNearby(modelId: string): () => void {
+    const watchers = this.watched.get(modelId) ?? 0;
+    this.watched.set(modelId, watchers + 1);
+
+    if (watchers === 0) {
+      this.ask(modelId);
+    }
 
     return () => {
       const count = (this.watched.get(modelId) ?? 1) - 1;
@@ -122,7 +169,7 @@ export class LibraryFacts {
 
     this.isAsking = true;
     queueMicrotask(() => {
-      const ids = [...this.asked];
+      const ids = [...this.asked].filter((id) => this.watched.has(id));
 
       this.asked.clear();
       this.isAsking = false;
@@ -131,42 +178,59 @@ export class LibraryFacts {
   }
 
   private load(ids: string[]): void {
-    for (let from = 0; from < ids.length; from += IDS_PER_REQUEST) {
-      this.loadBatch(ids.slice(from, from + IDS_PER_REQUEST));
+    const available = ids.filter((id) => !this.inFlight.has(id));
+
+    for (let from = 0; from < available.length; from += IDS_PER_REQUEST) {
+      this.loadBatch(available.slice(from, from + IDS_PER_REQUEST));
     }
   }
 
   private loadBatch(ids: string[]): void {
     const generation = this.generation;
 
+    for (const id of ids) {
+      this.inFlight.add(id);
+    }
+
     const request = this.api.get('/api/v1/catalogue/facts', { query: { model_ids: ids } });
 
-    request.pipe(timeout(FACTS_ANSWER_WITHIN_MS)).subscribe({
-      next: (answers) => {
-        if (generation === this.generation) {
-          const arrivedMs = Date.now();
+    request
+      .pipe(
+        timeout(FACTS_ANSWER_WITHIN_MS),
+        finalize(() => {
+          if (generation === this.generation) {
+            for (const id of ids) {
+              this.inFlight.delete(id);
+            }
+          }
+        }),
+      )
+      .subscribe({
+        next: (answers) => {
+          if (generation === this.generation) {
+            const arrivedMs = Date.now();
 
-          for (const facts of answers) {
-            const earlier = this.known(facts.model_id);
+            for (const facts of answers) {
+              const earlier = this.known(facts.model_id);
 
-            this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+              this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+            }
+
+            this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
+            this.deviceCopy.rememberFacts(answers);
+          }
+        },
+        error: () => {
+          if (generation !== this.generation) {
+            return;
           }
 
-          this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
-          this.deviceCopy.rememberFacts(answers);
-        }
-      },
-      error: () => {
-        if (generation !== this.generation) {
-          return;
-        }
+          // What was known stays; only what never arrived becomes "Status unknown".
+          const unknown = ids.filter((id) => this.states().get(id)?.state !== 'ready');
 
-        // What was known stays; only what never arrived becomes "Status unknown".
-        const unknown = ids.filter((id) => this.states().get(id)?.state !== 'ready');
-
-        this.store(unknown.map((id) => [id, { state: 'failed' }]));
-      },
-    });
+          this.store(unknown.map((id) => [id, { state: 'failed' }]));
+        },
+      });
   }
 
   private store(entries: [string, FactsState][]): void {

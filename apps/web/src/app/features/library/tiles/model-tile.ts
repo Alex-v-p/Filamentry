@@ -73,6 +73,8 @@ export class ModelTile {
 
   private readonly libraryFacts = inject(LibraryFacts);
 
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   private readonly menu = inject(TileMenu);
 
   private readonly actions = inject(ModelActions);
@@ -147,7 +149,7 @@ export class ModelTile {
     effect((onCleanup) => {
       const modelId = this.modelId();
 
-      onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+      onCleanup(untracked(() => this.libraryFacts.watch(modelId, this.element)));
     });
   }
 

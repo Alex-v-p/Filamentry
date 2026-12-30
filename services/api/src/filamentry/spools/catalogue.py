@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, fields, replace
 from datetime import datetime
 from decimal import Decimal
@@ -31,6 +31,7 @@ from filamentry.spools.administration import (
 )
 from filamentry.spools.books import SpoolBook, load_book, load_books
 from filamentry.spools.contracts import DemoSpool, SpoolStock
+from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.inputs import exact_grams, grams_change
 from filamentry.spools.models import CodeCounter, Spool, Tare
 from filamentry.spools.preferences import get_preferences
@@ -94,6 +95,21 @@ def get_spool(
     book = load_book(session, spool_id, demo_now=demo_now)
 
     return _details(book, current_tares(session, [spool_id]))
+
+
+def spool_amounts(
+    session: Session, spool_ids: Collection[UUID], *, demo_now: datetime | None = None
+) -> dict[UUID, tuple[SpoolDetails, FreeFilament]]:
+    """Details and free amounts from the same books, for a known set of spools."""
+    if not spool_ids:
+        return {}
+
+    books = load_books(session, spool_ids, demo_now=demo_now)
+    tares_by_spool = current_tares(session, spool_ids)
+
+    return {
+        spool_id: (_details(book, tares_by_spool), book.free) for spool_id, book in books.items()
+    }
 
 
 def find_spools(

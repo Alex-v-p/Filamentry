@@ -50,12 +50,7 @@ def list_items(
     ).all()
     project_ids = [project.id for project in projects]
 
-    names = {
-        model.id: model.name
-        for model in library.model_summaries(
-            session, list({project.model_id for project in projects})
-        )
-    }
+    names = library.model_names(session, {project.model_id for project in projects})
     plates = _plates_of(session, project_ids)
     progress = _progress_of(session, projects, plates)
 

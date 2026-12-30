@@ -249,6 +249,18 @@ def get_model(session: Session, model_id: UUID, *, lock: bool = False) -> Model:
     return model
 
 
+def model_names(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, str]:
+    """Names of the requested models, including archived ones."""
+    ids = tuple(model_ids)
+
+    if not ids:
+        return {}
+
+    query = select(Model.id, Model.name).where(Model.id.in_(ids))
+
+    return dict(session.execute(query).all())
+
+
 def lock_models(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, Model]:
     """Locks these models in ID order, so that two changes of several can't wait for each other.
 

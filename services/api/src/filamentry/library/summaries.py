@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import exists, select
@@ -61,6 +62,49 @@ from filamentry.library.traits import NAME_ORDER, licence_group, source_kind
 type _Facts = Mapping[UUID, FileFacts]
 
 
+@dataclass(frozen=True)
+class PlanningModel:
+    id: UUID
+    is_demo: bool
+    is_simple: bool
+    has_file: bool
+    needed: tuple[PartStandingOut, ...]
+    has_good_print: bool
+    filaments: tuple[Filament, ...]
+
+
+def planning_models(session: Session, model_ids: Sequence[UUID]) -> list[PlanningModel]:
+    """The library facts needed to decide what to print, without building tile summaries."""
+    if not model_ids:
+        return []
+
+    has_file = exists().where(ModelFile.model_id == Model.id)
+    models = {
+        model_id: (is_demo, file_exists)
+        for model_id, is_demo, file_exists in session.execute(
+            select(Model.id, Model.is_demo, has_file).where(Model.id.in_(model_ids))
+        )
+    }
+    ids = list(models)
+    standings = load_standings(session, ids)
+    prints = load_prints(session, ids)
+    filaments = needed_filaments(session, ids)
+
+    return [
+        PlanningModel(
+            id=model_id,
+            is_demo=models[model_id][0],
+            is_simple=len(standings.get(model_id, ())) == 1,
+            has_file=models[model_id][1],
+            needed=tuple(_part_out(one) for one in needed_parts(standings.get(model_id, []))),
+            has_good_print=any(one.result is PrintResult.GOOD for one in prints.get(model_id, ())),
+            filaments=filaments[model_id],
+        )
+        for model_id in model_ids
+        if model_id in models
+    ]
+
+
 def model_summaries(
     session: Session,
     model_ids: Sequence[UUID],
@@ -70,6 +114,9 @@ def model_summaries(
 
     ``reasons`` are those of ``ranked_models``. IDs that don't exist are left out.
     """
+    if not model_ids:
+        return []
+
     models = {
         model.id: model for model in session.scalars(select(Model).where(Model.id.in_(model_ids)))
     }

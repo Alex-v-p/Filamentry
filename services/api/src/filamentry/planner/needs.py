@@ -20,7 +20,7 @@ from filamentry.imports.contracts import (
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
 from filamentry.library.schemas import PrintOut
-from filamentry.library.schemas_browse import ModelSummary, PartStandingOut
+from filamentry.library.schemas_browse import PartStandingOut
 from filamentry.planner.contracts import (
     FilamentNeed,
     GramsSource,
@@ -45,14 +45,18 @@ def model_needs(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, Model
     Grams come from the estimate of a plate; a model with one part and no estimate goes by its last
     Good print.
     """
-    summaries = library.model_summaries(session, model_ids)
-    facts = imports.model_facts(session, [model.id for model in summaries])
-    parts = _parts_on_plates(session, summaries, facts)
-    last_prints = _last_good_prints(session, summaries)
+    models = library.planning_models(session, model_ids)
+
+    if not models:
+        return {}
+
+    facts = imports.model_facts(session, [model.id for model in models])
+    parts = _parts_on_plates(session, models, facts)
+    last_prints = _last_good_prints(session, models)
 
     return {
         model.id: _needs(model, facts[model.id], parts[model.id], last_prints.get(model.id))
-        for model in summaries
+        for model in models
     }
 
 
@@ -72,16 +76,17 @@ type _PartsOnPlates = Mapping[UUID, _PartOnPlate]
 
 
 def _parts_on_plates(
-    session: Session, summaries: Sequence[ModelSummary], facts: Mapping[UUID, ModelFileFacts]
+    session: Session,
+    models: Sequence[library.PlanningModel],
+    facts: Mapping[UUID, ModelFileFacts],
 ) -> dict[UUID, _PartsOnPlates]:
     """Per model, which part each revision on its plates belongs to."""
     on_plates = {
         model.id: {one.revision_id for plate in facts[model.id].plates for one in plate.contents}
-        for model in summaries
+        for model in models
     }
     in_use = {
-        model.id: {part.revision_id: part.part_id for part in model.standing.in_use}
-        for model in summaries
+        model.id: {part.revision_id: part.part_id for part in model.needed} for model in models
     }
     not_in_use = {
         one for model_id in on_plates for one in on_plates[model_id] - in_use[model_id].keys()
@@ -96,8 +101,7 @@ def _parts_on_plates(
         for model_id, revision_ids in on_plates.items()
     }
     parts = {
-        model.id: {part.part_id: _needed_part(part) for part in model.standing.in_use}
-        for model in summaries
+        model.id: {part.part_id: _needed_part(part) for part in model.needed} for model in models
     }
 
     # The summary only has the needed parts. A plate can also hold a test or an optional one.
@@ -134,7 +138,7 @@ def _any_part(part: PartInfo) -> _PartOnPlate:
 
 
 def _needs(
-    model: ModelSummary,
+    model: library.PlanningModel,
     facts: ModelFileFacts,
     parts: _PartsOnPlates,
     last_print: PrintOut | None,
@@ -142,7 +146,7 @@ def _needs(
     # A plate with a revision that isn't in use any more needs a new slice before it is printed.
     current = [plate for plate in facts.plates if not _holds_unused_revision(plate, parts)]
     times, held = _how_often(current, parts)
-    needed = model.standing.in_use
+    needed = model.needed
     missing = [part for part in needed if held.get(part.part_id, 0) < part.quantity]
     short_parts = tuple(
         ShortPart(
@@ -172,7 +176,7 @@ def _needs(
     return ModelNeeds(
         model_id=model.id,
         is_demo=model.is_demo,
-        has_file=model.standing.has_file,
+        has_file=model.has_file,
         plates=tuple(plates),
         parts_without_plate=without_plate,
         short_parts=short_parts,
@@ -299,12 +303,14 @@ def _only_grams(plate: PlateFacts, channel: ChannelRequirement) -> Decimal | Non
 # --- The last Good print --------------------------------------------------------------------------
 
 
-def _last_good_prints(session: Session, summaries: Sequence[ModelSummary]) -> dict[UUID, PrintOut]:
+def _last_good_prints(
+    session: Session, models: Sequence[library.PlanningModel]
+) -> dict[UUID, PrintOut]:
     """Per simple model the newest Good print of its revision in use."""
     in_use = {
-        model.id: model.standing.in_use[0].revision_id
-        for model in summaries
-        if model.is_simple and model.standing.in_use and model.standing.good_prints
+        model.id: model.needed[0].revision_id
+        for model in models
+        if model.is_simple and model.needed and model.has_good_print
     }
     revision_ids = [one for one in in_use.values() if one is not None]
     prints = library.last_good_prints(session, revision_ids) if revision_ids else {}
@@ -316,7 +322,7 @@ def _last_good_prints(session: Session, summaries: Sequence[ModelSummary]) -> di
     }
 
 
-def _need_from_last_print(model: ModelSummary, found: PrintOut | None) -> PlateNeed | None:
+def _need_from_last_print(model: library.PlanningModel, found: PrintOut | None) -> PlateNeed | None:
     """What one copy of the model took the last time it came out Good."""
     if found is None or found.grams is None or not found.copies:
         return None
@@ -328,7 +334,7 @@ def _need_from_last_print(model: ModelSummary, found: PrintOut | None) -> PlateN
     if len(model.filaments) > 1:
         return None
 
-    [part] = model.standing.in_use
+    [part] = model.needed
     # What the print was made of, else what the model is made of.
     only = model.filaments[0] if model.filaments else None
 

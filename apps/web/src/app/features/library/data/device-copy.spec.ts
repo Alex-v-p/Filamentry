@@ -35,6 +35,71 @@ describe('DeviceCopy', () => {
     expect(memory.stored()?.models[0].id).toBe('1000');
   });
 
+  it('keeps the list while unseen thumbnails are queued, and keeps those pictures offline', async () => {
+    const { copy, memory } = setup();
+    const models = ['first', 'below-the-fold'].map((id) =>
+      model({ id, preview_state: 'ready', preview_file_id: id }),
+    );
+    const pictures = new Map<string, Blob>();
+    vi.spyOn(memory.storage, 'writePreview').mockImplementation(async (id, blob) => {
+      pictures.set(id, blob);
+    });
+    vi.spyOn(memory.storage, 'readPreview').mockImplementation(
+      async (id) => pictures.get(id) ?? null,
+    );
+    let answerFirst = (_response: Response) => {};
+    const first = new Promise<Response>((resolve) => {
+      answerFirst = resolve;
+    });
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(first)
+      .mockImplementation(async () => new Response('second picture'));
+
+    try {
+      await copy.remember(models, null, {});
+      expect(memory.stored()?.models).toEqual(models);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      answerFirst(new Response('first picture'));
+
+      await vi.waitFor(() => expect(pictures.size).toBe(2));
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        '/api/v1/library/files/first/thumbnail',
+        '/api/v1/library/files/below-the-fold/thumbnail',
+      ]);
+      expect(await (await copy.preview('below-the-fold'))?.text()).toBe('second picture');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('keeps a displayed thumbnail for offline use', async () => {
+    const { copy, memory } = setup();
+    const write = vi.spyOn(memory.storage, 'writePreview');
+    const picture = 'synthetic picture';
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(picture, { headers: { 'Content-Type': 'image/png' } }));
+    const fileId = 'seen';
+
+    try {
+      await copy.remember([model({ preview_state: 'ready', preview_file_id: fileId })], null, {});
+      await copy.rememberPicture(fileId, false);
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/library/files/seen/thumbnail',
+        expect.objectContaining({ cache: 'force-cache' }),
+      );
+      expect(write).toHaveBeenCalledWith(
+        fileId,
+        expect.objectContaining({ size: picture.length, type: 'image/png' }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it('dates the offline banner from what it kept, after the app was opened anew', async () => {
     const stored = { models: [model()], contents: null, tags: {}, savedAt: 1000 };
 
