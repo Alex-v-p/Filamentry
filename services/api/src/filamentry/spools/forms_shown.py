@@ -25,6 +25,7 @@ CHANGE_FACT = "change_id"
 SLOT_LINE_FACT = "opened_slot_line_id"
 UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
 OWNER_LINE_FACT = "owner_named_line_id"
+HOLDER_LINE_FACT = "holder_line_id"
 PROVISIONAL_START_FACT = "provisional_start_line_id"
 
 type _Amounts = Counter[tuple[UUID | None, int | None, Decimal | None]]
@@ -37,7 +38,11 @@ def note_form(
     for the settlement that counts already."""
     row = _row(session, attempt_id, number)
     form = [_stored(one) for one in shown]
-    named = {one.spool_id for one in shown if one.spool_id is not None and one.named_without_grams}
+    named = {
+        (one.spool_id, one.channel)
+        for one in shown
+        if one.spool_id is not None and one.named_without_grams
+    }
     if named:
         _claim_open_lines(session, attempt_id, named)
 
@@ -47,16 +52,20 @@ def note_form(
     session.flush()
 
 
-def _claim_open_lines(session: Session, attempt_id: UUID, named: set[UUID]) -> None:
+def _claim_open_lines(
+    session: Session, attempt_id: UUID, named: set[tuple[UUID, int | None]]
+) -> None:
     """A repeat or a correction of another line keeps the original line ID."""
     for line in session.scalars(
         select(SettlementLine).where(
             SettlementLine.attempt_id == attempt_id,
             SettlementLine.superseded_by_id.is_(None),
-            SettlementLine.spool_id.in_(named),
+            SettlementLine.spool_id.in_({spool_id for spool_id, _ in named}),
             SettlementLine.grams.is_(None),
         )
     ):
+        if (line.spool_id, line.channel) not in named:
+            continue
         origin = session.get_one(SettlementRow, line.settlement_id)
         own = {OWNER_LINE_FACT: str(line.id)}
         if own in origin.opened_lines:
@@ -71,9 +80,55 @@ def _claim_open_lines(session: Session, attempt_id: UUID, named: set[UUID]) -> N
         origin.opened_lines = [*kept, own]
 
 
+def owner_named(origin: SettlementRow, line: SettlementLine) -> bool:
+    """Only the owner can release an independently entered unknown amount."""
+    if {OWNER_LINE_FACT: str(line.id)} in origin.opened_lines:
+        return True
+
+    # Before the mark existed, an extra named line outside the reported slots could
+    # only come from the owner. Never infer a slot opening for that old answer.
+    return line.spool_id is not None and any(
+        "named_without_grams" not in place
+        and place.get("slot_kind") is None
+        and place.get("channel") == line.channel
+        and place.get("spool_id") == str(line.spool_id)
+        for form in origin.forms_shown
+        for place in form
+    )
+
+
+def carry_line_facts(previous: SettlementLine, new: SettlementLine, row: SettlementRow) -> None:
+    """Renumbering a feeder doesn't change who supplied the line or how its start was known."""
+    carried = []
+    for fact in previous.booking.opened_lines:
+        for key in (OWNER_LINE_FACT, SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, PROVISIONAL_START_FACT):
+            if fact.get(key) == str(previous.id):
+                carried.append({**fact, key: str(new.id)})
+    if carried:
+        row.opened_lines = [*row.opened_lines, *carried]
+
+
+def can_close_question(
+    line: SettlementLine, *, provisional: bool, whole_print_move: bool = False
+) -> bool:
+    """A corrected slot can rule out a generated question or give it a whole-print answer.
+
+    An earlier form naming both spools, or a definite split across them, is independent
+    evidence. Its unknown part still counts when the other line moves.
+    """
+    row = line.booking
+    if row is None or line.grams is not None or line.after_weigh_in_g is not None:
+        return False
+    if owner_named(row, line) or (provisional and line.id not in uncertain_line_ids((row,))):
+        return False
+    if whole_print_move:
+        return not row.forms_shown and line.id not in slot_line_ids((row,))
+    return True
+
+
 def can_recover_opening(origin: SettlementRow, line: SettlementLine) -> bool:
     """An old form can't distinguish an omission from an explicit unknown. Keep it safe."""
-    if {OWNER_LINE_FACT: str(line.id)} in origin.opened_lines:
+    if owner_named(origin, line):
         return False
 
     return all(
@@ -104,6 +159,7 @@ def note_booked_again(
                     SLOT_LINE_FACT,
                     UNCERTAIN_LINE_FACT,
                     OWNER_LINE_FACT,
+                    HOLDER_LINE_FACT,
                     PROVISIONAL_START_FACT,
                     "replacement_id",
                 }.intersection(line)
@@ -111,14 +167,22 @@ def note_booked_again(
         ]
         uncertain_ids = uncertain_line_ids(found)
         prior_ids = slot_line_ids(found) | uncertain_ids
+        marks = {
+            (UUID(fact[key]), key)
+            for row in found
+            for fact in row.opened_lines
+            for key in (OWNER_LINE_FACT, HOLDER_LINE_FACT)
+            if key in fact
+        }
+        marked_ids = prior_ids | {line_id for line_id, _ in marks}
 
-        if prior_ids:
+        if marked_ids:
             tracked = {
-                (line.spool_id, line.channel): line.id in uncertain_ids
+                (line.spool_id, line.channel): line.id
                 for line in session.scalars(
                     select(SettlementLine).where(
                         SettlementLine.superseded_by_id == taken_back.id,
-                        SettlementLine.id.in_(prior_ids),
+                        SettlementLine.id.in_(marked_ids),
                     )
                 )
             }
@@ -128,14 +192,16 @@ def note_booked_again(
                     SettlementLine.superseded_by_id.is_(None),
                 )
             )
-            note_slot_line_origins(
-                session,
-                (
-                    (line, tracked[line.spool_id, line.channel])
-                    for line in active
-                    if (line.spool_id, line.channel) in tracked
-                ),
-            )
+            openings = []
+            for line in active:
+                previous = tracked.get((line.spool_id, line.channel))
+                for line_id, key in marks:
+                    fact = {key: str(line.id)}
+                    if previous == line_id and fact not in again.opened_lines:
+                        again.opened_lines = [*again.opened_lines, fact]
+                if previous in prior_ids:
+                    openings.append((line, previous in uncertain_ids))
+            note_slot_line_origins(session, openings)
 
         session.flush()
 

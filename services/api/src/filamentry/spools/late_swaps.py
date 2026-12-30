@@ -19,7 +19,6 @@ from filamentry.spools.print_rows import (
     PrintRows,
     is_logged,
     load_prints,
-    places_when_named,
     stretch_of,
     uses_of,
 )
@@ -50,7 +49,7 @@ def moves_that_apply(session: Session, moves: Collection[UsageMove]) -> list[Usa
         if move.channel is not None or not is_logged(attempt):
             place = None
         else:
-            place = _place_of_line(attempt, move)
+            place = _place_of_line(rows, move)
 
             # Nothing says from which slot these grams came.
             if place is None:
@@ -116,9 +115,13 @@ def _still_current(session: Session, rows: PrintRows, move: UsageMove) -> UsageM
     return move
 
 
-def _place_of_line(attempt: AttemptUsage, move: UsageMove) -> Place | None:
+def _place_of_line(rows: PrintRows, move: UsageMove) -> Place | None:
     """The slot that the line without one belongs to. None: nobody can tell."""
-    places = places_when_named(attempt, move.from_spool_id)
+    # A pending feeder question may predate the holder arriving on the same spool.
+    # _still_current then follows the original feeder line to its newly assigned number.
+    places = rows.line_places(
+        move.attempt_id, move.from_spool_id, at_number=move.settlement_number
+    )
     return next(iter(places)) if len(places) == 1 else None
 
 

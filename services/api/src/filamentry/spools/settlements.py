@@ -29,7 +29,9 @@ from filamentry.spools.contracts import (
     UsageLine,
 )
 from filamentry.spools.forms_shown import (
+    HOLDER_LINE_FACT,
     PROVISIONAL_START_FACT,
+    carry_line_facts,
     note_booked_again,
     note_form,
     note_slot_line_origins,
@@ -46,7 +48,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.partial_usage import BLANK, check_overdraw, held_spools
 from filamentry.spools.partial_usage import as_usage as as_usage
-from filamentry.spools.placement import PlacedLine, load_placement
+from filamentry.spools.placement import PlacedLine, PlacedUsage, load_placement
 from filamentry.spools.print_contracts import VoidReason
 from filamentry.spools.run_links import close_linked_run, close_run, link
 from filamentry.spools.settlement_history import (
@@ -276,6 +278,7 @@ def settle_now(
         spools,
         books_again=settlement.books_again,
         allow_unsplit=settlement.quick is not None,
+        before_move=replaced if settlement.moved else (),
     )
 
     if settlement.quick is not None:
@@ -449,6 +452,14 @@ def replace_lines(
     session.flush()
 
 
+def _renumbered(usage: UsageLine, originals: dict[UUID, SettlementLine]) -> SettlementLine | None:
+    """Only a change of slot label keeps the placement on the original spool."""
+    original = originals.get(usage.line_id) if usage.line_id is not None else None
+    if original is None or original.channel == usage.channel:
+        return None
+    return original if replace(usage, channel=original.channel) == as_usage(original) else None
+
+
 def _add_lines(
     session: Session,
     attempt: AttemptUsage,
@@ -458,17 +469,34 @@ def _add_lines(
     *,
     books_again: bool,
     allow_unsplit: bool,
+    before_move: Sequence[SettlementLine],
 ) -> None:
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
     placement = load_placement(session, attempt, named, books_again=books_again)
     started_with = _first_estimates(session, attempt.attempt_id)
     from_slots: list[tuple[SettlementLine, bool]] = []
+    originals = {line.line_id: line for line in before_move}
 
     for usage in added:
         placed = PlacedLine(attempt.started_at, None, ())
         spool_id = usage.spool_id
-
-        if spool_id is not None:
+        estimate_g, was_current = started_with.get(
+            usage.channel, (usage.estimate_g, usage.estimate_was_current)
+        )
+        original = _renumbered(usage, originals)
+        if original is not None:
+            # Only the slot label changed. Recreate exactly the original stretches, even
+            # when the scale reading that divided them has since been taken back.
+            estimate_g, was_current = original.estimate_g, original.estimate_was_current
+            placed = PlacedLine(
+                original.began_at,
+                original.split_at,
+                tuple(
+                    PlacedUsage(-entry.grams, entry.began_at, entry.occurred_at)
+                    for entry in entries_of(session, [original.id])
+                ),
+            )
+        elif spool_id is not None:
             if (
                 allow_unsplit
                 and usage.grams
@@ -478,9 +506,6 @@ def _add_lines(
                 usage = replace(usage, part_after_unknown=True)
             placed = placement.place(usage, spools[spool_id])
 
-        estimate_g, was_current = started_with.get(
-            usage.channel, (usage.estimate_g, usage.estimate_was_current)
-        )
         line = SettlementLine(
             attempt_id=attempt.attempt_id,
             settlement_id=numbered.id,
@@ -505,7 +530,12 @@ def _add_lines(
                 {"replacement_id": str(line.id), "line_id": str(usage.line_id)},
             ]
 
-        if (
+        if usage.from_holder and usage.channel is None:
+            numbered.opened_lines = [*numbered.opened_lines, {HOLDER_LINE_FACT: str(line.id)}]
+
+        if original is not None:
+            carry_line_facts(original, line, numbered)
+        elif (
             usage.spool_id is not None
             and usage.spool_id in placement.provisional_starts
             and placed.split_at is None

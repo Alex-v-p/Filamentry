@@ -16,9 +16,9 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
-from filamentry.spools.forms_shown import spools_named_first, uncertain_line_ids
+from filamentry.spools.forms_shown import can_close_question, spools_named_first
 from filamentry.spools.logged_uses import Filament, spools_of_logged
-from filamentry.spools.models import AttemptUsage, SettlementRow
+from filamentry.spools.models import AttemptUsage
 from filamentry.spools.partial_usage import as_usage
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
@@ -159,12 +159,10 @@ def book_lines(
             key = (line.spool_id, line.channel)
             closing = to_close.get(key)
 
-            if closing is not None and closing.from_uncertainty:
-                origin = session.get_one(SettlementRow, line.settlement_id)
-
-                if line.id not in uncertain_line_ids((origin,)):
-                    # Undo can replay a provisional opening after the owner has named the spool.
-                    del to_close[key]
+            if closing is not None and not can_close_question(
+                line, provisional=closing.from_uncertainty
+            ):
+                del to_close[key]
 
         kept = [
             line

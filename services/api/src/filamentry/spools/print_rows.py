@@ -12,8 +12,10 @@ from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
 from filamentry.spools.forms_shown import (
+    HOLDER_LINE_FACT,
     answered_beside_another,
     since_taken_back,
+    slot_line_ids,
     uncertain_line_ids,
 )
 from filamentry.spools.logged_uses import Filament, Place, known_places, spools_of_logged
@@ -121,6 +123,25 @@ class PrintRows:
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
+    def line_places(
+        self, attempt_id: UUID, spool_id: UUID, *, at_number: int | None = None
+    ) -> frozenset[Place]:
+        """A moved line keeps its source. Its new spool may have been in another slot."""
+        unnumbered = {
+            str(line.id)
+            for line in self.lines.get(attempt_id, [])
+            if line.spool_id == spool_id and line.channel is None
+        }
+        if any(
+            fact.get(HOLDER_LINE_FACT) in unnumbered
+            for row in self.settlements.get(attempt_id, [])
+            if at_number is None or row.number <= at_number
+            for fact in row.opened_lines or ()
+        ):
+            return frozenset({(SlotKind.EXTERNAL, None)})
+
+        return places_when_named(self.attempts[attempt_id], spool_id)
+
     def filaments_of(
         self,
         attempt: AttemptUsage,
@@ -180,12 +201,10 @@ class PrintRows:
 
         # A printer without a reported slot can still have an owner-confirmed spool.
         # A suggestion cannot supply its own evidence, or it would never be ruled out.
-        provisional = uncertain_line_ids(settlements).intersection(
+        provisional = (uncertain_line_ids(settlements) | slot_line_ids(settlements)).intersection(
             line.id for line in lines if isinstance(line, SettlementLine)
         )
-        newly_named = {line.spool_id for line in answers or ()}
         inferred = []
-        explained = 0
         for use in _slots_of_named_spools(lines, provisional, stretch, slots):
             of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
             # Naming the only spool during a print doesn't establish a swap.
@@ -195,22 +214,44 @@ class PrintRows:
                 or provisional
                 or (len(of_slot.spools) > 1 and any(one.joined_during for one in of_slot.spools))
             ):
-                # Only a gap that opened during use belongs to this inferred slot.
-                # A spool first named mid-print answers one original question on
-                # the first form. Once saved, its slot accounts for that filament.
-                if not any(
-                    one.in_slot_from is not None and one.spool_id in newly_named
-                    for one in of_slot.spools
-                ):
-                    explained += 1
                 inferred.append((use, replace(of_slot, has_gap=of_slot.has_gap_since)))
 
-        # Each inferred slot accounts for one filament on the form. For a hold
-        # the unresolved line could still be any of the original materials or colours.
+        # A hold can still belong to any of the original materials or colours.
         if for_unknown_spools:
             return [*inferred, *found]
 
-        return [*inferred, *found[explained:]]
+        # The form matches a newly named mid-print spool to one colour itself. Reserve
+        # that answer across ALL its slots, even one it occupied at the start. Only
+        # independent answers can account for another original colour.
+        joined = {
+            spool.spool_id
+            for _, group in inferred
+            for spool in group.spools
+            if answers is not None and spool.in_slot_from is not None
+        }
+        available = [
+            line
+            for line in lines
+            if line.spool_id is not None
+            and line.spool_id not in joined
+            and not _suggested(line, provisional)
+        ]
+        remaining = list(found)
+        for use, group in inferred:
+            ids = {spool.spool_id for spool in group.spools}
+            match = next(
+                (
+                    line
+                    for line in available
+                    if line.spool_id in ids and line.channel in (None, use.channel)
+                ),
+                None,
+            )
+            if match is not None and remaining:
+                available.remove(match)
+                remaining.pop(0)
+
+        return [*inferred, *remaining]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """Only the filaments themselves."""
@@ -222,6 +263,12 @@ class PrintRows:
     def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
         """A demo print uses sample spools only, and any other print the owner's own."""
         return [spool for spool in self.stock if spool.simulated == attempt.simulated]
+
+
+def _suggested(line: UsageLine | SettlementLine, provisional: set[UUID]) -> bool:
+    if isinstance(line, UsageLine):
+        return line.from_slot_uncertainty or line.from_slot_history
+    return line.id in provisional
 
 
 def _slots_of_named_spools(
@@ -239,9 +286,7 @@ def _slots_of_named_spools(
         if line.spool_id is None or line.grams == 0:
             continue
 
-        suggested = (
-            line.from_slot_uncertainty if isinstance(line, UsageLine) else line.id in provisional
-        )
+        suggested = _suggested(line, provisional)
         for row in slots:
             if row.slot_kind == SlotKind.UNKNOWN or row.spool_id != line.spool_id:
                 continue

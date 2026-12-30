@@ -1,4 +1,4 @@
-"""A day without unknown times, using the same rows and expectations as 0c8fa100."""
+"""Read legacy booking rows with the same balances as 0c8fa100."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -22,6 +22,7 @@ def at(minute: int) -> datetime:
 
 
 @pytest.mark.parametrize("edits", [(30,), (30, 5), (30, 40, 5), (30, 5, 30, 5)])
+@pytest.mark.parametrize("unknown_departure", [False, True])
 @pytest.mark.parametrize(
     ("grams", "part", "net", "available", "upper_bound"),
     [
@@ -39,6 +40,7 @@ def test_booked_day(
     available: int,
     *,
     upper_bound: bool,
+    unknown_departure: bool,
 ) -> None:
     printer, print_id, black_a, black_c, line_id = (UUID(int=i) for i in range(1, 6))
     attempt = AttemptUsage(
@@ -96,6 +98,25 @@ def test_booked_day(
             )
             for spool, since, until in [(black_a, at(0), at(minute)), (black_c, at(minute), None)]
         ]
+        stock = [Spool(id=spool, simulated=False) for spool in (black_a, black_c)]
+        if unknown_departure:
+            # Old rows carry no provisional-start facts. D's missing time puts both
+            # spools in question, but cannot move C's booked start across the scale.
+            black_d = UUID(int=6)
+            noon = at(0).replace(hour=12)
+            slots[-1].loaded_until = noon
+            slots.append(
+                SlotInterval(
+                    printer_id=printer,
+                    slot_kind=SlotKind.FEEDER,
+                    channel=1,
+                    spool_id=black_d,
+                    loaded_from=noon,
+                    start_given=SlotStart.UNKNOWN,
+                )
+            )
+            stock.append(Spool(id=black_d, simulated=False))
+
         rows = PrintRows(
             attempts={print_id: attempt},
             lines={print_id: [line]},
@@ -104,7 +125,7 @@ def test_booked_day(
             settlements={},
             not_before={},
             slots={printer: slots},
-            stock=[Spool(id=spool, simulated=False) for spool in (black_a, black_c)],
+            stock=stock,
         )
         prints = prints_on_spool(rows, black_c, {}, SpoolReadings(None, ()), [], SpareWanted())
         facts = SpoolFacts(Anchor(Decimal(176), at(15), at(15)), prints=prints)

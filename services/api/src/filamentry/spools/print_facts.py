@@ -131,7 +131,7 @@ def spool_for_line(
 ) -> SpoolInPrint | None:
     """The slot evidence for a booked line, if the owner named a spool of that slot."""
     matching = [
-        (spool, spool.spool_id in found.uncertain_swaps)
+        spool
         for use, found in filaments
         if line.channel is None or line.channel == use.channel
         for spool in found.spools
@@ -144,10 +144,12 @@ def spool_for_line(
     # A provisional start can be settled by the actual time. Keep every definite
     # booking, including older ones, fixed unless its time is withdrawn.
     if any({PROVISIONAL_START_FACT: str(line.id)} in row.opened_lines for row in settlements):
-        return replace(matching[0][0], began_at=earliest(spool.began_at for spool, _ in matching))
+        return replace(matching[0], began_at=earliest(spool.began_at for spool in matching))
 
-    starts = [line.began_at, *(spool.began_at for spool, uncertain in matching if uncertain)]
-    return replace(matching[0][0], began_at=earliest(starts))
+    # An uncertain departure can open a question about the next spool. It says nothing
+    # about when this one arrived relative to the weighing that its booking used.
+    starts = [line.began_at, *(spool.began_at for spool in matching if spool.provisional_start)]
+    return replace(matching[0], began_at=earliest(starts))
 
 
 def _eligible_estimates(

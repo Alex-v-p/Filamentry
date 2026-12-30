@@ -4,6 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Each colour keeps its own answer. A single zero leaves the other colours open.
+- Correcting a slot keeps the original weighing split and the holder’s grams on the right spool.
+- Undo keeps unknown amounts you entered. A resolved swap clears its own question.
+- An unknown swap time no longer changes the previous spool’s displayed balance.
 - Prints can keep a total without a spool. Fill in one filament line later or undo a correction.
 - Save a spool with just its code. Uncertain readings wait before changing stock.
 - Measured grams can be applied separately without confirming how a print turned out.

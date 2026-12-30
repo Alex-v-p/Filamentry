@@ -205,6 +205,8 @@ class UsageLine:
     from_slot_uncertainty: bool = field(default=False, compare=False)
     # The first booking's ID. Corrections keep it while appending new accounting rows.
     line_id: UUID | None = field(default=None, compare=False)
+    # A moved holder line has no feeder number, but its source is known.
+    from_holder: bool = field(default=False, compare=False)
 
     @property
     def is_at_least(self) -> bool:

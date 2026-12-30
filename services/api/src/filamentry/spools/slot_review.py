@@ -17,7 +17,6 @@ from filamentry.spools.print_rows import (
     certainly_there_from,
     is_logged,
     load_prints,
-    places_when_named,
     stretch_of,
     uses_of,
 )
@@ -181,14 +180,14 @@ def _from_slot(
     if not without_slot:
         return tuple(found)
 
-    attempts = load_prints(session, [AttemptUsage.attempt_id.in_(without_slot)]).attempts
+    rows = load_prints(session, [AttemptUsage.attempt_id.in_(without_slot)])
 
     return tuple(
         one
         for one in found
         if one.channel is not None
-        or not is_logged(attempts[one.attempt_id])
-        or places_when_named(attempts[one.attempt_id], one.charged_spool_id) & set(places)
+        or not is_logged(rows.attempts[one.attempt_id])
+        or rows.line_places(one.attempt_id, one.charged_spool_id) & set(places)
     )
 
 
@@ -273,7 +272,7 @@ def _used_without_content(
     ):
         return False
 
-    return place in places_when_named(attempt, line.charged_spool_id)
+    return place in rows.line_places(line.attempt_id, line.charged_spool_id)
 
 
 def _charged_between(

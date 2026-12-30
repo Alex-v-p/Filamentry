@@ -21,11 +21,12 @@ from filamentry.spools.contracts import (
     SlotKind,
     UsageLine,
 )
+from filamentry.spools.forms_shown import can_close_question
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.models import AttemptUsage
 from filamentry.spools.partial_usage import as_usage, held_spools
 from filamentry.spools.placement import Placement, load_placement
-from filamentry.spools.print_answers import measured_by_weighing
+from filamentry.spools.print_answers import measured_by_weighing, spools_of_print
 from filamentry.spools.print_contracts import (
     Measured,
     NotMeasured,
@@ -237,7 +238,13 @@ def _moved_lines(
     session: Session, attempt: AttemptUsage, moves: Sequence[UsageMove], placement: Placement
 ) -> tuple[UsageLine, ...]:
     """The lines of the print after all of its moves. Every line moves once at most."""
-    lines = [as_usage(line) for line in active_lines(session, attempt.attempt_id)]
+    active = active_lines(session, attempt.attempt_id)
+    lines = [as_usage(line) for line in active]
+    questions = {
+        line.line_id
+        for line in active
+        if can_close_question(line, provisional=True, whole_print_move=True)
+    }
 
     for move in moves:
         if not any(move.between.takes(line.spool_id, line.channel) for line in lines):
@@ -259,7 +266,11 @@ def _moved_lines(
             is_unclear = placement.order_of(taken_by.to_spool_id) is Order.AROUND_ANCHOR
             moved = _on_other_spool(line, taken_by.to_spool_id, is_unclear=is_unclear)
             named_in = taken_by.named_in
-            moving.append(replace(moved, channel=named_in) if isinstance(named_in, int) else moved)
+            if isinstance(named_in, int):
+                moved = replace(moved, channel=named_in, from_holder=False)
+            elif named_in == SlotKind.EXTERNAL:
+                moved = replace(moved, from_holder=True)
+            moving.append(moved)
 
     found = _with_slot_of(attempt, found, moving)
     on_scale = measured_by_weighing(session, attempt.attempt_id)
@@ -270,6 +281,12 @@ def _moved_lines(
 
         if same is None:
             found.append(moved)
+            continue
+
+        if same.line_id in questions and _whole_slot(session, attempt, moved):
+            # Accepting the whole-print correction answers the slot's own question.
+            # It contributes no extra, unknown grams to the moved amount.
+            found[found.index(same)] = moved
             continue
 
         measured = on_scale.get(moved.spool_id)
@@ -286,6 +303,21 @@ def _moved_lines(
         )
 
     return tuple(found)
+
+
+def _whole_slot(session: Session, attempt: AttemptUsage, moved: UsageLine) -> bool:
+    places = [
+        place
+        for place in spools_of_print(session, attempt.attempt_id)
+        if place.channel == moved.channel
+    ]
+    return (
+        len(places) == 1
+        and places[0].spool_id == moved.spool_id
+        and not places[0].from_uncertain_swap
+        and places[0].in_slot_from is None
+        and places[0].in_slot_until is None
+    )
 
 
 def _left_for_line(
@@ -313,7 +345,11 @@ def _with_slot_of(
     found = []
 
     for line in staying:
-        channel = None if line.channel is not None else _slot_when_named(attempt, line.spool_id)
+        channel = (
+            _slot_when_named(attempt, line.spool_id)
+            if line.channel is None and not line.from_holder
+            else None
+        )
         place = (line.spool_id, channel)
         is_joined = (
             channel is not None

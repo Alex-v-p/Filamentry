@@ -66,7 +66,7 @@ from filamentry.printer.saved_form import (
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import PrintChanges, Settlement, ShownSpool, UsageLine
 from filamentry.spools.history_contracts import UndoOutcome
-from filamentry.spools.print_contracts import MeasuredUse, VoidReason
+from filamentry.spools.print_contracts import MeasuredUse, PrintSpool, VoidReason
 
 __all__ = [
     "Confirmation",
@@ -251,14 +251,27 @@ def _confirm(
 
     # Capture the owner's choices before filling in omitted and previously saved lines.
     named_without_grams = {
-        line.spool_id
+        (line.spool_id, line.channel)
         for line in form.lines or ()
-        if line.spool_id is not None and line.grams is None and not line.from_slot_uncertainty
+        if line.spool_id is not None
+        and line.grams is None
+        and not line.from_slot_uncertainty
+        and not line.from_slot_history
     }
-    if isinstance(form, QuickConfirmation) and form.request.patch:
-        # Expanded omissions are not owner assertions about provisional slot lines.
-        explicit = {edit.spool_id for edit in form.request.lines or () if edit.spool_id is not None}
-        named_without_grams.intersection_update(explicit)
+    if isinstance(form, QuickConfirmation):
+        # Neither a suggestion nor an expanded omission is an owner assertion.
+        edits = form.request.lines or ()
+        keys = {(edit.spool_id, edit.channel) for edit in edits if edit.spool_id is not None}
+        ids = {
+            edit.line_id
+            for edit in edits
+            if edit.line_id is not None and {"spool_id", "grams"} & edit.model_fields_set
+        }
+        named_without_grams.intersection_update(
+            (line.spool_id, line.channel)
+            for line in form.lines or ()
+            if (line.spool_id, line.channel) in keys or line.line_id in ids
+        )
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
@@ -271,6 +284,7 @@ def _confirm(
         form = filled_in(form, kept.form)
 
     if form.lines:
+        inferred_slots = False
         # Without a reported slot the first confirmation can be the first evidence
         # of which swap matters. Ask the same question as when the swap is saved last.
         if (
@@ -285,14 +299,17 @@ def _confirm(
                 place.from_uncertain_swap or place.in_slot_from is not None for place in inferred
             ):
                 places = replace(places, in_print=inferred)
+                inferred_slots = True
 
         # A whole-print total answers all slots together. Its one pending line already holds
         # each candidate. Extra blank allocations would turn the total into a false minimum.
         whole_print = isinstance(form, QuickConfirmation) and all(
-            line.spool_id is None and line.channel is None for line in form.lines
+            line.spool_id is None and line.channel is None and line.grams != 0
+            for line in form.lines
         )
         if not whole_print:
-            form = replace(form, lines=places.with_open_lines(form.lines))
+            filled = _fill_usage(places, form.lines, inferred_slots=inferred_slots)
+            form = replace(form, lines=filled)
 
         if form.lines and not has_earlier_lines:
             note_replaced(session, attempt, places.replaced(form.lines))
@@ -356,10 +373,7 @@ def _confirm(
     shown = None
     # A time-only edit rebooks the old answers, including the origins of open lines.
     if places is not NOTHING_ASKED and not (has_new_times and has_earlier_lines):
-        shown = tuple(
-            replace(place, named_without_grams=place.spool_id in named_without_grams)
-            for place in places.shown(form.lines or ())
-        )
+        shown = _shown(places, form.lines or (), named_without_grams)
 
     if (
         isinstance(form, QuickConfirmation)
@@ -397,6 +411,85 @@ def _confirm(
         # Without a form it is an earlier answer that is booked again.
         form_showed=shown,
         has_earlier_lines=has_earlier_lines,
+    )
+
+
+def _shown(
+    places: FormPlaces, lines: tuple[UsageLine, ...], named: set[tuple[UUID, int | None]]
+) -> tuple[ShownSpool, ...]:
+    """Keep the exact line the owner named, even when its slot was inferred afterwards."""
+    shown = list(places.shown(lines))
+    answers = tuple(line for line in lines if line.spool_id is not None or line.grams is not None)
+    gaps = _unanswered_colours(places, answers)
+    # The form starts with the original colours in order. With identical gaps the first
+    # answer goes to the first colour, so mark the open ones from the end.
+    for index in reversed(range(len(places.in_print))):
+        place = places.in_print[index]
+        if place.spool_id is None:
+            unanswered = bool(gaps and gaps[-1] == place)
+            if unanswered:
+                gaps.pop()
+            shown[index] = replace(shown[index], is_answered=not unanswered)
+
+    present = {(place.spool_id, place.channel) for place in shown}
+    return (
+        *(
+            replace(place, named_without_grams=(place.spool_id, place.channel) in named)
+            for place in shown
+        ),
+        *(
+            ShownSpool(line.spool_id, None, line.channel, named_without_grams=True)
+            for line in lines
+            if (line.spool_id, line.channel) in named
+            and (line.spool_id, line.channel) not in present
+        ),
+    )
+
+
+def _unanswered_colours(places: FormPlaces, lines: tuple[UsageLine, ...]) -> list[PrintSpool]:
+    """Match specific answers first, then one unnumbered answer per remaining colour."""
+    specific = []
+    anonymous = 0
+    for line in lines:
+        if line.from_slot_uncertainty or line.from_slot_history:
+            continue
+        if line.spool_id is None and line.channel is None:
+            anonymous += 1
+        else:
+            specific.append(line)
+    return places.unanswered(specific)[anonymous:]
+
+
+def _fill_usage(
+    places: FormPlaces, lines: tuple[UsageLine, ...], *, inferred_slots: bool
+) -> tuple[UsageLine, ...]:
+    """Keep one open line per unanswered colour, including identical unnumbered colours.
+
+    The ledger has already accounted for answers tied to inferred slots. Match the rest
+    once, starting with specific answers. A lone unnumbered zero answers just one gap.
+    """
+    expanded = places.with_open_lines(lines)
+    if places.is_draft:
+        return expanded
+
+    gaps = _unanswered_colours(places, lines)
+    added = []
+    for line in expanded[len(lines) :]:
+        if line.spool_id is None:
+            # The old form keys gaps by slot. Rebuild the original colours below, but
+            # retain a saved question whose slot is no longer on the current form.
+            if any(
+                place.spool_id is None and place.channel == line.channel
+                for place in places.in_print
+            ):
+                continue
+        elif inferred_slots and line.grams is None:
+            line = replace(line, from_slot_history=True)
+        added.append(line)
+    return (
+        *lines,
+        *added,
+        *(UsageLine(None, gap.channel, None, Provenance.MANUAL) for gap in gaps),
     )
 
 

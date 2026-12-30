@@ -14,7 +14,7 @@ from filamentry.core.signals import Provenance
 from filamentry.spools.attempts import active_lines
 from filamentry.spools.books import load_books
 from filamentry.spools.contracts import Settlement, UsageLine
-from filamentry.spools.forms_shown import slot_line_ids, uncertain_line_ids
+from filamentry.spools.forms_shown import HOLDER_LINE_FACT, slot_line_ids, uncertain_line_ids
 from filamentry.spools.inputs import grams_text
 from filamentry.spools.models import AttemptUsage, SettlementLine
 from filamentry.spools.open_uses import open_uses
@@ -38,6 +38,9 @@ def as_usage(line: SettlementLine) -> UsageLine:
         estimate_g=line.estimate_g,
         estimate_was_current=line.estimate_was_current,
         line_id=line.line_id,
+        from_holder=bool(
+            line.booking and {HOLDER_LINE_FACT: str(line.id)} in (line.booking.opened_lines or ())
+        ),
     )
 
 
@@ -153,11 +156,12 @@ def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     elif grams != base.grams or (changed_spool and origin is Provenance.MEASURED):
         origin = Provenance.MANUAL
 
-    owner_named = "spool_id" in fields or grams is not None
+    owner_named = "spool_id" in fields or "grams" in fields or grams is not None
     return replace(
         base,
         from_slot_history=base.from_slot_history and not owner_named,
         from_slot_uncertainty=base.from_slot_uncertainty and not owner_named,
+        from_holder=old is not None and old.from_holder and spool == old.spool_id,
         line_id=old.line_id if old else None,
         spool_id=spool,
         channel=edit.channel if "channel" in fields else base.channel,

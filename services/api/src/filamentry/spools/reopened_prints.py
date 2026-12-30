@@ -70,6 +70,7 @@ from filamentry.spools.print_rows import (
     certainly_there_from,
     load_prints,
     stretch_of,
+    uses_of,
 )
 from filamentry.spools.print_spools import overlaps
 from filamentry.spools.reservation_rows import lock_runs
@@ -656,12 +657,20 @@ class _SlotCandidates:
             settlements = rows.settlements.get(attempt.attempt_id, [])
             provisional_ids = uncertain_line_ids(settlements)
             lines = rows.lines.get(attempt.attempt_id, [])
-            tracked.update(
-                OpenLine(attempt.attempt_id, line.spool_id, line.channel, from_uncertainty=True)
-                for line in lines
-                if line.id in provisional_ids
-            )
             can_become_uncertain = slot_line_ids(settlements) - provisional_ids
+            inferred = all(
+                use.slot_kind is None and use.known_when_named is None for use in uses_of(attempt)
+            )
+            tracked.update(
+                OpenLine(
+                    attempt.attempt_id,
+                    line.spool_id,
+                    line.channel,
+                    from_uncertainty=line.id in provisional_ids,
+                )
+                for line in lines
+                if line.id in provisional_ids or (inferred and line.id in can_become_uncertain)
+            )
             uncertain_spools: set[UUID] = set()
             for use, found in rows.filaments_of(attempt):
                 possible.update(

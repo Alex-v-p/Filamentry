@@ -127,9 +127,8 @@ class Steps:
         ("10:30, 12:00, move, undo move", ["Black C"], ONLY_A),
         ("12:00, move, 10:30, 12:30, undo move", ["Black C"], ONLY_A),
         ("12:00, move", ["Black C"], ONLY_C),
-        # D4: "The hold ends as always (its grams are confirmed, or it is weighed after the
-        # print), or when you enter a "Since when" after the print." Black C remains possible.
-        ("unknown, 12:00, move", ["Black C"], {"Black C": None}),
+        # The accepted whole-print move answers the provisional question about Black C.
+        ("unknown, 12:00, move", ["Black C"], ONLY_C),
         ("10:30, unknown, 12:00", ["Black C"], A_AND_OPEN_C),
         # Black A was there from the start after all.
         ("12:00, move, undo slot, undo move", ["Black A"], ONLY_A),
@@ -158,12 +157,14 @@ def test_the_order_of_corrections_and_undos_changes_nothing(
     has_more_in_slot = lines == ONLY_C and len(in_slot) > 1
     assert print_.settlement_complete is (None not in lines.values() and not has_more_in_slot)
 
-    is_charged_to_c = lines in (ONLY_C, C_AND_OPEN_A, {"Black C": None})
+    is_charged_to_c = lines in (ONLY_C, C_AND_OPEN_A)
     assert scene.free("Black A").net_g == (192 if is_charged_to_c else 183)
     assert scene.free("Black C").net_g == (167 if is_charged_to_c else 176)
 
-    if lines in (A_AND_OPEN_C, {"Black C": None}):
+    if lines == A_AND_OPEN_C:
         assert scene.free("Black C").new_plates_g == 0
+    elif steps == "unknown, 12:00, move":
+        assert scene.free("Black C").new_plates_g == 167
     elif lines == ONLY_A:
         assert scene.free("Black C").new_plates_g == 176
 
