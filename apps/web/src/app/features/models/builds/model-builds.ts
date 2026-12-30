@@ -110,18 +110,32 @@ export class ModelBuilds {
   protected readonly partText = partText;
 
   private readonly failures = computed(() => {
+    const build = this.build();
     const parts = this.store.detail.data()?.parts ?? [];
     const failures = new Map<string, string>();
+
+    if (!build) {
+      return failures;
+    }
 
     for (const part of parts) {
       const latest = part.revisions
         .flatMap((revision) => revision.prints ?? [])
-        .filter(
-          (print) =>
-            !!print.copies_failed ||
-            (print.outcome === 'failed' && !print.copies_good) ||
-            (print.outcome === 'success' && (print.copies_good ?? 0) > 0),
-        )
+        .filter((print) => {
+          if (print.copies_failed || (print.outcome === 'failed' && !print.copies_good)) {
+            return print.project_id === build.project_id;
+          }
+
+          return (
+            print.outcome === 'success' &&
+            (print.copies_good ?? 0) > 0 &&
+            (print.project_id === build.project_id ||
+              build.progress.good_prints?.some(
+                (one) =>
+                  one.attempt_id === print.attempt_id && one.revision_id === print.revision_id,
+              ))
+          );
+        })
         .sort((first, second) =>
           (second.finished_at ?? '').localeCompare(first.finished_at ?? ''),
         )[0];

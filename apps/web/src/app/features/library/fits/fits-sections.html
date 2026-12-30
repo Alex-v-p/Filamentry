@@ -26,7 +26,12 @@
               data-section="fits"
             >
               @for (tile of tiles(); track tile.model.id) {
-                <app-fit-tile [model]="tile.model" [verdict]="tile.verdict" [line]="tile.line" />
+                <app-fit-tile
+                  [model]="tile.model"
+                  [verdict]="tile.verdict"
+                  [line]="tile.line"
+                  [loadedOnly]="address.filters().loaded"
+                />
               }
             </div>
           }

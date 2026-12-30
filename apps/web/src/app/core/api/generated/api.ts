@@ -8307,6 +8307,8 @@ export interface components {
             accept_ai_tags: boolean;
             /** Ai On */
             ai_on: boolean;
+            /** Ai Saved On */
+            ai_saved_on?: boolean | null;
             /** Answers On */
             answers_on: boolean;
             /** Background Expiry S */
@@ -12562,7 +12564,7 @@ export interface components {
             /** Source Kinds */
             source_kinds: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Tags */
-            tags: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
+            tags: components["schemas"]["TagChoice"][];
             /** Total */
             total: number;
         };
@@ -13347,6 +13349,8 @@ export interface components {
             risky_plate: components["schemas"]["PlateView"] | null;
             starts: components["schemas"]["PlateView"] | null;
             takes_off: components["schemas"]["PlateView"] | null;
+            /** Takes Off Name */
+            takes_off_name?: string | null;
         };
         /** Health */
         Health: {
@@ -15031,6 +15035,8 @@ export interface components {
              * @default []
              */
             left_out_optional: components["schemas"]["PartRef"][];
+            left_out_reason?: components["schemas"]["CannotJudge"] | null;
+            left_out_shortfall?: components["schemas"]["Shortfall"] | null;
             /**
              * Model Id
              * Format: uuid
@@ -17117,6 +17123,41 @@ export interface components {
             revisions: components["schemas"]["RevisionOut"][];
             /** Version */
             version: number;
+        };
+        /** PartPrintOut */
+        PartPrintOut: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Copies */
+            copies: number | null;
+            /** Copies Failed */
+            copies_failed: number | null;
+            /** Copies Good */
+            copies_good: number | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Grams */
+            grams: string | null;
+            grams_provenance: components["schemas"]["Provenance"] | null;
+            /** Material */
+            material: string | null;
+            /** Notes */
+            notes: string | null;
+            outcome: components["schemas"]["PrintOutcome"];
+            /** Plate Grams */
+            plate_grams: string | null;
+            /** Printer Name */
+            printer_name: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Revision Id */
+            revision_id: string | null;
+            /** Simulated */
+            simulated: boolean;
         };
         /** PartProgressView */
         PartProgressView: {
@@ -20125,7 +20166,7 @@ export interface components {
              */
             part_id: string;
             /** Prints */
-            prints: components["schemas"]["PrintOut"][];
+            prints: components["schemas"]["PartPrintOut"][];
             /** Version */
             version: number;
         };
@@ -22953,6 +22994,17 @@ export interface components {
          * @enum {string}
          */
         TagAppliedBy: "owner" | "automatic";
+        /** TagChoice */
+        TagChoice: {
+            /** Automatic Origin */
+            automatic_origin?: ("ai" | "sample_ai") | null;
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /** TagCreate */
         TagCreate: {
             /** Name */

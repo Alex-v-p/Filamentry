@@ -73,6 +73,13 @@ class _Kept:
         return found
 
 
+@dataclass(frozen=True)
+class _FitWithOmission:
+    verdict: MaterialVerdict
+    division: ExplainedDivision
+    with_optional: list[PlateNeed]
+
+
 def judge(
     needs: ModelNeeds, on_hand: OnHand, meter: Meter, *, held: Collection[HeldPlate] = ()
 ) -> MaterialVerdict:
@@ -93,15 +100,21 @@ def judge(
         or all(of_this_kind[spool_id].is_loaded for spool_id, _ in one.grams)
     ]
     given_back = _given_back(on_hand, [one for one in own if one not in in_place])
-    verdict = _judge_state(needs, given_back, meter, _kept(in_place))
-    # The number of plates comes last, so that the answer itself has the budget first.
+    result = _judge_state(needs, given_back, meter, _kept(in_place))
+    # Count the plates after deciding the fit, so the verdict has the budget first.
     too_little = [one for one in own if one.too_little_for is not None]
     all_spools = OnHand(_given_back(on_hand, too_little).spools)
 
-    return replace(
-        verdict,
+    verdict = replace(
+        result.verdict if isinstance(result, _FitWithOmission) else result,
         plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter), _kept(enough)),
     )
+
+    # Explaining an omitted plate must not take time away from the fit or its count.
+    if isinstance(result, _FitWithOmission):
+        return _explain_omission(verdict, result.division, result.with_optional)
+
+    return verdict
 
 
 def _kept(held: Iterable[HeldPlate]) -> _Kept:
@@ -152,7 +165,9 @@ def _undecided(needs: ModelNeeds) -> MaterialVerdict:
     )
 
 
-def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter, kept: _Kept) -> MaterialVerdict:
+def _judge_state(
+    needs: ModelNeeds, on_hand: OnHand, meter: Meter, kept: _Kept
+) -> MaterialVerdict | _FitWithOmission:
     verdict = _undecided(needs)
     file_reason = reason_in_file(needs)
 
@@ -225,29 +240,61 @@ def _takes_too_many_prints(needs: ModelNeeds) -> bool:
 
 def _fits(
     verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision, kept: _Kept
-) -> MaterialVerdict:
+) -> MaterialVerdict | _FitWithOmission:
     """All needed plates fit. An optional one that can't be told counts like one that doesn't."""
     printed = kept.others(_every_print(needs.needed_plates))
     left_out: list[PartRef] = []
+    first_omission: tuple[CannotJudge | None, list[PlateNeed]] | None = None
 
     for plate in needs.plates:
         if plate in needs.needed_plates:
             continue
 
-        is_known = reason_on_plates([plate]) is None
+        reason = reason_on_plates([plate])
         with_plate = [*printed, *kept.others(_every_print([plate]))]
 
-        if is_known and check.fit(with_plate) is Fit.FITS:
+        if reason is None and check.fit(with_plate) is Fit.FITS:
             printed = with_plate
         else:
+            if first_omission is None:
+                first_omission = (reason, with_plate)
             left_out += [part for part in plate.parts if part not in left_out]
 
-    return replace(
+    fits = replace(
         verdict,
         state=MaterialState.FITS,
         left_out_optional=tuple(left_out),
         least_left=check.least_left(printed),
     )
+
+    if first_omission is None:
+        return fits
+
+    reason, with_plate = first_omission
+
+    if reason is not None:
+        return replace(fits, left_out_reason=reason)
+
+    return _FitWithOmission(fits, check, with_plate)
+
+
+def _explain_omission(
+    verdict: MaterialVerdict, check: ExplainedDivision, with_plate: list[PlateNeed]
+) -> MaterialVerdict:
+    at_best = check.fit(with_plate, Luck.ALL)
+
+    if at_best is Fit.IMPOSSIBLE:
+        shortfall, _ = check.shortfall(with_plate)
+
+        if not check.meter.exhausted:
+            return replace(verdict, left_out_shortfall=shortfall)
+
+    reason = (
+        check.reason(with_plate)
+        if at_best is Fit.FITS
+        else CannotJudge(CannotJudgeCode.CHECK_RAN_OUT)
+    )
+    return replace(verdict, left_out_reason=reason)
 
 
 def _plates_fitting(needs: ModelNeeds, division: SpoolDivision, kept: _Kept) -> int | None:

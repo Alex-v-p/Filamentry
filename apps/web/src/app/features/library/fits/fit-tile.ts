@@ -26,11 +26,13 @@ import { MaterialVerdict, fitStatus } from './fit-words';
 export class FitTile extends ModelTile {
   readonly verdict = input<MaterialVerdict | null>(null);
 
+  readonly loadedOnly = input(false);
+
   /** Until the verdict arrives the status is a grey line. */
   protected override readonly status = computed(() => {
     const verdict = this.verdict();
 
-    return verdict ? fitStatus(verdict) : null;
+    return verdict ? fitStatus(verdict, this.loadedOnly()) : null;
   });
 
   protected override readonly warnings = computed(() =>

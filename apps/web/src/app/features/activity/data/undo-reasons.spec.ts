@@ -103,5 +103,9 @@ describe('why an entry can’t be undone', () => {
   it('gives the day of an undo that isn’t of today', () => {
     expect(undoneAtText('2026-01-15T17:02:00Z', TODAY)).toBe('Undone at 18:02');
     expect(undoneAtText('2026-01-14T17:02:00Z', TODAY)).toBe('Undone on 14 Jan at 18:02');
+    expect(undoneAtText('2026-12-27T23:02:00Z', '2026-12-29')).toBe('Undone on 28 Dec at 00:02');
+    expect(undoneAtText('2026-12-27T23:02:00Z', '2027-01-01')).toBe(
+      'Undone on 28 Dec 2026 at 00:02',
+    );
   });
 });

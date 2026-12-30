@@ -22,6 +22,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
+import { DemoState } from '../../../core/demo/demo-state';
 import { formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
@@ -38,6 +39,7 @@ import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { formatWhen } from '../../../shared/ui/numbers/times';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { injectSourceNow } from '../../planner/plates/source-now';
 import { ModelLinkCard } from '../link/model-link-card';
 import { finishText } from '../live/print-headline';
 import { printerLinks } from '../printer-links';
@@ -446,6 +448,10 @@ export class PrintPage {
 
   private readonly connection = inject(Connection);
 
+  private readonly demo = inject(DemoState);
+
+  private readonly planNow = injectSourceNow();
+
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly links = printerLinks;
@@ -703,7 +709,7 @@ export class PrintPage {
   /** The plan at the start, and one accepted during the print. Null: the server names none. */
   protected readonly planThen = computed(() => {
     const { plans } = this.page.data()!;
-    const found = planRows(plans, this.isRunning());
+    const found = planRows(plans, this.isRunning(), this.planNow(), this.demo.usesFullDates());
 
     return found.length ? found : null;
   });

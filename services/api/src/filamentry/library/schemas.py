@@ -278,6 +278,10 @@ class Copies(BaseModel):
     simulated_prints: int
 
 
+class PartPrintOut(PrintOut):
+    project_id: UUID | None = None  # The build this print was made for, if known.
+
+
 class RevisionOut(BaseModel):
     id: UUID
     part_id: UUID
@@ -292,7 +296,7 @@ class RevisionOut(BaseModel):
     added_at: UtcInstant
     fit_records: list[FitOut]
     files: list[FileOut]
-    prints: list[PrintOut]
+    prints: list[PartPrintOut]
     copies: Copies
 
 

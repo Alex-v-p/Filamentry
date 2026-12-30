@@ -319,6 +319,33 @@ describe('the filters of the library', () => {
     });
   });
 
+  it('marks automatically applied AI tags in the filter choices', async () => {
+    const { answer, list, button } = await open('/?tag=bracket');
+    await list([model()]);
+    (await button('More filters, 1')).click();
+    await answer('/api/v1/catalogue/choices', {
+      ...choices,
+      library: {
+        ...choices.library,
+        tags: [
+          { value: 'bracket', label: 'Bracket', count: 1, automatic_origin: 'ai' },
+          { value: 'clip', label: 'Clip', count: 1 },
+        ],
+      },
+    });
+    (await button('Tags Bracket')).click();
+
+    await vi.waitFor(() => {
+      const labels = [...document.querySelectorAll('app-filter-group label')];
+      expect(labels.find((label) => label.textContent?.includes('Bracket'))?.textContent).toContain(
+        'Added by AI',
+      );
+      const clip = labels.find((label) => label.textContent?.includes('Clip'));
+      expect(clip).toBeDefined();
+      expect(clip?.textContent).not.toContain('Added by AI');
+    });
+  });
+
   it('counts "Any time" with the server’s total, and not at all once a choice is on', async () => {
     const page = await openFilteredPage('/?printed=7');
     const counted = { ...choices, total: 9 };

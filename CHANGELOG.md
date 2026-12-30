@@ -13,6 +13,14 @@ First version in progress. The library, filament, the live printer page, activit
 - Pinned plates leave room for their prerequisites. Fixed orders can wait for a later swap to save a visit.
 - Better deadlines and earlier finishes found while refining a plan now count before plate order.
 - When every plate is optional, the planner keeps as many as fit before the deadline.
+- Library fits explain why an optional part was left out, including shortages across channels that share a spool.
+- What’s left shows failed prints for the build they were made for.
+- The planner names the print still on the bed and keeps recorded slots for spools used by hand-started plates after confirmation.
+- Library tag filters mark tags applied automatically by AI.
+- Logging a print as still printing allows five minutes of clock difference. If the start is still in the future, correct it before saving the result.
+- AI settings shows the saved “Use AI” switch when setup is unavailable.
+- Activity and print-plan dates use the shared short form. Sample plan dates keep the year beside another printer source.
+
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

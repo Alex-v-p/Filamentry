@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,7 @@ from filamentry.printer.contracts import (
 )
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.own_slots import OWN_CHANNELS
+from filamentry.printer.saved_form import as_usage
 
 # Prints that hold filament: the material check and later the planner go by it.
 unsettled_prints = holds.unsettled_prints
@@ -219,9 +220,39 @@ def _summaries(session: Session, *conditions: ColumnElement[bool]) -> list[Attem
             usage_confirmed=attempt.usage_confirmed,
             contents_known=attempt.contents_known,
             recorded_at=attempt.created_at,
+            used_spool_ids=_confirmed_hand_spools(attempt),
         )
         for attempt in attempts
     ]
+
+
+def _confirmed_hand_spools(attempt: Attempt) -> frozenset[UUID]:
+    if attempt.origin != AttemptOrigin.MANUAL or not attempt.usage_confirmed:
+        return frozenset()
+
+    return frozenset(
+        line.spool_id
+        for line in as_usage(attempt.usage_lines)
+        if line.spool_id is not None and line.grams != 0
+    )
+
+
+def planned_runs_of_prints(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, UUID]:
+    """The planned run each visible print is linked to."""
+    if not attempt_ids:
+        return {}
+
+    return {
+        attempt_id: run_id
+        for attempt_id, run_id in session.execute(
+            select(Attempt.id, Attempt.planned_run_id).where(
+                Attempt.id.in_(attempt_ids),
+                Attempt.merged_into_id.is_(None),
+                Attempt.removed_at.is_(None),
+            )
+        )
+        if run_id is not None
+    }
 
 
 def print_answers(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintAnswers]:
@@ -281,6 +312,27 @@ def last_ended_print(session: Session, *, simulated: bool) -> UUID | None:
         )
         .order_by(Attempt.ended_by.desc(), Attempt.id.desc())
         .limit(1)
+    )
+
+
+def has_confirmed_print_since(session: Session, source: SourceState, since: datetime) -> bool:
+    """Whether a print of this source started at or after the given time and was confirmed."""
+    return (
+        session.scalar(
+            select(Attempt.id)
+            .where(
+                Attempt.started_at >= since,
+                Attempt.ended_by.is_not(None),
+                Attempt.usage_confirmed.is_(True),
+                Attempt.origin != AttemptOrigin.IMPORTED,
+                Attempt.merged_into_id.is_(None),
+                Attempt.removed_at.is_(None),
+                Attempt.simulated.is_(source.kind is SourceKind.DEMO),
+                or_(Attempt.printer_id == source.printer_id, Attempt.printer_id.is_(None)),
+            )
+            .limit(1)
+        )
+        is not None
     )
 
 

@@ -334,6 +334,6 @@ export class FitRowView {
   protected readonly status = computed(() => {
     const { verdict } = this.row();
 
-    return verdict.state === 'fits' ? fitStatus(verdict) : null;
+    return verdict.state === 'fits' ? fitStatus(verdict, this.address.filters().loaded) : null;
   });
 }

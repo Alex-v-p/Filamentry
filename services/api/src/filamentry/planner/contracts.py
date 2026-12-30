@@ -256,6 +256,9 @@ class MaterialVerdict:
     other_spool_has_enough: bool = False
     reason: CannotJudge | None = None
     colour_change_waste_missing: bool = False
+    # Why the first optional plate was left out, with the plates that already fit.
+    left_out_shortfall: Shortfall | None = None
+    left_out_reason: CannotJudge | None = None
 
 
 # --- The plan -------------------------------------------------------------------------------------

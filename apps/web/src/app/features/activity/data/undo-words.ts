@@ -1,12 +1,6 @@
 /** The words of the undo window (docs/design/D9.md, "Undo", boards F12). */
 import type { ApiProblem } from '../../../core/api/problem';
-import {
-  calendarDate,
-  formatDate,
-  formatTime,
-  joinDayAndTime,
-  localDay,
-} from '../../../core/format/instant';
+import { calendarDate, formatTime, joinDayAndTime, localDay } from '../../../core/format/instant';
 import { WEEKDAYS } from '../../../shared/ui/forms/values/date-text';
 import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
 import { plannerLinks } from '../../planner/data/planner-links';
@@ -192,7 +186,7 @@ export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): R
     };
   }
 
-  const obstacle = obstacleText(reason, day, date);
+  const obstacle = obstacleText(reason, today, day, date);
 
   if (obstacle) {
     return { ...refusal, reason: asReason(obstacle) };
@@ -278,6 +272,7 @@ export function kindNowText(kind: KindNow): string {
 /** D9, "Hours that can't come back". */
 function obstacleText(
   reason: string | null | undefined,
+  today: LocalDay,
   day?: number,
   date?: string,
 ): string | null {
@@ -291,8 +286,9 @@ function obstacleText(
     case 'overlaps_other_hours':
       return 'Can’t be undone: these hours overlap others you set since.';
     case 'overlaps_day_at_home': {
-      // "24 Jan": the date without its year.
-      const atHome = date ? formatDate(`${date}T12:00:00Z`)?.slice(0, -5) : null;
+      const atHome = date
+        ? calendarDate(`${date}T12:00:00Z`, Date.parse(`${today}T12:00:00Z`), { weekday: false })
+        : null;
 
       return `Can’t be undone: these hours overlap a day at home, ${atHome ?? 'since'}.`;
     }

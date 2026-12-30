@@ -2083,6 +2083,17 @@
             "title": "Ai On",
             "type": "boolean"
           },
+          "ai_saved_on": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Saved On"
+          },
           "answers_on": {
             "title": "Answers On",
             "type": "boolean"
@@ -14304,7 +14315,7 @@
           },
           "tags": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__library__contracts_browse__Choice"
+              "$ref": "#/components/schemas/TagChoice"
             },
             "title": "Tags",
             "type": "array"
@@ -16731,6 +16742,17 @@
                 "type": "null"
               }
             ]
+          },
+          "takes_off_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takes Off Name"
           }
         },
         "required": [
@@ -22055,6 +22077,26 @@
             },
             "title": "Left Out Optional",
             "type": "array"
+          },
+          "left_out_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CannotJudge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "left_out_shortfall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Shortfall"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "model_id": {
             "format": "uuid",
@@ -28343,6 +28385,216 @@
           "revisions"
         ],
         "title": "PartOut",
+        "type": "object"
+      },
+      "PartPrintOut": {
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "copies_failed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies Failed"
+          },
+          "copies_good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies Good"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "grams_provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PrintOutcome"
+          },
+          "plate_grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Grams"
+          },
+          "printer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Printer Name"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "revision_id",
+          "outcome",
+          "copies",
+          "copies_good",
+          "copies_failed",
+          "finished_at",
+          "printer_name",
+          "material",
+          "colour_name",
+          "grams",
+          "grams_provenance",
+          "plate_grams",
+          "duration_s",
+          "notes",
+          "simulated"
+        ],
+        "title": "PartPrintOut",
         "type": "object"
       },
       "PartProgressView": {
@@ -37580,7 +37832,7 @@
           },
           "prints": {
             "items": {
-              "$ref": "#/components/schemas/PrintOut"
+              "$ref": "#/components/schemas/PartPrintOut"
             },
             "title": "Prints",
             "type": "array"
@@ -46249,6 +46501,44 @@
         ],
         "title": "TagAppliedBy",
         "type": "string"
+      },
+      "TagChoice": {
+        "properties": {
+          "automatic_origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai",
+                  "sample_ai"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic Origin"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "title": "TagChoice",
+        "type": "object"
       },
       "TagCreate": {
         "properties": {

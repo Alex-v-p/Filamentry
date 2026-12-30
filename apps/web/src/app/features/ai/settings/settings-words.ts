@@ -22,10 +22,14 @@ export type SettingSwitch =
   | 'accept_ai_tags'
   | 'sample_ai_on';
 
+export function switchValue(settings: AiSettings, key: SettingSwitch): boolean {
+  return key === 'ai_on' ? (settings.ai_saved_on ?? settings.ai_on) : settings[key];
+}
+
 export function settingsUpdate(settings: AiSettings): SettingsUpdate {
   return {
     version: settings.version,
-    ai_on: settings.ai_on,
+    ai_on: switchValue(settings, 'ai_on'),
     answers_on: settings.answers_on,
     tags_on: settings.tags_on,
     descriptions_on: settings.descriptions_on,

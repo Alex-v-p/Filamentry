@@ -19,7 +19,8 @@ import {
 
 export type CatalogueChoices = components['schemas']['CatalogueChoices'];
 
-export type Choice = components['schemas']['filamentry__library__contracts_browse__Choice'];
+export type Choice = components['schemas']['filamentry__library__contracts_browse__Choice'] &
+  Partial<Pick<components['schemas']['TagChoice'], 'automatic_origin'>>;
 
 /** Filters with tick boxes: any number of values, one of them is enough (tags: all of them). */
 export type ListField =

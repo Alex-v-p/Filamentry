@@ -174,7 +174,7 @@ function leftOutWords(parts: MaterialVerdict['left_out_optional']): string | nul
 }
 
 /** The status of a model that fits; it takes the place of the tile's status line. */
-export function fitStatus(verdict: MaterialVerdict): StatusLine {
+export function fitStatus(verdict: MaterialVerdict, loadedOnly = false): StatusLine {
   const leftOut = leftOutWords(verdict.left_out_optional);
   const isTight = isLittleLeft(verdict);
   let words = leftOut ?? 'Fits';
@@ -187,6 +187,16 @@ export function fitStatus(verdict: MaterialVerdict): StatusLine {
 
   if (verdict.colour_change_waste_missing) {
     words = `${words}, without colour-change waste`;
+  }
+
+  if (leftOut) {
+    const reason = verdict.left_out_shortfall
+      ? shortfallSentence({ ...verdict, shortfall: verdict.left_out_shortfall }, loadedOnly)
+      : verdict.left_out_reason && reasonSentence(verdict.left_out_reason);
+
+    if (reason) {
+      words = `${words}. ${reason}`;
+    }
   }
 
   const isAmber = isTight || verdict.colour_change_waste_missing;

@@ -49,6 +49,15 @@ describe('headlineWords', () => {
     );
   });
 
+  it('names a finished print outside the plan when nothing is running', () => {
+    const words = headlineWords(
+      headline('take_it_off', { takes_off_name: 'Two-tone label' }),
+      null,
+    );
+
+    expect(words.title).toBe('Take off Two-tone label, then start Clip tests from OrcaSlicer');
+  });
+
   it('calls an unnamed planned print the print on the bed', () => {
     const takes_off = { name: null, number: null } as HeadlineView['takes_off'];
 

@@ -345,6 +345,11 @@ def test_plates_1_to_11_fit_and_the_nut_holder_is_16_g_short() -> None:
     assert verdict.state is FITS
     assert [part.name for part in verdict.left_out_optional] == ["Nut holder"]
     assert (verdict.plates_fitting, verdict.plates_total) == (11, 12)
+    optional_shortfall = verdict.left_out_shortfall
+    assert optional_shortfall is not None
+    assert optional_shortfall.plate is not None and optional_shortfall.spool is not None
+    assert (optional_shortfall.plate.number, optional_shortfall.spool.label) == ("12", "White")
+    assert optional_shortfall.short_g == Decimal(16)
 
     needed = model(*ENCLOSURE_PLATES[:11], replace(ENCLOSURE_PLATES[11], is_optional=False))
     shortfall = ask(needed, FIVE_SPOOLS).shortfall
@@ -352,6 +357,20 @@ def test_plates_1_to_11_fit_and_the_nut_holder_is_16_g_short() -> None:
     assert shortfall is not None and shortfall.plate is not None and shortfall.spool is not None
     assert (shortfall.plate.number, shortfall.spool.label) == ("12", "White")
     assert (shortfall.short_g, shortfall.at_least) == (Decimal(16), False)
+
+
+def test_an_optional_plate_can_be_short_across_two_channels_sharing_one_spool() -> None:
+    needs = model(
+        plate("01", white("5")),
+        plate("02", black("10"), black("10"), optional="Nut holder"),
+    )
+
+    verdict = ask(needs, free(Black_A="14", White="50"))
+
+    assert verdict.state is FITS
+    shortfall = verdict.left_out_shortfall
+    assert shortfall is not None and shortfall.spool is not None
+    assert (shortfall.spool.label, shortfall.short_g) == ("Black A", Decimal(14))
 
 
 def test_two_whites_of_292_g_are_not_one_of_584_g() -> None:
@@ -577,6 +596,9 @@ def test_an_optional_plate_without_an_estimate_counts_like_one_that_does_not_fit
     assert verdict.state is FITS
     assert [part.name for part in verdict.left_out_optional] == ["Clip"]
     assert verdict.plates_fitting is None
+    assert verdict.left_out_reason is not None
+    assert verdict.left_out_reason.code is CannotJudgeCode.NO_ESTIMATE
+    assert verdict.left_out_shortfall is None
 
 
 def test_a_model_of_only_optional_parts_needs_them() -> None:

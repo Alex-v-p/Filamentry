@@ -4,6 +4,7 @@ import threading
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,6 +13,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
+from filamentry.library import views
 from filamentry.library.contracts import NewRevision
 from filamentry.library.part_edits import PartsEdited
 from filamentry.planner.builds import following, pieces, undoing
@@ -106,6 +108,23 @@ def test_the_good_prints_are_those_of_the_build_itself(scene: PartsScene) -> Non
 
     assert scene.progress(first_id).good_prints == (GoodPrint(first.id, sleeve, 1),)
     assert scene.progress(second_id).good_prints == (GoodPrint(second.id, sleeve, 1),)
+
+
+def test_part_print_history_names_the_build_of_a_failed_print(
+    client: TestClient, scene: PartsScene
+) -> None:
+    project_id = scene.build()
+    failed = scene.print_plate("05", project_id, good={"Rear sleeve": 0})
+    scene.build(another=True)
+    loose = scene.print_plate("05", started="2026-01-15 14:00")
+
+    detail = views.model_detail(scene.session, scene.model_id)
+    sleeve = next(part for part in detail.parts if part.id == scene.parts["Rear sleeve"])
+    projects = {
+        one.attempt_id: one.project_id for revision in sleeve.revisions for one in revision.prints
+    }
+
+    assert projects == {failed.id: project_id, loose.id: None}
 
 
 # --- Keep or print again --------------------------------------------------------------------------

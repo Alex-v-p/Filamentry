@@ -192,6 +192,25 @@ describe('fitStatus', () => {
     );
   });
 
+  it('explains why an optional part was left out', () => {
+    const answer = verdict({
+      left_out_optional: [nutHolder],
+      left_out_shortfall: {
+        plate: { plate_id: 'p', name: '', number: '12' },
+        material: 'PLA',
+        colour_name: 'White',
+        needed_g: '35',
+        spool: { spool_id: 'w', label: 'White', code: null },
+        short_g: '16',
+        at_least: true,
+      },
+    });
+
+    expect(fitStatus(answer).words).toBe(
+      'Fits without the nut holder. Plate 12 is at least 16 g short on White',
+    );
+  });
+
   it('never says a plain "Fits" while colour-change waste is missing', () => {
     expect(fitStatus(verdict({ colour_change_waste_missing: true }))).toMatchObject({
       kind: 'warn',

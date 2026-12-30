@@ -250,10 +250,11 @@ class ExplainedDivision(SpoolDivision):
         self, tried: Sequence[PlateNeed], world: Try, failing: FilamentNeed
     ) -> _OnSpool | None:
         """The smallest shortage on one spool of this filament. None without such a spool."""
-        *before, plate = tried
-        needs = self._needs([*before, replace(plate, filaments=(failing,))], world.usable)
+        failing_key = (str(len(tried) - 1), failing.channel)
         group = next(
-            group for group in components(needs) if any(int(n.run_id) == len(before) for n in group)
+            group
+            for group in components(self._needs(tried, world.usable))
+            if any(need.key == failing_key for need in group)
         )
         found: list[_OnSpool] = []
 
