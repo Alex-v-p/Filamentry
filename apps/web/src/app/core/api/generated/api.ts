@@ -10274,6 +10274,8 @@ export interface components {
             elapsed_s?: number | null;
             /** Lines */
             lines?: components["schemas"]["UsageLineRequest"][] | null;
+            /** Name */
+            name?: string | null;
             /**
              * Not Used
              * @default []
@@ -11336,6 +11338,8 @@ export interface components {
             basis: string;
             /** Event Id */
             event_id?: string | null;
+            /** Files */
+            files?: components["schemas"]["ReceivedFile"][];
             /** Finished */
             finished: boolean;
             /**
@@ -12748,6 +12752,8 @@ export interface components {
         FinishDrop: {
             /** Basis */
             basis?: string | null;
+            /** Finish Received */
+            finish_received?: boolean;
             /** Item Ids */
             item_ids: string[];
             /** Override Tokens */
@@ -15799,6 +15805,8 @@ export interface components {
         };
         /** ModelPage */
         ModelPage: {
+            /** Active Manual */
+            active_manual?: components["schemas"]["AttemptView"][];
             button: components["schemas"]["PrintButton"] | null;
             /** Can */
             can: {
@@ -18944,6 +18952,8 @@ export interface components {
         };
         /** PrinterPage */
         PrinterPage: {
+            /** Active Manual */
+            active_manual?: components["schemas"]["AttemptView"][];
             /** Earlier */
             earlier: components["schemas"]["AttemptView"][];
             /** Error Code */
@@ -19986,6 +19996,8 @@ export interface components {
             part_id?: string | null;
             /** Plate Id */
             plate_id?: string | null;
+            /** Plate Ids */
+            plate_ids?: string[] | null;
             /**
              * Priority
              * @default normal
@@ -20006,6 +20018,8 @@ export interface components {
         QueueForecast: {
             /** Basis */
             basis: string;
+            /** Items */
+            items?: components["schemas"]["QueueItem"][];
             /** Next Run Id */
             next_run_id: string | null;
             /** Ready */
@@ -20047,11 +20061,13 @@ export interface components {
         QueuePatch: {
             /** Basis */
             basis?: string | null;
+            /** Failed Print Id */
+            failed_print_id?: string | null;
             /**
              * Operation
              * @enum {string}
              */
-            operation: "next" | "increment" | "decrement" | "skip" | "resume" | "remove" | "reuse_pieces";
+            operation: "next" | "increment" | "decrement" | "skip" | "resume" | "remove" | "reuse_pieces" | "remove_retry";
             /** Override Tokens */
             override_tokens?: string[];
             /** Piece Ids */
@@ -20076,6 +20092,10 @@ export interface components {
              * Format: uuid
              */
             item_id: string;
+            /** Missing Part Id */
+            missing_part_id?: string | null;
+            /** Pieces */
+            pieces?: number | null;
             /** Plate Id */
             plate_id?: string | null;
             /** Plate Name */
@@ -20084,6 +20104,10 @@ export interface components {
             reasons: string[];
             /** Reserved G */
             reserved_g: string | null;
+            /** Retry For */
+            retry_for?: string | null;
+            /** Retry Saved */
+            retry_saved?: boolean;
             /** Run Id */
             run_id: string | null;
             /** Starts At */
@@ -20159,6 +20183,24 @@ export interface components {
             code: components["schemas"]["filamentry__imports__grouping__ReasonCode"];
             /** Count */
             count: number;
+        };
+        /** ReceivedFile */
+        ReceivedFile: {
+            /** Entry Id */
+            entry_id?: string | null;
+            /** File Id */
+            file_id?: string | null;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason?: string | null;
+            /** Stored */
+            stored: boolean;
         };
         /** RecentSearch */
         RecentSearch: {
@@ -22503,6 +22545,13 @@ export interface components {
             review_id: string;
             /** Settlement Number */
             settlement_number: number;
+            /**
+             * Slot Event Id
+             * Format: uuid
+             */
+            slot_event_id: string;
+            /** Started At */
+            started_at: string | null;
             to_spool: components["schemas"]["SpoolRefOut"] | null;
             /** To Spool Id */
             to_spool_id: string | null;
@@ -24478,6 +24527,8 @@ export interface components {
         };
         /** UsageLineRequest */
         UsageLineRequest: {
+            /** Add */
+            add?: boolean;
             /** After Weigh In G */
             after_weigh_in_g?: string | null;
             /** Channel */

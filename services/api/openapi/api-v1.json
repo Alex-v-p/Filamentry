@@ -8222,6 +8222,18 @@
             ],
             "title": "Lines"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "not_used": {
             "default": [],
             "items": {
@@ -11415,6 +11427,13 @@
               }
             ],
             "title": "Event Id"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivedFile"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "finished": {
             "title": "Finished",
@@ -14800,6 +14819,10 @@
               }
             ],
             "title": "Basis"
+          },
+          "finish_received": {
+            "title": "Finish Received",
+            "type": "boolean"
           },
           "item_ids": {
             "items": {
@@ -24374,6 +24397,13 @@
       },
       "ModelPage": {
         "properties": {
+          "active_manual": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            },
+            "title": "Active Manual",
+            "type": "array"
+          },
           "button": {
             "anyOf": [
               {
@@ -35413,6 +35443,13 @@
       },
       "PrinterPage": {
         "properties": {
+          "active_manual": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            },
+            "title": "Active Manual",
+            "type": "array"
+          },
           "earlier": {
             "items": {
               "$ref": "#/components/schemas/AttemptView"
@@ -37420,6 +37457,21 @@
             ],
             "title": "Plate Id"
           },
+          "plate_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Ids"
+          },
           "priority": {
             "default": "normal",
             "enum": [
@@ -37470,6 +37522,13 @@
           "basis": {
             "title": "Basis",
             "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "title": "Items",
+            "type": "array"
           },
           "next_run_id": {
             "anyOf": [
@@ -37615,6 +37674,18 @@
             ],
             "title": "Basis"
           },
+          "failed_print_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Print Id"
+          },
           "operation": {
             "enum": [
               "next",
@@ -37623,7 +37694,8 @@
               "skip",
               "resume",
               "remove",
-              "reuse_pieces"
+              "reuse_pieces",
+              "remove_retry"
             ],
             "title": "Operation",
             "type": "string"
@@ -37724,6 +37796,29 @@
             "title": "Item Id",
             "type": "string"
           },
+          "missing_part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Part Id"
+          },
+          "pieces": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces"
+          },
           "plate_id": {
             "anyOf": [
               {
@@ -37769,6 +37864,22 @@
               }
             ],
             "title": "Reserved G"
+          },
+          "retry_for": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry For"
+          },
+          "retry_saved": {
+            "title": "Retry Saved",
+            "type": "boolean"
           },
           "run_id": {
             "anyOf": [
@@ -38115,6 +38226,65 @@
           "count"
         ],
         "title": "ReasonOut",
+        "type": "object"
+      },
+      "ReceivedFile": {
+        "properties": {
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stored",
+          "item_id",
+          "name"
+        ],
+        "title": "ReceivedFile",
         "type": "object"
       },
       "RecentSearch": {
@@ -45063,6 +45233,23 @@
             "title": "Settlement Number",
             "type": "integer"
           },
+          "slot_event_id": {
+            "format": "uuid",
+            "title": "Slot Event Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "to_spool": {
             "anyOf": [
               {
@@ -45093,6 +45280,8 @@
           "from_spool_id",
           "to_spool_id",
           "grams",
+          "slot_event_id",
+          "started_at",
           "name",
           "from_spool",
           "to_spool",
@@ -51565,6 +51754,10 @@
       },
       "UsageLineRequest": {
         "properties": {
+          "add": {
+            "title": "Add",
+            "type": "boolean"
+          },
           "after_weigh_in_g": {
             "anyOf": [
               {
