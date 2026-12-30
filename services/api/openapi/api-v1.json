@@ -3348,6 +3348,80 @@
         "title": "AnswerWarning",
         "type": "object"
       },
+      "AppliedReading": {
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Used G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "used_g"
+        ],
+        "title": "AppliedReading",
+        "type": "object"
+      },
+      "ApplyReading": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "version",
+          "attempt_id"
+        ],
+        "title": "ApplyReading",
+        "type": "object"
+      },
       "ApprovalChange": {
         "description": "Another colour or material, for this planned print only. ``estimate_id`` null: the figures\naren't there yet, so nothing can be calculated with it.",
         "properties": {
@@ -22507,8 +22581,42 @@
         "type": "string"
       },
       "MeasuredOut": {
-        "description": "What this weighing says about the print of the form: its grams, or why it says nothing.",
+        "description": "Grams for a print form, or a separately applicable offer with its evidence.",
         "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "reason": {
             "anyOf": [
               {
@@ -22534,6 +22642,17 @@
               }
             ],
             "title": "Used G"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -44780,8 +44899,15 @@
             "type": "string"
           },
           "material": {
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           }
         },
         "required": [
@@ -50618,7 +50744,7 @@
         "type": "object"
       },
       "WeighPreview": {
-        "description": "What saving would do, and the question that has to be answered or seen first.\n\n``after`` null: it can't be saved (``below_empty``). ``delta_g`` null: the amount was or stays\nunknown. ``other_spool_stays_open``: \"Yes\" settles the print for this spool only.",
+        "description": "What saving would do. Below the empty weight there is no net reading.\n\nA missing delta means the amount was or stays unknown. Applying the measured grams of\none spool leaves other spools open.",
         "properties": {
           "after": {
             "anyOf": [
@@ -50792,8 +50918,19 @@
         "type": "string"
       },
       "WeighRequest": {
-        "description": "Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).\n\n``corrects_amount``: \"The number was wrong\". ``seen_question`` is the one the page showed when\nSave was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every\nprint in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't\namong them is asked about first. ``for_attempt_id``: opened from the result form of this print,\nwhich then isn't asked about.",
+        "description": "Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).\n\n``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print\nchanges, retain the reading without counting it. Quick saves offer a separate use action.\nClients predating weight_only can still accept grams explicitly. Neither changes results.",
         "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "corrects_amount": {
             "default": false,
             "title": "Corrects Amount",
@@ -50844,6 +50981,19 @@
             ],
             "title": "Note"
           },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "retain_uncounted": {
+            "default": true,
+            "title": "Retain Uncounted",
+            "type": "boolean"
+          },
           "seen_attempt_id": {
             "anyOf": [
               {
@@ -50857,7 +51007,6 @@
             "title": "Seen Attempt Id"
           },
           "seen_attempt_ids": {
-            "default": [],
             "items": {
               "format": "uuid",
               "type": "string"
@@ -50918,6 +51067,22 @@
             ],
             "title": "Use For Print"
           },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "weight_only": {
+            "default": true,
+            "title": "Weight Only",
+            "type": "boolean"
+          },
           "when": {
             "anyOf": [
               {
@@ -50961,6 +51126,14 @@
             "format": "uuid",
             "title": "Event Id",
             "type": "string"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
           },
           "measures": {
             "anyOf": [
@@ -51021,6 +51194,16 @@
           "spool": {
             "$ref": "#/components/schemas/SpoolRefOut"
           },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "weigh_in_id": {
             "format": "uuid",
             "title": "Weigh In Id",
@@ -51028,8 +51211,8 @@
           }
         },
         "required": [
-          "spool",
           "event_id",
+          "spool",
           "weigh_in_id",
           "before",
           "after",
@@ -63004,7 +63187,7 @@
     },
     "/api/v1/filament/spools/{spool_id}/weigh-ins": {
       "post": {
-        "description": "409 ``question_changed`` with a new preview when another question applies by now.",
+        "description": "Save weight alone by default. Older clients may explicitly accept the measured use.",
         "operationId": "filament_add_weigh_in",
         "parameters": [
           {
@@ -63325,11 +63508,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyReading"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AppliedReading"
+                }
               }
             },
             "description": "Successful Response"

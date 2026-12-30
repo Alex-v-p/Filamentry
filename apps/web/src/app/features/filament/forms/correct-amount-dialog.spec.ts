@@ -34,7 +34,7 @@ function printing(attemptId: string, name: string) {
 describe('"Correct the amount"', () => {
   let http: HttpTestingController;
 
-  const grams = () => type('app-grams-field input', '180');
+  const grams = () => type('app-spool-grams-field input', '180');
 
   /** A newer choice cancels the preview before it, so only the newest one is answered. */
   async function answerPreview(body: object): Promise<void> {
@@ -73,6 +73,30 @@ describe('"Correct the amount"', () => {
   });
 
   afterEach(cleanUpPage);
+
+  it('never sends a third decimal as a thousandfold stock adjustment', async () => {
+    await choose('I threw some away');
+    await type('app-spool-grams-field input', '1.234');
+    await press('Set the amount');
+    expect(find('app-submit-summary').textContent).toContain('Use at most two decimals.');
+    http.expectNone('/api/v1/spools/black-a/adjustments');
+  });
+
+  it('saves without a timing tap and keeps the amount uncounted (rule 5)', async () => {
+    await press('Save, not counted');
+    expect(http.expectOne(WEIGH).request.body).toMatchObject({
+      when: 'not_sure',
+      seen_attempt_id: 'print-a',
+    });
+  });
+
+  it('explains a disposal larger than the stock without writing', async () => {
+    await choose('I threw some away');
+    await type('app-spool-grams-field input', '350');
+    await press('Take off 350 g');
+    expect(find('app-submit-summary').textContent).toContain('Enter less, or weigh it.');
+    http.expectNone('/api/v1/spools/black-a/adjustments');
+  });
 
   it('asks again, about the print that is running now, when a form is opened again', async () => {
     await choose('Before the print started');
@@ -158,7 +182,7 @@ describe('focus after a spool loads', () => {
       expect(document.activeElement).toBe(find('[data-surface-title]'));
       await answer(http, PAGE, spoolData().page);
 
-      const field = mode === 'correct' ? 'app-radio-field input' : 'app-grams-field input';
+      const field = mode === 'correct' ? 'app-radio-field input' : 'app-spool-grams-field input';
       expect(document.activeElement).toBe(find(field));
     },
   );

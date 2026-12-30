@@ -84,7 +84,7 @@ def _similar_empty_weight(
         one
         for one in sorted(found, key=lambda one: one.created_at, reverse=True)
         if one.saved_tare_g is not None
-        and one.stock.material.casefold() == material.strip().casefold()
+        and (one.stock.material or "").casefold() == material.strip().casefold()
     ]
     wanted = (brand or "").strip().casefold()
     same_brand = [one for one in weighed if wanted and (one.stock.brand or "").casefold() == wanted]

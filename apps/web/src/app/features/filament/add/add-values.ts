@@ -11,10 +11,9 @@ import {
   descriptionRules,
 } from '../forms/description';
 import { isLess } from '../text/compare-grams';
-import { exactGrams } from '../text/amount-text';
 
 /** "How much is on it?" */
-export type HowMuch = 'weigh' | 'rough' | 'unknown';
+export type HowMuch = 'full' | 'weigh' | 'rough' | 'unknown';
 
 export type TareAnswer = 'know' | 'unknown';
 
@@ -46,7 +45,7 @@ export function emptyValues(name: string, askedBy = ''): AddValues {
   return {
     ...EMPTY_DESCRIPTION,
     name,
-    howMuch: 'weigh',
+    howMuch: 'unknown',
     gross: null,
     tareAnswer: 'know',
     tare: null,
@@ -74,10 +73,21 @@ const LARGEST_GRAMS = '9999';
 
 const LARGEST_EMPTY_WEIGHT = '2000';
 
-const WEIGHT_MISSING = 'Enter the weight, or choose “I don’t know yet”.';
-
 export function addRules(path: SchemaPathTree<AddValues>): void {
   descriptionRules(path);
+
+  validate(path.full, ({ value, valueOf }) => {
+    if (valueOf(path.howMuch) !== 'full') {
+      return null;
+    }
+    const capacity = value();
+    if (capacity === null) {
+      return { kind: 'required', message: 'Enter what a full spool holds.' };
+    }
+    return isLess(LARGEST_GRAMS, capacity)
+      ? { kind: 'range', message: 'Estimates can be at most 9,999 g.' }
+      : null;
+  });
 
   validate(path.gross, ({ value, valueOf }) => {
     if (valueOf(path.howMuch) !== 'weigh') {
@@ -85,34 +95,21 @@ export function addRules(path: SchemaPathTree<AddValues>): void {
     }
 
     const gross = value();
-    const tare = valueOf(path.tareAnswer) === 'know' ? valueOf(path.tare) : null;
 
     if (gross === null) {
-      return { kind: 'required', message: WEIGHT_MISSING };
+      return { kind: 'required', message: 'Enter the weight on the scale.' };
     }
 
-    if (isLess(LARGEST_GRAMS, gross)) {
-      return { kind: 'range', message: 'Enter at most 9,999 g.' };
-    }
-
-    return isLess(gross, tare)
-      ? { kind: 'below', message: `That’s less than the empty spool, ${exactGrams(tare)}.` }
+    return isLess(LARGEST_GRAMS, gross)
+      ? { kind: 'range', message: 'Enter at most 9,999 g.' }
       : null;
   });
 
   validate(path.tare, ({ value, valueOf }) => {
-    const isAsked = valueOf(path.howMuch) === 'weigh' && valueOf(path.tareAnswer) === 'know';
     const tare = value();
+    const isAsked = valueOf(path.howMuch) === 'weigh' && valueOf(path.tareAnswer) === 'know';
 
-    if (!isAsked) {
-      return null;
-    }
-
-    if (tare === null) {
-      return { kind: 'required', message: 'Enter the empty weight, or choose “I don’t know”.' };
-    }
-
-    return isLess(LARGEST_EMPTY_WEIGHT, tare)
+    return isAsked && tare !== null && isLess(LARGEST_EMPTY_WEIGHT, tare)
       ? { kind: 'range', message: 'Enter 0 to 2,000 g.' }
       : null;
   });
@@ -125,7 +122,7 @@ export function addRules(path: SchemaPathTree<AddValues>): void {
     const rough = value();
 
     if (rough === null) {
-      return { kind: 'required', message: WEIGHT_MISSING };
+      return { kind: 'required', message: 'Enter about how many grams are left.' };
     }
 
     return isLess(LARGEST_GRAMS, rough)
@@ -135,7 +132,7 @@ export function addRules(path: SchemaPathTree<AddValues>): void {
 }
 
 /** An amount that isn't known is left out, so it stays unknown and never becomes 0. */
-export function addBody(values: AddValues): components['schemas']['AddSpoolRequest'] {
+export function addBody(values: AddValues) {
   const { howMuch, gross, rough } = values;
   const isWeighed = howMuch === 'weigh';
   const tare = isWeighed && values.tareAnswer === 'know' ? values.tare : null;
@@ -143,6 +140,8 @@ export function addBody(values: AddValues): components['schemas']['AddSpoolReque
 
   if (isWeighed) {
     reading = { gross_g: gross, tare_g: tare };
+  } else if (howMuch === 'full') {
+    reading = { rough_net_g: values.full };
   } else if (howMuch === 'rough') {
     reading = { rough_net_g: rough };
   }

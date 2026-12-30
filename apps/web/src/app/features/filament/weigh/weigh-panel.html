@@ -1,23 +1,37 @@
-@if (state.form(); as form) {
-  <div class="col g12">
-    <app-spool-picker
-      class="order-1"
-      [spoolId]="state.values()!.spoolId"
-      [offers]="state.offers()"
-      [locked]="state.locked()"
-      (picked)="picked($event)"
-      (addRequested)="addSpool($event)"
-    />
+@if (offer(); as usage) {
+  <section class="col g12">
+    <p class="b" role="status">Weight saved · {{ usage.result.spool.label }}</p>
+    <p>{{ usage.name }} used {{ usage.grams }}. The print result stays as it is.</p>
+
+    <div class="row g8 flex-wrap">
+      <button #useButton appButton kind="primary" [saving]="saving()" (click)="use(usage)">
+        Use {{ usage.grams }}
+      </button>
+      <button appButton [unavailable]="saving()" (click)="finished.emit()">Later</button>
+      <button appButton [unavailable]="saving()" (click)="undoWeight(usage)">Undo weight</button>
+    </div>
+  </section>
+} @else if (state.form(); as form) {
+  <div class="col g12" [appSubmitFeedback]="feedback">
+    <section appSubmitField="spoolId">
+      <app-spool-picker
+        [spoolId]="state.values()!.spoolId"
+        [offers]="state.offers()"
+        [locked]="state.locked()"
+        (picked)="picked($event)"
+        (addRequested)="addSpool($event)"
+      />
+    </section>
 
     @if (note()) {
-      <p class="s m order-1">{{ note() }}</p>
+      <p class="s m">{{ note() }}</p>
     }
 
     @if (state.view().context) {
-      <p class="s m order-1">{{ state.view().context }}</p>
+      <p class="s m">{{ state.view().context }}</p>
     }
 
-    <div class="field order-1">
+    <section class="field" appSubmitField="gross_g">
       <label for="weigh-weight">Weight on the scale</label>
 
       <div class="input big gap-2" [class.err]="state.weightProblem() || state.view().fieldProblem">
@@ -29,18 +43,16 @@
           autocomplete="off"
           data-surface-focus
           aria-describedby="weigh-weight-hint"
-          [attr.aria-invalid]="state.weightProblem() || state.view().fieldProblem ? true : null"
           [readOnly]="state.locked()"
           [value]="state.values()!.weight"
           (input)="type('weight', $event)"
           (blur)="state.isChecked.set(!!state.values()!.weight)"
-          (keydown.enter)="submit()"
         />
 
         <span class="m text-t2 font-medium tracking-normal">g</span>
       </div>
 
-      @if (state.weightProblem()) {
+      @if (state.weightProblem() && !feedback.message('gross_g')) {
         <span class="err-t" id="weigh-weight-hint" role="alert">
           <app-icon name="warn" [size]="16" />
           <span>{{ state.weightProblem() }}</span>
@@ -50,18 +62,12 @@
           You can change it once it’s known if this was saved
         </span>
       } @else {
-        <span class="s m" id="weigh-weight-hint">
-          Spool and filament together{{
-            state.view().choices?.kind === 'use' && state.savedTare()
-              ? ', ' + state.savedTare()!.grams + ' is the empty spool'
-              : ''
-          }}
-        </span>
+        <span class="s m" id="weigh-weight-hint">Spool and filament together</span>
       }
-    </div>
+    </section>
 
-    @if (state.isChecked() && state.view().fieldProblem; as problem) {
-      <div class="order-1" role="alert">
+    @if (state.view().fieldProblem; as problem) {
+      <div role="alert">
         <p class="err-t">
           <app-icon name="warn" [size]="16" />
           <span>{{ problem.title }}</span>
@@ -71,11 +77,100 @@
       </div>
     }
 
-    @if (state.view().summary) {
-      <p class="order-2 md:hidden">{{ state.view().summary }}</p>
+    @if (state.info()) {
+      <div class="col g4">
+        @if (state.savedTare(); as tare) {
+          <div class="row sp g12">
+            <span class="wrap-anywhere">
+              Empty spool · {{ tare.grams }}
+              <span class="s m block">{{ tare.source }}</span>
+            </span>
+
+            <button
+              appButton
+              class="min-h-11"
+              [unavailable]="state.locked()"
+              (click)="changeEmptyWeight($any($event.currentTarget))"
+            >
+              {{ tare.button }}
+            </button>
+          </div>
+        } @else {
+          <section class="field" appSubmitField="tare_g">
+            <label for="weigh-tare">Empty spool</label>
+
+            <div class="input gap-2" [class.err]="state.tareProblem()">
+              <input
+                id="weigh-tare"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                aria-describedby="weigh-tare-hint"
+                [readOnly]="state.locked()"
+                [value]="state.values()!.tare"
+                (input)="type('tare', $event)"
+              />
+
+              <span class="m">g</span>
+            </div>
+
+            <span class="s m" id="weigh-tare-hint">
+              {{
+                (feedback.message('tare_g') ? null : state.tareProblem()) ??
+                  'Leave it open if you don’t know. The amount then stays Unknown.'
+              }}
+            </span>
+          </section>
+        }
+      </div>
     }
 
-    <div class="col g8 order-3 empty:hidden md:order-4">
+    @if (state.view().result ?? state.view().room; as result) {
+      <div
+        class="col g4"
+        role="status"
+        [class.invisible]="!state.view().result"
+        [class.max-md:hidden]="!state.view().result"
+        [attr.aria-hidden]="state.view().result ? null : true"
+      >
+        <p class="s m">Filament left</p>
+        <p class="t1">{{ result.left }}</p>
+
+        @if (result.detail) {
+          <p class="s m">{{ result.detail }}</p>
+        }
+
+        @if (result.facts.length) {
+          <details>
+            <summary class="min-h-11 cursor-pointer py-3">More · Stock and reservations</summary>
+            @if (state.view().summary; as summary) {
+              <p class="s md:hidden">{{ summary }}</p>
+            }
+            <dl class="flex flex-wrap gap-x-6 gap-y-2">
+              @for (fact of result.facts; track fact.label) {
+                <div>
+                  <dt class="s m">{{ fact.label }}</dt>
+                  <dd>{{ fact.value }}</dd>
+                </div>
+              }
+            </dl>
+          </details>
+        }
+
+        @for (line of result.measures; track line) {
+          <p>{{ line }}</p>
+        }
+
+        @if (result.note; as planNote) {
+          <div class="note" [class.ok]="planNote.isGood">
+            <app-icon [name]="planNote.isGood ? 'check' : 'info'" />
+            <p class="grow">{{ planNote.text }}</p>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="col g8 empty:hidden">
       @if (state.view().message; as message) {
         <div class="note warn" role="status">
           <app-icon name="warn" />
@@ -91,6 +186,10 @@
       }
 
       @if (state.view().choices; as choices) {
+        @if (state.question.when() === null || state.question.when() === 'not_sure') {
+          <p class="s m">Timing uncertain. This reading won’t change stock.</p>
+        }
+
         @if (choices.intro) {
           <div>
             <p class="b">{{ choices.intro.title }}</p>
@@ -98,45 +197,48 @@
           </div>
         }
 
-        <fieldset class="col g4">
-          <legend class="lab">{{ choices.legend }}</legend>
+        <details>
+          <summary class="min-h-11 cursor-pointer py-3">More · Timing</summary>
+          <fieldset class="col g4">
+            <legend class="lab">{{ choices.legend }}</legend>
 
-          @for (option of choices.options; track option.value) {
-            <label class="radio">
-              <input
-                type="radio"
-                name="weigh-answer"
-                [checked]="state.answers.isChosen(choices.kind, option.value)"
-                [disabled]="state.locked()"
-                (change)="choose(choices.kind, option.value)"
-              />
+            @for (option of choices.options; track option.value) {
+              <label class="radio min-h-11">
+                <input
+                  type="radio"
+                  name="weigh-answer"
+                  [checked]="state.answers.isChosen(choices.kind, option.value)"
+                  [disabled]="state.locked()"
+                  (change)="choose(choices.kind, option.value)"
+                />
 
-              <span>
-                {{ option.text }}
+                <span>
+                  {{ option.text }}
 
-                @if (option.detail) {
-                  <span class="s m block">{{ option.detail }}</span>
-                }
-              </span>
-            </label>
-          }
-        </fieldset>
-
-        @for (line of choices.notes; track line.title) {
-          <div>
-            <p class="b">{{ line.title }}</p>
-
-            @if (line.text) {
-              <p class="s m">{{ line.text }}</p>
+                  @if (option.detail) {
+                    <span class="s m block">{{ option.detail }}</span>
+                  }
+                </span>
+              </label>
             }
-          </div>
-        }
+          </fieldset>
+
+          @for (line of choices.notes; track line.title) {
+            <div>
+              <p class="b">{{ line.title }}</p>
+
+              @if (line.text) {
+                <p class="s m">{{ line.text }}</p>
+              }
+            </div>
+          }
+        </details>
       }
     </div>
 
     @if (!isAsking()) {
-      <div class="col g8 order-4 md:order-5">
-        <app-save-problem [form]="state.problemNote" what="The weight" />
+      <div class="col g8">
+        <app-submit-summary [feedback]="feedback" />
 
         <div class="row g8 flex-wrap">
           @for (button of state.buttons(); track button.action) {
@@ -146,8 +248,6 @@
               [class.max-md:hidden]="button.computerOnly"
               [class.grow]="!!button.primary"
               [saving]="!!button.primary && (form.saving() || state.isStored())"
-              [unavailable]="!!button.unavailable"
-              [reasonId]="button.unavailable ? 'weigh-reason' : null"
               (click)="press(button)"
             >
               @if (button.phoneLabel) {
@@ -159,102 +259,6 @@
             </button>
           }
         </div>
-
-        @for (button of state.buttons(); track button.action) {
-          @if (button.unavailable) {
-            <p class="s m" id="weigh-reason">{{ button.unavailable }}</p>
-          }
-        }
-      </div>
-    }
-
-    @if (state.info()) {
-      <div class="col g4 order-5 md:order-2">
-        @if (state.savedTare(); as tare) {
-          <p class="b">Empty spool</p>
-
-          <div class="row sp g12">
-            <span>
-              <span class="s m block">{{ tare.source }}</span>
-              <span>{{ tare.grams }}</span>
-            </span>
-
-            <button
-              appButton
-              small
-              [unavailable]="state.locked()"
-              (click)="changeEmptyWeight($any($event.currentTarget))"
-            >
-              {{ tare.button }}
-            </button>
-          </div>
-        } @else {
-          <div class="field">
-            <label for="weigh-tare">Empty spool</label>
-
-            <div class="input gap-2" [class.err]="state.tareProblem()">
-              <input
-                id="weigh-tare"
-                type="text"
-                inputmode="decimal"
-                autocomplete="off"
-                aria-describedby="weigh-tare-hint"
-                [readOnly]="state.locked()"
-                [value]="state.values()!.tare"
-                (input)="type('tare', $event)"
-                (keydown.enter)="submit()"
-              />
-
-              <span class="m">g</span>
-            </div>
-
-            <span class="s m" id="weigh-tare-hint">
-              {{
-                state.tareProblem() ??
-                  'Leave it open if you don’t know. The amount then stays Unknown.'
-              }}
-            </span>
-          </div>
-        }
-      </div>
-    }
-
-    @if (state.view().result ?? state.view().room; as result) {
-      <div
-        class="col g4 order-6 md:order-3"
-        role="status"
-        [class.invisible]="!state.view().result"
-        [class.max-md:hidden]="!state.view().result"
-        [attr.aria-hidden]="state.view().result ? null : true"
-      >
-        <p class="s m">Filament left</p>
-        <p class="t1">{{ result.left }}</p>
-
-        @if (result.detail) {
-          <p class="s m">{{ result.detail }}</p>
-        }
-
-        @if (result.facts.length) {
-          <dl class="flex flex-wrap gap-x-6 gap-y-2">
-            @for (fact of result.facts; track fact.label) {
-              <div>
-                <dt class="s m">{{ fact.label }}</dt>
-                <dd>{{ fact.value }}</dd>
-              </div>
-            }
-          </dl>
-        }
-
-        @for (line of result.measures; track line) {
-          <p>{{ line }}</p>
-        }
-
-        @if (result.note; as planNote) {
-          <div class="note" [class.ok]="planNote.isGood">
-            <app-icon [name]="planNote.isGood ? 'check' : 'info'" />
-            <p class="grow">{{ planNote.text }}</p>
-          </div>
-        }
       </div>
     }
   </div>

@@ -88,6 +88,8 @@ export function preview(changes: Partial<WeighPreview> = {}): WeighPreview {
 export function result(changes: Partial<WeighResult> = {}): WeighResult {
   return {
     spool: spoolRef(),
+    issues: [],
+    undo: null,
     event_id: 'event-1',
     weigh_in_id: 'weigh-in-1',
     before: amount({ net_g: '158' }),

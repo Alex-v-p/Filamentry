@@ -1,5 +1,6 @@
 /** Short names for what the API of the Filament pages answers. */
 import type { components, paths } from '../../../core/api/generated/api';
+import type { QuickResult } from '../../../core/api/quick-contracts';
 
 type Schemas = components['schemas'];
 
@@ -17,7 +18,17 @@ export type SlotOut = Schemas['filamentry__filament__schemas_slots__SlotOut'];
 
 export type SpoolRef = Schemas['SpoolRefOut'];
 
-export type WeighResult = Schemas['WeighResult'];
+type Measured = Schemas['MeasuredOut'] & {
+  attempt_id?: string | null;
+  name?: string | null;
+  version?: number | null;
+  basis?: string | null;
+};
+
+export type WeighResult = Omit<Schemas['WeighResult'], 'measures'> &
+  Partial<QuickResult> & {
+    measures: Measured | null;
+  };
 
 /** The filters and the order of the list, as the server takes them. */
 export type FilamentView = NonNullable<paths['/api/v1/filament']['get']['parameters']['query']>;

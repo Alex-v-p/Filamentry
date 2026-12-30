@@ -1,88 +1,67 @@
-/** "How much is on it?" with its three answers and what each asks for (H16.1 to H16.3). */
-import { Component, input } from '@angular/core';
+import { Component, Injector, afterNextRender, inject, input, viewChild } from '@angular/core';
 import { FieldTree, FormField } from '@angular/forms/signals';
 
-import { GramsField, SegmentedField } from '../../../shared/ui/forms';
+import { SubmitFieldDirective } from '../../../shared/ui/forms';
+import { SpoolGramsField } from '../forms/spool-grams-field';
 import type { HowMuch, TareAnswer } from './add-values';
-
-interface Answer {
-  value: HowMuch;
-
-  text: string;
-
-  hint: string;
-}
-
-const ANSWERS: readonly Answer[] = [
-  { value: 'weigh', text: 'I can weigh it', hint: '' },
-  {
-    value: 'rough',
-    text: 'I know roughly how much',
-    hint: 'You enter the grams, marked as a rough guess',
-  },
-  { value: 'unknown', text: 'I don’t know yet', hint: 'You can weigh it later' },
-];
 
 @Component({
   selector: 'app-how-much-fields',
-  imports: [FormField, GramsField, SegmentedField],
+  imports: [FormField, SpoolGramsField, SubmitFieldDirective],
   host: { class: 'block' },
   template: `
-    <fieldset class="col g8">
-      <legend class="lab mb-2">How much is on it?</legend>
+    <fieldset class="col g12">
+      <legend class="lab mb-2">How much is left?</legend>
 
-      @for (answer of answers; track answer.value) {
-        <label class="radio">
-          <input
-            type="radio"
-            name="how-much"
-            [checked]="howMuch()().value() === answer.value"
+      <div class="row g8 flex-wrap">
+        @for (answer of answers; track answer.value) {
+          <button
+            type="button"
+            class="btn min-h-11 grow"
+            [attr.aria-pressed]="howMuch()().value() === answer.value"
             [disabled]="locked()"
-            (change)="howMuch()().value.set(answer.value)"
+            (click)="choose(answer.value)"
+          >
+            {{ answer.text }}
+          </button>
+        }
+      </div>
+
+      @switch (howMuch()().value()) {
+        @case ('weigh') {
+          <app-spool-grams-field
+            appSubmitField="gross"
+            label="Weight on the scale"
+            hint="Spool and filament together"
+            [formField]="gross()"
           />
 
-          <span>
-            {{ answer.text }}
-
-            @if (answer.hint) {
-              <span class="s m block">{{ answer.hint }}</span>
-            }
-          </span>
-        </label>
-
-        @if (howMuch()().value() === answer.value) {
-          <div class="col g12 pl-8">
-            @if (answer.value === 'weigh') {
-              <app-grams-field
-                label="Weight on the scale"
-                hint="Spool and filament together"
-                [formField]="gross()"
-              />
-
-              <app-segmented-field
-                label="Empty spool"
-                [choices]="tareChoices"
-                [formField]="tareAnswer()"
-              />
-
-              @if (tareAnswer()().value() === 'know') {
-                <app-grams-field
-                  label="Empty weight"
-                  hideLabel
-                  hint="On the maker’s label, or weigh an empty one"
-                  [formField]="tare()"
-                />
-              }
-            } @else if (answer.value === 'rough') {
-              <app-grams-field
-                label="About how much?"
-                hint="Marked as rough. Plans may use it, and ask you to weigh it first."
-                [formField]="rough()"
-              />
-            } @else {
-              <p class="s m">Plans leave it out until you weigh it</p>
-            }
-          </div>
+          <app-spool-grams-field
+            appSubmitField="tare"
+            label="Empty weight"
+            optional
+            hint="Leave blank to weigh the empty spool later."
+            [formField]="tare()"
+          />
+        }
+        @case ('rough') {
+          <app-spool-grams-field
+            appSubmitField="rough"
+            label="About how much?"
+            hint="Saved as an estimate."
+            [formField]="rough()"
+          />
+        }
+        @case ('full') {
+          <app-spool-grams-field
+            appSubmitField="full"
+            label="Full spool holds"
+            hint="Use the amount on the label as an estimate."
+            [formField]="full()"
+          />
+        }
+        @default {
+          <p class="s m">Amount unknown. You can weigh it later.</p>
         }
       }
     </fieldset>
@@ -90,21 +69,30 @@ const ANSWERS: readonly Answer[] = [
 })
 export class HowMuchFields {
   readonly howMuch = input.required<FieldTree<HowMuch>>();
-
   readonly gross = input.required<FieldTree<string | null>>();
-
   readonly tareAnswer = input.required<FieldTree<TareAnswer>>();
-
   readonly tare = input.required<FieldTree<string | null>>();
-
   readonly rough = input.required<FieldTree<string | null>>();
-
+  readonly full = input.required<FieldTree<string | null>>();
   readonly locked = input(false);
 
-  protected readonly answers = ANSWERS;
+  private readonly injector = inject(Injector);
+  private readonly first = viewChild(SpoolGramsField);
 
-  protected readonly tareChoices = [
-    { value: 'know' as const, text: 'I know it' },
-    { value: 'unknown' as const, text: 'I don’t know' },
-  ];
+  protected readonly answers = [
+    { value: 'full', text: 'Full' },
+    { value: 'weigh', text: 'Weigh' },
+    { value: 'rough', text: 'About' },
+    { value: 'unknown', text: 'Unknown' },
+  ] as const;
+
+  protected choose(value: HowMuch): void {
+    this.howMuch()().value.set(value);
+    if (value === 'weigh') {
+      this.tareAnswer()().value.set('know');
+    }
+    if (value !== 'full' || this.full()().value() === null) {
+      afterNextRender(() => this.first()?.focus(), { injector: this.injector });
+    }
+  }
 }

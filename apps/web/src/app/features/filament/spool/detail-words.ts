@@ -17,7 +17,7 @@ export function emptySpoolText(spool: SpoolView): string {
     return `${grams}, entered by you`;
   }
 
-  return spool.tare_copied_from ? `${grams}, copied from ${spool.tare_copied_from}` : grams;
+  return spool.tare_copied_from ? `≈${grams}, copied from ${spool.tare_copied_from}` : `≈${grams}`;
 }
 
 /** "€ 21.99 for 1,000 g" */

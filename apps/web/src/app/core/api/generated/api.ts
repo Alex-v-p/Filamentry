@@ -2708,7 +2708,7 @@ export interface paths {
         put?: never;
         /**
          * Add Weigh In
-         * @description 409 ``question_changed`` with a new preview when another question applies by now.
+         * @description Save weight alone by default. Older clients may explicitly accept the measured use.
          */
         post: operations["filament_add_weigh_in"];
         delete?: never;
@@ -8765,6 +8765,43 @@ export interface components {
             /** Code */
             code: string;
             line: components["schemas"]["Line"];
+        };
+        /** AppliedReading */
+        AppliedReading: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
+            undo?: components["schemas"]["UndoRef"] | null;
+            /**
+             * Used G
+             * Format: decimal
+             * @example 12.5
+             */
+            used_g: string;
+        };
+        /** ApplyReading */
+        ApplyReading: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Basis */
+            basis: string;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Version */
+            version: number;
         };
         /**
          * ApprovalChange
@@ -15169,12 +15206,20 @@ export interface components {
         MeaningState: "ready" | "building" | "off" | "not_set_up" | "no_answer";
         /**
          * MeasuredOut
-         * @description What this weighing says about the print of the form: its grams, or why it says nothing.
+         * @description Grams for a print form, or a separately applicable offer with its evidence.
          */
         MeasuredOut: {
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Basis */
+            basis?: string | null;
+            /** Name */
+            name?: string | null;
             reason: components["schemas"]["NotMeasuredReason"] | null;
             /** Used G */
             used_g: string | null;
+            /** Version */
+            version?: number | null;
         };
         /**
          * MeasuredSides
@@ -22453,7 +22498,7 @@ export interface components {
             /** Label */
             label: string;
             /** Material */
-            material: string;
+            material: string | null;
         };
         /** SpoolReservationView */
         SpoolReservationView: {
@@ -24289,10 +24334,10 @@ export interface components {
         };
         /**
          * WeighPreview
-         * @description What saving would do, and the question that has to be answered or seen first.
+         * @description What saving would do. Below the empty weight there is no net reading.
          *
-         *     ``after`` null: it can't be saved (``below_empty``). ``delta_g`` null: the amount was or stays
-         *     unknown. ``other_spool_stays_open``: "Yes" settles the print for this spool only.
+         *     A missing delta means the amount was or stays unknown. Applying the measured grams of
+         *     one spool leaves other spools open.
          */
         WeighPreview: {
             after: components["schemas"]["AmountOut"] | null;
@@ -24327,13 +24372,13 @@ export interface components {
          * WeighRequest
          * @description Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
          *
-         *     ``corrects_amount``: "The number was wrong". ``seen_question`` is the one the page showed when
-         *     Save was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every
-         *     print in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't
-         *     among them is asked about first. ``for_attempt_id``: opened from the result form of this print,
-         *     which then isn't asked about.
+         *     ``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print
+         *     changes, retain the reading without counting it. Quick saves offer a separate use action.
+         *     Clients predating weight_only can still accept grams explicitly. Neither changes results.
          */
         WeighRequest: {
+            /** Basis */
+            basis?: string | null;
             /**
              * Corrects Amount
              * @default false
@@ -24350,13 +24395,20 @@ export interface components {
             heavier_is_right: boolean;
             /** Note */
             note?: string | null;
-            /** Seen Attempt Id */
-            seen_attempt_id?: string | null;
             /**
-             * Seen Attempt Ids
+             * Override Tokens
              * @default []
              */
-            seen_attempt_ids: string[];
+            override_tokens: string[];
+            /**
+             * Retain Uncounted
+             * @default true
+             */
+            retain_uncounted: boolean;
+            /** Seen Attempt Id */
+            seen_attempt_id?: string | null;
+            /** Seen Attempt Ids */
+            seen_attempt_ids?: string[];
             seen_question?: components["schemas"]["WeighQuestion"] | null;
             /** Stated Net G */
             stated_net_g?: string | null;
@@ -24364,6 +24416,13 @@ export interface components {
             tare_g?: string | null;
             /** Use For Print */
             use_for_print?: boolean | null;
+            /** Version */
+            version?: number | null;
+            /**
+             * Weight Only
+             * @default true
+             */
+            weight_only: boolean;
             when?: components["schemas"]["WeighedWhen"] | null;
         };
         /**
@@ -24380,6 +24439,11 @@ export interface components {
              * Format: uuid
              */
             event_id: string;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
             measures: components["schemas"]["MeasuredOut"] | null;
             not_counted: components["schemas"]["NotCountedReason"] | null;
             plan: components["schemas"]["SpoolPlanOut"] | null;
@@ -24387,6 +24451,7 @@ export interface components {
             reading_net_g: string | null;
             saved_with: components["schemas"]["SavedWithPrint"] | null;
             spool: components["schemas"]["SpoolRefOut"];
+            undo?: components["schemas"]["UndoRef"] | null;
             /**
              * Weigh In Id
              * Format: uuid
@@ -29921,7 +29986,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyReading"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -29929,7 +29998,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AppliedReading"];
                 };
             };
             /** @description Any failure */

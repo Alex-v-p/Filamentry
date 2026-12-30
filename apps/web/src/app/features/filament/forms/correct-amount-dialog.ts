@@ -7,13 +7,12 @@ import {
   computed,
   effect,
   inject,
-  signal,
   untracked,
   viewChild,
 } from '@angular/core';
-import { FormField, applyWhen, disabled, validate } from '@angular/forms/signals';
+import { FormField, disabled, validate } from '@angular/forms/signals';
 import { Router } from '@angular/router';
-import { Observable, map, of } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -21,12 +20,13 @@ import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
   FieldRefusals,
-  GramsField,
   RadioField,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextAreaField,
   createEditForm,
 } from '../../../shared/ui/forms';
+import { SpoolGramsField } from './spool-grams-field';
 import {
   MovesFocusOn,
   SurfaceFrame,
@@ -36,6 +36,7 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { READING_ONLY } from '../weigh/weigh-form';
 import { filamentLinks } from '../data/filament-links';
 import {
   CorrectionValues,
@@ -70,10 +71,11 @@ const LONGEST_NOTE = 200;
     Button,
     EditFormDirective,
     FormField,
-    GramsField,
+    SpoolGramsField,
     MovesFocusOn,
     RadioField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -85,13 +87,15 @@ const LONGEST_NOTE = 200;
         <form class="col g16" #fields #editor="appEditForm" [appEditForm]="form">
           @if (!isRough) {
             <app-radio-field
+              appSubmitField="kind"
               label="What happened?"
               [choices]="choices()"
               [formField]="form.fields.kind"
             />
           }
 
-          <app-grams-field
+          <app-spool-grams-field
+            appSubmitField="grams"
             [label]="gramsFieldLabel()"
             [formField]="form.fields.grams"
             [hint]="
@@ -104,7 +108,11 @@ const LONGEST_NOTE = 200;
           }
 
           @if (printInQuestion(); as print) {
+            @if (!form.values().when) {
+              <p class="s m">Timing uncertain. This amount won’t change stock.</p>
+            }
             <app-radio-field
+              appSubmitField="when"
               [label]="print.name + ' is printing from it. When was this right?'"
               [choices]="answers(print.can_have_ended)"
               [formField]="form.fields.when"
@@ -112,10 +120,13 @@ const LONGEST_NOTE = 200;
           }
 
           @if (!isRough) {
-            <app-text-area-field label="Note" optional [formField]="form.fields.note" />
+            <app-text-area-field
+              appSubmitField="note"
+              label="Note"
+              optional
+              [formField]="form.fields.note"
+            />
           }
-
-          <app-save-problem [form]="form" [what]="label()" />
 
           @if (isTooMuch()) {
             <button type="button" class="btn sm self-start" (click)="weighInstead()">
@@ -123,6 +134,10 @@ const LONGEST_NOTE = 200;
             </button>
           }
         </form>
+      }
+
+      @if (editorForm(); as editor) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
       }
 
       @if (page.data()) {
@@ -215,7 +230,9 @@ export class CorrectAmountDialog {
     },
     rules: (path) => {
       validate(path.kind, ({ value }) =>
-        value() === null ? { kind: 'required', message: 'Choose what to do first' } : null,
+        value() === null
+          ? { kind: 'required', message: 'Choose what happened to the filament.' }
+          : null,
       );
 
       validate(path.grams, ({ value, valueOf }) => {
@@ -224,7 +241,7 @@ export class CorrectAmountDialog {
         const page = this.page.data();
 
         if (grams === null) {
-          return { kind: 'required', message: 'Enter the weight.' };
+          return { kind: 'required', message: 'Enter the amount in grams.' };
         }
 
         if (isLess(LARGEST_GRAMS, grams)) {
@@ -240,15 +257,6 @@ export class CorrectAmountDialog {
         [...value()].length > LONGEST_NOTE
           ? { kind: 'length', message: `A note has at most ${LONGEST_NOTE} characters.` }
           : null,
-      );
-
-      applyWhen(
-        path.when,
-        () => this.printInQuestion() !== null,
-        (when) =>
-          validate(when, ({ value }) =>
-            value() === null ? { kind: 'required', message: 'Choose what to do first' } : null,
-          ),
       );
 
       disabled(path.when, () => this.printInQuestion() === null);
@@ -309,6 +317,7 @@ export class CorrectAmountDialog {
       this.api.post('/api/v1/filament/spools/{spool_id}/weigh-ins/preview', {
         path: { spool_id: this.spoolId },
         body: {
+          ...READING_ONLY,
           stated_net_g: grams,
           corrects_amount: isCorrection,
           when,
@@ -349,7 +358,13 @@ export class CorrectAmountDialog {
 
   protected readonly gramsFieldLabel = computed(() => gramsLabel(this.form.values().kind));
 
-  protected readonly saveText = computed(() => buttonText(this.form.values()));
+  protected readonly saveText = computed(() => {
+    const values = this.form.values();
+    return buttonText({
+      ...values,
+      when: values.when ?? (this.printInQuestion() ? 'not_sure' : null),
+    });
+  });
 
   protected readonly isTooMuch = computed(() => {
     const { kind, grams } = this.form.values();

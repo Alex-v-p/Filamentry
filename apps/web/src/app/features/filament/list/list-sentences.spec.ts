@@ -101,7 +101,7 @@ describe('the line above the list', () => {
   });
 
   it('says "About" with an unsure amount in the sum', () => {
-    expect(total({ is_about: true })[1]).toMatch(/^About 14 g free together/);
+    expect(total({ is_about: true })[1]).toMatch(/^≈14 g free together/);
   });
 
   it('gives each reason in words', () => {

@@ -3,10 +3,11 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.core.quick_contracts import QuickResult, QuickWrite
 from filamentry.filament.schemas_amounts import (
     CorrectionNote,
     EmptyWeight,
@@ -23,24 +24,27 @@ from filamentry.spools.schemas import AmountOut
 class WeighQuestion(StrEnum):
     """In the order of D4, "Which question comes with a weighing". One at a time."""
 
-    BELOW_EMPTY = "below_empty"  # can't be saved
+    BELOW_EMPTY = "below_empty"  # raw reading only
     PRINT_RUNNING = "print_running"  # answer with ``when``
-    MEASURED_PRINT = "measured_print"  # answer with ``use_for_print``
-    UNCONFIRMED_PRINTS = "unconfirmed_prints"  # only has to be seen
-    HEAVIER = "heavier"  # answer with ``heavier_is_right``
+    MEASURED_PRINT = "measured_print"  # optional, after saving
+    UNCONFIRMED_PRINTS = "unconfirmed_prints"  # for information
+    HEAVIER = "heavier"  # value-bound warning
     SHORT = "short"  # only a note
 
 
-class WeighRequest(BaseModel):
+QUICK_WEIGH_FIELDS = {"weight_only", "retain_uncounted", "basis", "version", "override_tokens"}
+
+
+class WeighRequest(QuickWrite):
     """Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
 
-    ``corrects_amount``: "The number was wrong". ``seen_question`` is the one the page showed when
-    Save was pressed, and ``seen_attempt_id`` the print it was about. ``seen_attempt_ids``: every
-    print in ``WeighPreview.prints`` of the preview that the page showed; an ended print that isn't
-    among them is asked about first. ``for_attempt_id``: opened from the result form of this print,
-    which then isn't asked about.
+    ``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print
+    changes, retain the reading without counting it. Quick saves offer a separate use action.
+    Clients predating weight_only can still accept grams explicitly. Neither changes results.
     """
 
+    weight_only: bool = True
+    retain_uncounted: bool = True
     gross_g: EnteredGrams | None = None
     stated_net_g: EnteredGrams | None = None
     tare_g: EmptyWeight | None = None
@@ -49,11 +53,16 @@ class WeighRequest(BaseModel):
 
     seen_question: WeighQuestion | None = None
     seen_attempt_id: UUID | None = None
-    seen_attempt_ids: list[UUID] = []
+    seen_attempt_ids: list[UUID] = Field(default_factory=list)
     when: WeighedWhen | None = None
     use_for_print: bool | None = None
     heavier_is_right: bool = False
     for_attempt_id: UUID | None = None
+
+    @property
+    def legacy(self) -> bool:
+        """Old clients expect a question before writing and can explicitly accept measured use."""
+        return QUICK_WEIGH_FIELDS.isdisjoint(self.model_fields_set)
 
 
 class PrintInQuestion(BaseModel):
@@ -73,17 +82,32 @@ class PrintInQuestion(BaseModel):
 
 
 class MeasuredOut(BaseModel):
-    """What this weighing says about the print of the form: its grams, or why it says nothing."""
+    """Grams for a print form, or a separately applicable offer with its evidence."""
 
     used_g: Grams | None
     reason: NotMeasuredReason | None
+    attempt_id: UUID | None = None
+    name: str | None = None
+    version: int | None = None
+    basis: str | None = None
+
+
+class ApplyReading(QuickWrite):
+    attempt_id: UUID
+    version: int
+    basis: str
+
+
+class AppliedReading(QuickResult):
+    used_g: Grams
+    event_id: UUID
 
 
 class WeighPreview(BaseModel):
-    """What saving would do, and the question that has to be answered or seen first.
+    """What saving would do. Below the empty weight there is no net reading.
 
-    ``after`` null: it can't be saved (``below_empty``). ``delta_g`` null: the amount was or stays
-    unknown. ``other_spool_stays_open``: "Yes" settles the print for this spool only.
+    A missing delta means the amount was or stays unknown. Applying the measured grams of
+    one spool leaves other spools open.
     """
 
     spool: SpoolRefOut
@@ -112,7 +136,7 @@ class SavedWithPrint(BaseModel):
     is_complete: bool
 
 
-class WeighResult(BaseModel):
+class WeighResult(QuickResult):
     """``event_id`` is the entry in the history, for Undo."""
 
     spool: SpoolRefOut

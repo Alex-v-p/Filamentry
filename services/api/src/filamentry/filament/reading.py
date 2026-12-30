@@ -165,7 +165,11 @@ class FilamentNow:
         if stock.measured_at is None:
             return self._weighing_that_waits(details) if spool_id in self._weighing_notes else None
 
-        net_g = None if details.gross_g is None else details.gross_g - (details.tare_g or 0)
+        net_g = (
+            None
+            if details.gross_g is None or details.tare_g is None
+            else details.gross_g - details.tare_g
+        )
 
         return LastWeighing(
             measured_at=stock.measured_at,

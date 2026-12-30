@@ -36,7 +36,7 @@ export function exactGrams(grams: string | null): string {
   return formatGramsAmount(grams, 'used') ?? UNKNOWN_TEXT;
 }
 
-/** "At most" or "About" in front of the grams, when the amount isn't sure enough to stand alone. */
+/** "At most" or "≈" in front of the grams, when the amount isn't sure enough to stand alone. */
 export function qualified(amount: AmountOut, grams: string): string {
   if (grams.startsWith('Less than')) {
     return grams;
@@ -50,7 +50,7 @@ export function qualified(amount: AmountOut, grams: string): string {
     amount.certainty === 'old_reading' && (toThousandths(amount.estimated_since_g) ?? 0n) !== 0n;
 
   if (amount.certainty === 'rough' || amount.certainty === 'estimated' || isOldWithEstimates) {
-    return `About ${grams}`;
+    return `≈${grams}`;
   }
 
   return grams;

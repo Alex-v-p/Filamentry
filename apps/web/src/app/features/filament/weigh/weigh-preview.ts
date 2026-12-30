@@ -6,7 +6,7 @@ import { Signal, computed, effect, inject, signal, untracked } from '@angular/co
 import { Subscription } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { SCALE_WEIGHT, readGrams } from './grams-entry';
+import { EMPTY_SPOOL_WEIGHT, SCALE_WEIGHT, readGrams } from './grams-entry';
 import { WeighValues, previewRequest } from './weigh-form';
 import type { WeighPreview, WeighRequest } from './weigh-types';
 
@@ -25,7 +25,11 @@ export interface PreviewQuery {
 
 /** Null while there is no spool or no usable weight. */
 export function previewQuery(values: WeighValues | null): PreviewQuery | null {
-  if (!values?.spoolId || readGrams(values.weight, SCALE_WEIGHT).value === null) {
+  if (
+    !values?.spoolId ||
+    readGrams(values.weight, SCALE_WEIGHT).value === null ||
+    readGrams(values.tare, EMPTY_SPOOL_WEIGHT).problem
+  ) {
     return null;
   }
 
@@ -85,6 +89,7 @@ export function createLivePreview(
     round();
 
     if (wanted === null) {
+      answer.set(null);
       return;
     }
 

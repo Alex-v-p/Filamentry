@@ -45,6 +45,7 @@ from filamentry.filament.schemas_slots import (
 )
 from filamentry.filament.schemas_spool import HistoryLineOut, NewSpoolStart, SpoolPage
 from filamentry.filament.schemas_weighing import (
+    QUICK_WEIGH_FIELDS,
     SpoolToWeigh,
     WeighPreview,
     WeighRequest,
@@ -240,12 +241,15 @@ def add_weigh_in(
     spool_id: UUID,
     request: WeighRequest,
 ) -> WeighResult:
-    """409 ``question_changed`` with a new preview when another question applies by now."""
+    """Save weight alone by default. Older clients may explicitly accept the measured use."""
+    # A pending save from an older client must still match its stored request fingerprint.
     return run_once(
         session,
         scope=f"filament.weigh:{spool_id}",
         key=key,
-        request=request,
+        request=request.model_dump(mode="json", exclude=QUICK_WEIGH_FIELDS)
+        if request.legacy
+        else request,
         result_type=WeighResult,
         operation=lambda: service.save_weighing(session, actor, spool_id, request, key),
     )

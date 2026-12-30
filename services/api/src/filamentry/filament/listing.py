@@ -162,10 +162,15 @@ class _Listing:
 
     def _total(self, counted: Sequence[SpoolDetails]) -> ListTotal | None:
         kinds = {
-            (one.stock.material.casefold(), (_colour(one) or "").casefold()) for one in counted
+            ((one.stock.material or "").casefold(), (_colour(one) or "").casefold())
+            for one in counted
         }
 
         if len(kinds) != 1 or not _colour(counted[0]):
+            return None
+
+        material = counted[0].stock.material
+        if not material:
             return None
 
         reasons = {one.stock.spool_id: why_not_free(self._free(one)) for one in counted}
@@ -177,7 +182,7 @@ class _Listing:
         )
 
         return ListTotal(
-            material=counted[0].stock.material,
+            material=material,
             colour_name=_colour(counted[0]) or "",
             free_g=sum(grams.values(), Decimal(0)) if is_known else None,
             most_on_one_g=max(grams.values()) if is_known else None,

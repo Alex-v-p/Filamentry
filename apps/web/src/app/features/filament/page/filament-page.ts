@@ -30,6 +30,7 @@ import {
   viewFromQuery,
 } from '../data/list-address';
 import { isUnreachable, localList } from '../data/local-list';
+import { SpoolChanges } from '../forms/spool-changes';
 import { underListSentences } from '../list/list-sentences';
 import { SpoolList } from '../list/spool-list';
 import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
@@ -81,16 +82,48 @@ import { SlotSection } from './slot-section';
         }
       </div>
     } @else if (!isFirstUse() && !selection.selecting()) {
-      <a
-        class="btn pri w-full"
-        [routerLink]="connection.isOffline() ? null : weigh.path"
-        [attr.tabindex]="connection.isOffline() ? 0 : null"
-        [attr.aria-disabled]="connection.isOffline() || null"
-        [attr.aria-describedby]="offlineReason()"
-      >
-        <app-icon name="scale" />
-        Weigh a spool
-      </a>
+      <div class="row g8 flex-wrap">
+        <a
+          class="btn min-h-11 grow"
+          [routerLink]="connection.isOffline() ? null : links.addSpool"
+          [attr.tabindex]="connection.isOffline() ? 0 : null"
+          [attr.aria-disabled]="connection.isOffline() || null"
+          [attr.aria-describedby]="offlineReason()"
+        >
+          <app-icon name="plus" />
+          Add spool
+        </a>
+
+        <a
+          class="btn pri min-h-11 grow"
+          [routerLink]="connection.isOffline() ? null : weigh.path"
+          [attr.tabindex]="connection.isOffline() ? 0 : null"
+          [attr.aria-disabled]="connection.isOffline() || null"
+          [attr.aria-describedby]="offlineReason()"
+        >
+          <app-icon name="scale" />
+          Weigh a spool
+        </a>
+      </div>
+    }
+
+    @if (changes.added(); as added) {
+      <div class="row g12 flex-wrap">
+        <a class="link min-h-11 py-3 wrap-anywhere" [routerLink]="links.spool(added.id)">
+          {{ added.label }}{{ added.label === added.code ? '' : ' · ' + added.code }}
+        </a>
+        <a
+          class="btn min-h-11"
+          [routerLink]="links.labels([added.id]).path"
+          [queryParams]="links.labels([added.id]).query"
+          (click)="changes.added.set(null)"
+        >
+          Print a label
+        </a>
+        <button type="button" class="link min-h-11" (click)="changes.added.set(null)">
+          Dismiss
+        </button>
+      </div>
     }
 
     @if (hasFailed()) {
@@ -190,6 +223,8 @@ export class FilamentPage {
   readonly query = input.required<Params>();
 
   protected readonly store = inject(FilamentStore);
+
+  protected readonly changes = inject(SpoolChanges);
 
   protected readonly connection = inject(Connection);
 

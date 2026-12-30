@@ -17,7 +17,7 @@ export interface GramsRange {
 
 export const SCALE_WEIGHT: GramsRange = {
   maximum: 9999,
-  emptyMessage: 'Enter the weight.',
+  emptyMessage: 'Enter the weight on the scale.',
   tooMuchMessage: 'Enter at most 9,999 g.',
 };
 
@@ -37,7 +37,7 @@ export interface GramsEntry {
 const NOT_A_NUMBER = 'Use a number, like 356.';
 const TOO_MANY_DECIMALS = 'Use at most two decimals.';
 
-const UNIT = /\s*g$/i;
+const UNIT = /\s*(?:g|grams?)\.?$/i;
 const WITH_THOUSANDS = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/;
 const PLAIN = /^(\d+([.,]\d*)?|[.,]\d+)$/;
 
@@ -45,7 +45,7 @@ export function readGrams(text: string, range: GramsRange): GramsEntry {
   const typed = text.trim().replace(UNIT, '').trim();
 
   if (typed === '') {
-    return { value: null, problem: range.emptyMessage || null };
+    return { value: null, problem: text.trim() ? NOT_A_NUMBER : range.emptyMessage || null };
   }
 
   const plain = WITH_THOUSANDS.test(typed) ? typed.replaceAll(',', '') : typed;
@@ -55,12 +55,11 @@ export function readGrams(text: string, range: GramsRange): GramsEntry {
   }
 
   const [whole, typedDecimals = ''] = plain.split(/[.,]/);
-  const decimals = typedDecimals.replace(/0+$/, '');
-
-  if (decimals.length > 2) {
+  if (typedDecimals.length > 2) {
     return { value: null, problem: TOO_MANY_DECIMALS };
   }
 
+  const decimals = typedDecimals.replace(/0+$/, '');
   const value = `${whole.replace(/^0+(?=\d)/, '') || '0'}${decimals ? `.${decimals}` : ''}`;
 
   if (toThousandths(value)! > BigInt(range.maximum) * 1000n) {

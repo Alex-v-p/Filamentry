@@ -60,7 +60,7 @@ export function totalSentences(list: ShownList): string[] {
   // With no known free amount at all there are no grams to give, not even 0 g.
   if (total.free_g !== null && total.most_on_one_g !== null) {
     const free = roundedGrams(total.free_g, 'free');
-    const together = total.is_about ? `About ${free}` : free;
+    const together = total.is_about ? `≈${free}` : free;
     const most = roundedGrams(total.most_on_one_g, 'free');
 
     sentences.push(`${together} free together, at most ${most} on one spool.`);

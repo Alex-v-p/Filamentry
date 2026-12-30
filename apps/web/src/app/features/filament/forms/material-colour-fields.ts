@@ -2,28 +2,76 @@
 import { Component, input } from '@angular/core';
 import { FieldTree, FormField } from '@angular/forms/signals';
 
-import { ColourField, FilamentColour, SegmentedField, TextField } from '../../../shared/ui/forms';
+import {
+  ColourField,
+  FilamentColour,
+  SegmentedField,
+  SubmitFieldDirective,
+  TextField,
+} from '../../../shared/ui/forms';
 import { COLOURS, MATERIALS, OTHER } from './description';
 
 @Component({
   selector: 'app-material-colour-fields',
-  imports: [ColourField, FormField, SegmentedField, TextField],
+  imports: [ColourField, FormField, SegmentedField, SubmitFieldDirective, TextField],
   host: { class: 'col g16' },
   template: `
-    <app-segmented-field label="Material" [choices]="materials" [formField]="material()" />
+    <app-segmented-field
+      label="Material"
+      [choices]="materials"
+      appSubmitField="material"
+      [formField]="material()"
+    />
 
-    @if (material()().value() === other) {
-      <app-text-field label="Other material" [formField]="materialOther()" />
+    @if (material()().value()) {
+      <button
+        type="button"
+        class="link min-h-11 self-start"
+        [disabled]="locked()"
+        (click)="material()().value.set(null)"
+      >
+        Clear material
+      </button>
     }
 
-    <app-segmented-field label="Colour" [choices]="colours" [formField]="colour()" />
+    @if (material()().value() === other) {
+      <app-text-field
+        label="Other material"
+        appSubmitField="materialOther"
+        [formField]="materialOther()"
+      />
+    }
+
+    <app-segmented-field
+      label="Colour"
+      [choices]="colours"
+      appSubmitField="colour"
+      [formField]="colour()"
+    />
+
+    @if (colour()().value()) {
+      <button
+        type="button"
+        class="link min-h-11 self-start"
+        [disabled]="locked()"
+        (click)="colour()().value.set(null)"
+      >
+        Clear colour
+      </button>
+    }
 
     @if (colour()().value() === other) {
-      <app-colour-field label="Other colour" [formField]="otherColour()" />
+      <app-colour-field
+        label="Other colour"
+        appSubmitField="otherColour"
+        [formField]="otherColour()"
+      />
     }
   `,
 })
 export class MaterialColourFields {
+  readonly locked = input(false);
+
   readonly material = input.required<FieldTree<string | null>>();
 
   readonly materialOther = input.required<FieldTree<string>>();

@@ -20,7 +20,7 @@ export interface SpoolLabel {
   /** "Black PETG". */
   filament: string;
 
-  /** "empty 200 g", "empty about 199 g" or "empty weight unknown". */
+  /** "empty 200 g", "empty ≈199 g" or "empty weight unknown". */
   empty: string;
 
   wasPrinted: boolean;
@@ -39,18 +39,19 @@ export function emptyWeightText(tare: string | null, isGuess: boolean): string {
 
   const grams = formatGramsAmount(tare, 'used')!;
 
-  return isGuess ? `empty about ${grams}` : `empty ${grams}`;
+  return isGuess ? `empty ≈${grams}` : `empty ${grams}`;
 }
 
 function toLabel(spool: SpoolView): SpoolLabel {
   const colour = spool.colour_name;
+  const material = spool.material ?? 'Material unknown';
 
   return {
     id: spool.id,
     code: spool.code ?? '',
     name: spool.label,
-    material: spool.material,
-    filament: colour ? `${colour} ${spool.material}` : spool.material,
+    material,
+    filament: colour ? `${colour} ${material}` : material,
     empty: emptyWeightText(spool.tare_g, spool.tare_is_guess),
     wasPrinted: spool.label_printed_at !== null,
     isSample: spool.simulated,

@@ -60,6 +60,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   let rows: ReturnType<typeof row>[];
 
   let savedTare: string;
+  let suggestion: ReturnType<typeof spoolRef> | null;
 
   /** How often the list was read. */
   let listReads: number;
@@ -115,7 +116,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     }
 
     if (url === '/api/v1/filament/weigh/next') {
-      return { spool: null };
+      return { spool: suggestion };
     }
 
     return { items: [] };
@@ -167,7 +168,9 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
 
   async function press(text: string, within: ParentNode = top()): Promise<void> {
     const controls = [...within.querySelectorAll<HTMLElement>('button, a, label, [role=option]')];
-    const control = controls.find((one) => one.textContent?.trim().startsWith(text));
+    const control =
+      controls.find((one) => one.textContent?.trim() === text) ??
+      controls.find((one) => one.textContent?.trim().startsWith(text));
 
     if (!control) {
       throw new Error(`No “${text}” in: ${within.textContent?.replace(/\s+/g, ' ')}`);
@@ -218,9 +221,10 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   }
 
   async function fillInAndSend(): Promise<void> {
+    await press('More');
     await press('PETG');
     await press('Black');
-    await press('I don’t know yet');
+    // Quick rule 2. Leaving the amount unknown is the default.
     await press('Add spool');
   }
 
@@ -235,6 +239,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     rows = [row('1', 'Black A'), row('2', 'Black B')];
     listReads = 0;
     savedTare = '200';
+    suggestion = null;
     unanswered = [];
     await setUpSurfaces({
       routes: [{ path: 'filament', component: Host, children: filamentRoutes }],
@@ -249,6 +254,38 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   afterEach(async () => {
     cleanUpPage();
     document.querySelector('.cdk-overlay-container')?.remove();
+  });
+
+  it('weighs the suggested spool in two taps and one entry', async () => {
+    suggestion = spoolRef({ id: '1', label: 'Black A' });
+    await press('Weigh a spool', page());
+    expect(document.activeElement).toBe(weight());
+    expect(top().textContent).toContain('200 g');
+    await type(weight(), '600');
+    await press('Save weight');
+    const saved = await save(
+      `${LIST}/spools/1/weigh-ins`,
+      result({ spool: suggestion, reading_net_g: '400', after: amount({ net_g: '400' }) }),
+    );
+    expect(saved.request.body).toMatchObject({ gross_g: '600', weight_only: true });
+    expect(openPanes()).toHaveLength(0);
+  });
+
+  it('adds an unknown spool in two taps and offers its committed label and Undo', async () => {
+    await press('Add spool', page());
+    await press('Add spool');
+    rows = [...rows, row('3', 'U-09')];
+    const request = await save('/api/v1/spools', {
+      id: '3',
+      code: 'U-09',
+      label: 'U-09',
+      event_id: 'add-event',
+    });
+
+    expect(request.request.body).toMatchObject({ label: null, reading: null, material: null });
+    expect(page().textContent).toContain('U-09');
+    expect(page().textContent).toContain('Print a label');
+    expect(document.body.textContent).toContain('Undo');
   });
 
   it('keeps the weigh drawer under "Add a spool" and chooses the new spool there', async () => {

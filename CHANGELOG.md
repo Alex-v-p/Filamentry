@@ -32,6 +32,13 @@ First version in progress. The library, filament, the live printer page, activit
 - Confirm a printer report inline. Tap saved grams to correct them, with Undo on the print.
 - Reopen a print to undo a group of accepted estimates after the notification disappears.
 - Record a planned start, a missed start or a failure without controlling the printer.
+- Save a spool with its details and amount unknown. Full uses the capacity you enter.
+- Save a weight without answering print questions. Apply measured use separately and undo either step.
+- If a print disappears while weighing, the preview keeps the timing uncertain.
+- Weighing keeps your timing answer when a print ends. Weigh again or replace the weight to clear that answer.
+- Spool weights reject a third decimal so 1.234 g can’t become 1,234 g.
+- Retrying an unanswered spool save keeps the same request and copied empty weight.
+- Spool forms show what needs fixing beside the field and the save button.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

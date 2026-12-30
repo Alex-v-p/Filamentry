@@ -36,7 +36,7 @@ class SpoolRefOut(BaseModel):
     id: UUID
     code: str | None
     label: str
-    material: str
+    material: str | None
     colour_name: str | None
     colour_hex: str | None
     # Only for a spool with a colour code and no name: the name of the nearest swatch, which is

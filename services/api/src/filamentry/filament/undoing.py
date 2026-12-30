@@ -13,6 +13,7 @@ UNDOABLE_ACTIONS = (
     "slot.assigned",
     "slot.cleared",
     "slot.kept",
+    "spool.added",
     "spool.amount_estimated",
     "spool.restored",
     "spool.retired",

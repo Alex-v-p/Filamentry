@@ -18,7 +18,7 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
   host: { class: 'panel col g8 p-4' },
   template: `
     <div class="row g12">
-      <app-spool-glyph [size]="56" [colour]="colour()" [netGrams]="left() === null ? null : 500" />
+      <app-spool-glyph [size]="56" [colour]="colour()" [netGrams]="glyphGrams()" />
 
       <div>
         <p class="s m">Filament left</p>
@@ -40,6 +40,10 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
       </div>
     </div>
 
+    @if (belowEmpty()) {
+      <p class="s m">Below the empty weight. This reading won’t count towards stock.</p>
+    }
+
     @if (weighedGross(); as gross) {
       <p class="s m">
         We keep the {{ gross }}. Once you know the empty weight, the rest is worked out. Until then,
@@ -50,7 +54,7 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
     @if (offer(); as similar) {
       <button
         type="button"
-        class="btn sm"
+        class="btn min-h-11"
         appMovesFocusOn="[data-filament-left]"
         (click)="use.emit(similar)"
       >
@@ -69,6 +73,11 @@ export class FilamentLeft {
   readonly use = output<SimilarEmptyWeight>();
 
   private readonly api = inject(ApiClient);
+
+  protected readonly belowEmpty = computed(() => {
+    const { howMuch, gross, tare, tareAnswer } = this.values();
+    return howMuch === 'weigh' && tareAnswer === 'know' && isLess(gross, tare);
+  });
 
   /** Both weights, once they can give an amount. */
   private readonly weights = computed(() => {
@@ -90,7 +99,11 @@ export class FilamentLeft {
   protected readonly hasFailed = computed(() => this.weighed.problem() !== null);
 
   protected readonly left = computed(() => {
-    const { howMuch, rough } = this.values();
+    const { howMuch, rough, full } = this.values();
+
+    if (howMuch === 'full') {
+      return full;
+    }
 
     if (howMuch === 'rough') {
       return rough;
@@ -99,11 +112,18 @@ export class FilamentLeft {
     return this.weights() ? (this.weighed.data()?.net_g ?? null) : null;
   });
 
+  protected readonly glyphGrams = computed(() => {
+    const grams = this.left();
+    return grams === null ? null : Number(grams);
+  });
+
   protected readonly text = computed(() => {
     const left = this.left();
 
     if (left !== null) {
-      return exactGrams(left);
+      const { howMuch, tareCopiedFrom } = this.values();
+      const rough = howMuch !== 'weigh' || tareCopiedFrom !== null;
+      return `${rough ? '≈' : ''}${exactGrams(left)}`;
     }
 
     // Nothing while the answer isn't there: that is not the same as unknown.
@@ -112,8 +132,9 @@ export class FilamentLeft {
 
   /** The weight that is kept while the empty weight isn't known. */
   protected readonly weighedGross = computed(() => {
-    const { howMuch, gross, tareAnswer } = this.values();
-    const isKept = howMuch === 'weigh' && tareAnswer === 'unknown' && gross !== null;
+    const { howMuch, gross, tare, tareAnswer } = this.values();
+    const isKept =
+      howMuch === 'weigh' && (tareAnswer === 'unknown' || tare === null) && gross !== null;
 
     return isKept ? exactGrams(gross) : null;
   });
@@ -125,6 +146,6 @@ export class FilamentLeft {
   });
 
   protected weightOf(similar: SimilarEmptyWeight): string {
-    return exactGrams(similar.tare_g);
+    return `≈${exactGrams(similar.tare_g)}`;
   }
 }

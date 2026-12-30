@@ -91,7 +91,10 @@ function atMost({ page }: SpoolData, history: readonly HistoryLine[]): SpoolNote
     const unsure = history.find((line) => line.not_counted === 'order_unknown');
     const print = unsurePrintName(unsure?.during_attempt_id ?? null, holds, history);
 
-    text = `Your last weighing isn’t counted, because you weren’t sure if ${print} had started.`;
+    text =
+      unsure?.during_attempt_id === null
+        ? 'Your last weighing isn’t counted because its timing is uncertain.'
+        : `Your last weighing isn’t counted, because you weren’t sure if ${print} had started.`;
   } else if (amount.free_unknown_until !== null) {
     text = 'You weighed it during a print. Weigh it again after the print to be sure.';
   }

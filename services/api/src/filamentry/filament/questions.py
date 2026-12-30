@@ -67,12 +67,17 @@ def _that_apply(weighed: Weighed, request: WeighRequest) -> list[WeighQuestion]:
     if is_answer_known and request.when is WeighedWhen.NOT_SURE:
         return found
 
+    # Warnings must survive even when there are outstanding prints.
+    heavier = is_on_scale and _is_heavier(weighed.before, weighed.after)
+    if heavier and not request.legacy:
+        found.append(WeighQuestion.HEAVIER)
+
     if weighed.measured_id is not None:
         found.append(WeighQuestion.MEASURED_PRINT)
     elif weighed.unanswered and not weighed.running and is_on_scale:
         found.append(WeighQuestion.UNCONFIRMED_PRINTS)
 
-    if weighed.measured_id is None and is_on_scale and _is_heavier(weighed.before, weighed.after):
+    if heavier and request.legacy and weighed.measured_id is None:
         found.append(WeighQuestion.HEAVIER)
 
     if weighed.after.short_g:
@@ -98,7 +103,8 @@ def _is_answered(question: WeighQuestion, weighed: Weighed, request: WeighReques
             # A later question passes this one only for the prints that the page showed.
             return was_reached and waiting_ids <= set(request.seen_attempt_ids)
         case WeighQuestion.HEAVIER:
-            return request.heavier_is_right
+            # Keep the older explicit answer for clients without quick-write fields.
+            return request.legacy and request.heavier_is_right
         case _:
             return False
 

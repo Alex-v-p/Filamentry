@@ -1,5 +1,5 @@
 /** The owner's answers to the two questions about a print. Each belongs to the print it was about. */
-import type { WeighForm } from './weigh-form';
+import { NOTHING_SEEN, type WeighForm } from './weigh-form';
 import type { WeighQuestionState } from './weigh-question';
 import type { WeighPreview, WeighedWhen } from './weigh-types';
 import type { Choices } from './weigh-view-types';
@@ -8,12 +8,22 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
   return {
     /** Keeps what the server asks now, and lets go of answers about another print. */
     follow(preview: WeighPreview): void {
+      const before = question.shown();
       question.remember(preview);
 
       const outdated = question.outdated();
       const fields = form()!.fields;
+      const answer = fields.when().value();
+      const { running, entered } = question.shown();
 
-      if (outdated.when) {
+      // The scale was read before the refresh. Losing the print cannot make its timing known.
+      if (!answer && before.running && !running && before.entered?.weight === entered?.weight) {
+        fields.when().value.set({ attemptId: before.running.attempt_id, value: 'not_sure' });
+      } else if (answer && !running && preview.not_counted === 'order_unknown') {
+        if (answer.value !== 'not_sure') {
+          fields.when().value.set({ ...answer, value: 'not_sure' });
+        }
+      } else if (outdated.when) {
         fields.when().value.set(null);
       }
 
@@ -39,7 +49,7 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
 
     isChosen(kind: Choices['kind'], value: string): boolean {
       if (kind === 'when') {
-        return question.when() === value;
+        return (question.when() ?? 'not_sure') === value;
       }
 
       return question.useForPrint() === (value === 'yes');
@@ -48,6 +58,8 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
     forget(): void {
       const fields = form()!.fields;
 
+      question.forget();
+      fields.seen().value.set(NOTHING_SEEN);
       fields.when().value.set(null);
       fields.useForPrint().value.set(null);
       fields.isHeavierRight().value.set(false);

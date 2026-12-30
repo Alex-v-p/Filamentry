@@ -178,13 +178,18 @@ function notCountedReason(
 ): string[] {
   switch (line.not_counted) {
     case 'order_unknown':
+      if (!line.during_attempt_id) {
+        return ['Timing uncertain. Stock unchanged.'];
+      }
       return [
         `Not counted: you weren’t sure if ${unsurePrintName(line.during_attempt_id, holds, lines)} had started`,
       ];
     case 'empty_weight_unknown':
       return ['Not counted: the empty weight isn’t known'];
     default:
-      return [];
+      return line.not_counted && line.not_counted !== 'undone'
+        ? ['Below the empty weight. Stock unchanged.']
+        : [];
   }
 }
 
@@ -262,7 +267,8 @@ function changeText(line: HistoryLine): string {
 
   const grams = exactGrams(line.change_g!.replace('-', ''));
 
-  return `${grams} ${change < 0n ? 'less' : 'more'}`;
+  const prefix = line.is_estimate || line.tare_is_guess ? '≈' : '';
+  return `${prefix}${grams} ${change < 0n ? 'less' : 'more'}`;
 }
 
 function leftText(line: HistoryLine): string {
@@ -272,5 +278,11 @@ function leftText(line: HistoryLine): string {
 
   const left = exactGrams(line.left_g);
 
-  return line.left_is_at_most && left !== 'Probably empty' ? `At most ${left}` : left;
+  if (left === 'Probably empty') {
+    return left;
+  }
+  if (line.left_is_at_most) {
+    return `At most ${left}`;
+  }
+  return line.is_estimate || line.tare_is_guess || line.kind === 'rough_amount' ? `≈${left}` : left;
 }

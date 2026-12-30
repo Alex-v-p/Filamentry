@@ -3,6 +3,7 @@ import { Observable, map } from 'rxjs';
 
 import type { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { READING_ONLY } from '../weigh/weigh-form';
 import { onSpoolText, roundedGrams, exactGrams } from '../text/amount-text';
 import type { CorrectionValues, WeighPreview } from './correction';
 
@@ -44,10 +45,11 @@ export function sendCorrection(
     .post('/api/v1/filament/spools/{spool_id}/weigh-ins', {
       path,
       body: {
+        ...READING_ONLY,
         stated_net_g: grams!,
         corrects_amount: kind === 'correction',
         note: note.trim() || null,
-        when,
+        when: when ?? (print ? 'not_sure' : null),
         // The answer's own print first: a form opened again may not have asked for it yet.
         seen_question: answeredPrint ? 'print_running' : (preview?.question ?? null),
         seen_attempt_id: answeredPrint ?? print?.attempt_id ?? null,
@@ -79,7 +81,7 @@ export function savedChange(
 
     text = `${label}: ${amount}. This weighing isn’t counted`;
   } else if (saved.kind === 'weighing' && kind === 'correction' && when !== 'after_start') {
-    text = `${label} set to ${exactGrams(grams)}, rough`;
+    text = `${label} set to ≈${exactGrams(grams)}`;
   }
 
   return { text, eventId };

@@ -20,8 +20,8 @@ import {
   ConflictValues,
   EditFormDirective,
   FieldRefusals,
-  MistakeSummary,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
 } from '../../../shared/ui/forms';
@@ -34,7 +34,6 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
-import { Toasts } from '../../../shared/ui/toast';
 import {
   DESCRIPTION_FIELDS,
   DescriptionValues,
@@ -47,7 +46,7 @@ import { MaterialColourFields } from './material-colour-fields';
 import { PurchaseFields } from './purchase-fields';
 import { SpoolChanges } from './spool-changes';
 
-type SpoolView = components['schemas']['SpoolView'];
+type SpoolView = components['schemas']['SpoolView'] & { event_id?: string | null };
 
 export interface EditSpoolData {
   spoolId: string;
@@ -66,10 +65,10 @@ export interface EditSpoolData {
     EditFormDirective,
     FormField,
     MaterialColourFields,
-    MistakeSummary,
     MovesFocusOn,
     PurchaseFields,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -79,11 +78,15 @@ export interface EditSpoolData {
     <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
       @if (spool.data()) {
         <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-          <app-mistake-summary />
-
-          <app-text-field label="Name" [formField]="form.fields.name" />
+          <app-text-field
+            appSubmitField="name"
+            optional
+            label="Name"
+            [formField]="form.fields.name"
+          />
 
           <app-material-colour-fields
+            [locked]="form.saving() || form.noAnswer()"
             [material]="form.fields.material"
             [materialOther]="form.fields.materialOther"
             [colour]="form.fields.colour"
@@ -102,10 +105,12 @@ export interface EditSpoolData {
 
           @if (form.question()) {
             <app-conflict-values [form]="form" />
-          } @else {
-            <app-save-problem [form]="form" [what]="label()" />
           }
         </form>
+      }
+
+      @if (editorForm(); as editor) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
       }
 
       @if (spool.data() && form.question()) {
@@ -125,7 +130,7 @@ export interface EditSpoolData {
           kind="primary"
           busyText="Saving"
           [saving]="form.saving()"
-          (click)="save(editorForm()!)"
+          (click)="editorForm()!.save()"
         >
           Save
         </button>
@@ -147,8 +152,6 @@ export class EditSpoolDrawer {
   private readonly api = inject(ApiClient);
 
   private readonly changes = inject(SpoolChanges);
-
-  private readonly toasts = inject(Toasts);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -183,19 +186,15 @@ export class EditSpoolDrawer {
     item: { noun: 'spool', id: this.surface.data.spoolId },
     record: { values: EMPTY_DESCRIPTION, version: 0 },
     fields: DESCRIPTION_FIELDS,
-    rules: (path) =>
-      descriptionRules(path, {
-        colour: () => this.spool.data()?.colour_name === null,
-        full: () => this.spool.data()?.bought_net_g === null,
-      }),
+    rules: descriptionRules,
     send: (request) =>
       this.api.put('/api/v1/spools/{spool_id}', {
         path: { spool_id: this.spoolId },
         body: {
           ...descriptionBody(request.values, this.latest ?? this.spool.data()),
-          notes: this.spool.data()?.notes ?? null,
+          notes: (this.latest ?? this.spool.data())?.notes ?? null,
           version: request.version!,
-        },
+        } as components['schemas']['UpdateSpoolRequest'],
         idempotencyKey: request.idempotencyKey,
       }),
     readStored: () => this.readSpool(),
@@ -260,15 +259,6 @@ export class EditSpoolDrawer {
     });
   }
 
-  protected save(editor: EditFormDirective): void {
-    if (!this.form.changed()) {
-      this.surface.close();
-      return;
-    }
-
-    void editor.save();
-  }
-
   private readSpool() {
     return this.api
       .get('/api/v1/spools/{spool_id}', { path: { spool_id: this.spoolId } })
@@ -277,7 +267,7 @@ export class EditSpoolDrawer {
 
   private finish(spool: SpoolView): void {
     this.changes.changed();
-    this.toasts.success(`${spool?.label ?? this.label()} saved`);
+    this.changes.announce(`${spool?.label ?? this.label()} saved`, spool?.event_id);
   }
 }
 

@@ -11,10 +11,11 @@ import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback/note';
 import {
   EditFormDirective,
-  GramsField,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   createEditForm,
 } from '../../../shared/ui/forms';
+import { SpoolGramsField } from './spool-grams-field';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -68,9 +69,10 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
     Button,
     EditFormDirective,
     FormField,
-    GramsField,
+    SpoolGramsField,
     Note,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -78,7 +80,8 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
   template: `
     <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
       <form class="col g12" #editor="appEditForm" [appEditForm]="form">
-        <app-grams-field
+        <app-spool-grams-field
+          appSubmitField="tare"
           label="Empty spool"
           [formField]="form.fields.tare"
           [hint]="hint()"
@@ -110,9 +113,9 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
         @if (planNote(); as note) {
           <app-note [kind]="note.kind" [heading]="note.title" [body]="note.text" />
         }
-
-        <app-save-problem [form]="form" [what]="label()" />
       </form>
+
+      <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}
@@ -124,7 +127,7 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
         kind="primary"
         busyText="Saving"
         [saving]="form.saving()"
-        (click)="save(editor)"
+        (click)="editor.save()"
       >
         {{ buttonText() }}
       </button>
@@ -263,7 +266,13 @@ export class EmptyWeightDialog {
       const spool = this.spool.data();
 
       if (spool) {
-        untracked(() => this.form.load({ values: { tare: spool.saved_tare_g }, version: null }));
+        // An unchanged guess can still be confirmed.
+        untracked(() =>
+          this.form.load({
+            values: { tare: spool.saved_tare_g },
+            version: spool.tare_is_guess ? null : spool.version,
+          }),
+        );
       }
     });
   }
@@ -277,16 +286,6 @@ export class EmptyWeightDialog {
     const before = exactGrams(reading.previous_net_g);
 
     return `${day}: ${before} becomes ${exactGrams(reading.net_g)}`;
-  }
-
-  protected save(editor: EditFormDirective): void {
-    // Confirming a guess saves the same number again, as entered by the owner.
-    if (!this.form.changed() && !this.isGuess()) {
-      this.surface.close();
-      return;
-    }
-
-    void editor.save();
   }
 
   private finish(correction: Correction): void {

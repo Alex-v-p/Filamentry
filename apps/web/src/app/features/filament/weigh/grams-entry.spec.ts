@@ -4,6 +4,7 @@ describe('readGrams', () => {
   it.each([
     ['356', '356'],
     [' 356 g ', '356'],
+    ['12.5 grams', '12.5'],
     ['12,5', '12.5'],
     ['12.75', '12.75'],
     ['1,214', '1214'],
@@ -15,10 +16,13 @@ describe('readGrams', () => {
   });
 
   it.each([
-    ['', 'Enter the weight.'],
+    ['', 'Enter the weight on the scale.'],
     ['35o', 'Use a number, like 356.'],
+    ['g', 'Use a number, like 356.'],
     ['-3', 'Use a number, like 356.'],
     ['1.214', 'Use at most two decimals.'],
+    ['1.234', 'Use at most two decimals.'],
+    ['1.230', 'Use at most two decimals.'],
     ['0,125', 'Use at most two decimals.'],
     ['10,000', 'Enter at most 9,999 g.'],
   ])('refuses "%s"', (text, problem) => {

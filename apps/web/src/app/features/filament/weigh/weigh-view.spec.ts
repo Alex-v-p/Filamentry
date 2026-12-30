@@ -20,7 +20,7 @@ function state(changes: Partial<WeighState> = {}): WeighState {
 const labels = (input: WeighState) => weighView(input).buttons.map((button) => button.label);
 
 describe('weighView, one row of D4 each', () => {
-  it('refuses a weight below the empty spool and offers to change it or pick another', () => {
+  it('flags a weight below the empty spool and offers to change it or pick another', () => {
     const below = preview({ question: 'below_empty', after: null, below_empty_by_g: '21' });
     const view = weighView(state({ preview: below }));
 
@@ -33,7 +33,7 @@ describe('weighView, one row of D4 each', () => {
     ]);
   });
 
-  it('waits for an answer about a print that is using the spool', () => {
+  it('offers optional timing for a print that is using the spool', () => {
     const running = print();
     const asked = preview({ question: 'print_running', prints: [running] });
     const view = weighView(state({ preview: asked, asked, running }));
@@ -48,7 +48,8 @@ describe('weighView, one row of D4 each', () => {
     // The room of the result, so that it pushes no answer away when it comes.
     expect(view.room).not.toBeNull();
     expect(view.buttons).toEqual([
-      { action: 'save', label: 'Save weight', primary: true, unavailable: 'Choose one first' },
+      { action: 'save', label: 'Save weight', primary: true },
+      { action: 'next', label: 'Save and weigh next', phoneLabel: 'Save, next' },
     ]);
   });
 
@@ -95,7 +96,7 @@ describe('weighView, one row of D4 each', () => {
     ]);
   });
 
-  it('asks whether the print used the difference, with "Yes" chosen beforehand', () => {
+  it('keeps measured use separate from Save weight (quick rule 5)', () => {
     const measured = print({ name: 'Front hood and grille' });
     const asked = preview({
       question: 'measured_print',
@@ -106,9 +107,12 @@ describe('weighView, one row of D4 each', () => {
     });
     const view = weighView(state({ preview: asked, measured }));
 
-    expect(view.choices?.intro?.title).toBe('This looks like 44 g used by Front hood and grille');
+    expect(view.choices).toBeNull();
     expect(view.result?.detail).toBe('Measured now, 44 g less than before');
-    expect(labels(state({ preview: asked, measured }))).toEqual(['Save weight and use', 'Cancel']);
+    expect(labels(state({ preview: asked, measured }))).toEqual([
+      'Save weight',
+      'Save and weigh next',
+    ]);
   });
 
   it('names the prints that are not confirmed', () => {
@@ -131,7 +135,7 @@ describe('weighView, one row of D4 each', () => {
     });
 
     expect(weighView(state({ preview: asked })).message?.text).toBe(
-      '500 g was a rough amount, so the 200 g isn’t saved as filament of Desk hook. ' +
+      '≈500 g was a rough amount, so the 200 g isn’t saved as filament of Desk hook. ' +
         'It only corrects the spool. Desk hook stays in “Prints to confirm”.',
     );
   });
@@ -147,9 +151,9 @@ describe('weighView, one row of D4 each', () => {
       '358 g left, 200 g more than before',
     );
     expect(labels(state({ preview: asked }))).toEqual([
+      'Save weight',
       'Weigh again',
       'Pick another spool',
-      'It’s right, save 358 g',
     ]);
   });
 
