@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import cached_property
+from pathlib import PurePath
 from typing import Any
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from filamentry.imports.contracts import EstimateState
 from filamentry.planner import plan_store, preferences, stored_dates
 from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
 from filamentry.planner.first_moment import operator_hours
+from filamentry.planner.follow import print_log
 from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun
 from filamentry.planner.follow.filament import (
     PlanFilament,
@@ -29,7 +31,7 @@ from filamentry.planner.follow.forecast import end_when_started_at
 from filamentry.planner.follow.missed import LateStart, answer_of, late_start
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.reminded_prints import prints_waited_for
-from filamentry.planner.follow.risk import is_noted
+from filamentry.planner.follow.risk import is_noted, next_run
 from filamentry.planner.follow.rows import name_of_print
 from filamentry.planner.follow.times import end_is_tentative, local_day
 from filamentry.planner.follow.words import clock_time, day_and_time, length, listed
@@ -118,6 +120,20 @@ def _panel(
     }
 
     return PanelView(code=code, title=title, sentences=list(sentences), **(values | others))
+
+
+def _plain(name: str) -> str:
+    """The name of a file without its endings, whatever stands between the words."""
+    stem = PurePath(name.replace("\\", "/")).name
+
+    for ending in (".gcode.3mf", ".gcode", ".3mf"):
+        if stem.lower().endswith(ending):
+            stem = stem[: -len(ending)]
+            break
+
+    letters = "".join(one if one.isalnum() else " " for one in stem.casefold())
+
+    return " ".join(letters.split())
 
 
 class _Panels:
@@ -218,6 +234,25 @@ class _Panels:
 
     # --- The print that runs ---
 
+    def _suggest_link(self, one: OpenPrint) -> list[str]:
+        """A filename can suggest a plate. Only the owner can assign the print."""
+        if one.print.planned_run_id or one.print.plate_id or not one.print.name:
+            return []
+
+        run = next_run(self._now, self._forecast)
+        if run is None or (plate := self._now.plates.get(run.plate_id)) is None:
+            return []
+
+        names = {_plain(plate.name), _plain(f"{plate.slicer_plate_id} {plate.name}")}
+        if _plain(one.print.name) not in names:
+            return []
+        if is_noted(self._session, SeenNote.PRINT_OUTSIDE, str(one.attempt_id)):
+            return []
+        if print_log.was_ever_linked(self._session, one.attempt_id):
+            return []
+
+        return [f"The filename matches {self._names.name(run.run_id)}. Link it if it’s yours."]
+
     def _end_unknown(self) -> PanelView | None:
         one = next((one for one in self._now.running if one.ends_at is None), None)
 
@@ -225,16 +260,19 @@ class _Panels:
             return None
 
         coming = [run.run_id for run in self._forecast.runs if not run.has_started]
+        suggestion = self._suggest_link(one)
 
         return _panel(
             PanelCode.END_UNKNOWN,
             "No clock times until this print ends",
             [
                 f"The printer doesn't say when {name_of_print(one)} is done. The order and spools"
-                " of your plan still hold."
+                " of your plan still hold.",
+                *suggestion,
             ],
             plates=self._names.plates(coming),
             attempt_id=one.attempt_id,
+            facts={"filename_match": True} if suggestion else {},
         )
 
     def _print_outside(self) -> PanelView | None:
@@ -253,7 +291,7 @@ class _Panels:
             return _panel(
                 code,
                 f"{name_of_print(one)} is printing and isn't in your plan",
-                self._about_outside(one),
+                [*self._suggest_link(one), *self._about_outside(one)],
                 attempt_id=one.attempt_id,
                 ends_now_at=self._forecast.last_print_ends_at,
                 facts=self._unknown_slot(one),

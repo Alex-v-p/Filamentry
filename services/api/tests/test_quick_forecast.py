@@ -64,6 +64,31 @@ def test_twelve_copies_eight_ready_two_missing_one_fit_one_short() -> None:
     assert problem.spools[0].available_g == Decimal(232)
 
 
+@pytest.mark.parametrize("large_first", [False, True])
+def test_ready_copies_share_the_shelf_without_stranding_the_larger_print(large_first: bool) -> None:
+    stock = (spool("A", "Black", "100"), spool("B", "Black", "29"))
+    problem = replace(
+        plates(2),
+        runs=(simple_run("0", 600, grams="24"), simple_run("1", 600, grams="80")),
+        spools=stock if large_first else stock[::-1],
+    )
+    assert readiness(problem) == {}
+    assert set(readiness(replace(problem, spool_pins=(SpoolPin("0", 1, "A"),)))) == {"1"}
+    # Even the smaller run may need the *larger* spool when the next one is pinned.
+    pinned = replace(
+        plates(2),
+        spools=(spool("A", "Black", "35"), stock[1]),
+        spool_pins=(SpoolPin("1", 1, "B"),),
+    )
+    assert readiness(pinned) == {}
+
+
+def test_unfinished_stock_search_never_claims_a_shortage_or_readiness() -> None:
+    problem = plates(1)
+    limited = replace(problem, budget=replace(problem.budget, max_steps=1))
+    assert readiness(limited) == {"0": "Couldn’t check the spool choices. Try again."}
+
+
 def test_no_hours_no_assumed_attendance_and_no_double_allocation() -> None:
     problem = plates(2)
     problem = replace(
@@ -241,6 +266,38 @@ def test_skipped_wish_keeps_its_copy_without_taking_the_next_place(
 
 @pytest.mark.postgres
 @pytest.mark.usefixtures("client")
+def test_quick_accept_uses_only_the_named_previous_pieces(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filamentry.planner.builds import following, pieces
+    from filamentry.planner.plan_contracts import PrintedBefore
+    from tests.test_planner_builds_support import enclosure_with_parts
+
+    scene = enclosure_with_parts(session, monkeypatch)
+    project = scene.build()
+    scene.print_plate("04")
+    scene.print_plate("10", started="2026-01-15 09:00")
+    frame = PrintedBefore(project, scene.revisions["Frame"], True, 1)
+    assert len(pieces.printed_before(session, [project])) == 2
+    panel = PrintedBefore(project, scene.revisions["Lower panel"], True, 2)
+    for wrong in (panel, frame, replace(frame, project_id=uuid4())):
+        with pytest.raises(ConflictError) as refused:
+            accept.take_selected_pieces(session, {project}, [frame, wrong])
+        assert refused.value.code == "pieces_taken"
+        assert scene.part(project, "Frame").ready == 0
+        assert len(pieces.printed_before(session, [project])) == 2
+
+    accept.take_selected_pieces(session, {project}, [frame])
+    following.follow_prints(session)
+    following.follow_prints(session)
+    assert scene.part(project, "Frame").ready == 1
+    assert scene.part(project, "Lower panel").ready == 0
+    [untouched] = pieces.printed_before(session, [project])
+    assert untouched.revision_id == scene.revisions["Lower panel"]
+
+
+@pytest.mark.postgres
+@pytest.mark.usefixtures("client")
 def test_feasible_only_refuses_stale_or_empty_schedule_and_keeps_stock(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -294,8 +351,28 @@ def test_repeated_channels_refused_instead_of_overwriting_one() -> None:
 
 @pytest.mark.postgres
 @pytest.mark.usefixtures("client")
-def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
+def test_a_reported_failure_without_an_owner_verdict_does_not_create_a_retry(
     session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filamentry.planner.follow.round import keep_retries
+    from filamentry.printer.contracts import AttemptOrigin, AttemptState
+
+    scene = new_desk(session, monkeypatch).scene
+    scene.set_clock("2026-01-16 07:15")
+    attempt = scene._log("01", AttemptState.FAILED)
+    attempt.origin = AttemptOrigin.OBSERVED
+    assert attempt.owner_result is None
+    keep_retries(session)
+    [original] = [r for r in read_forecast(session, []).rows if r.run_id == scene.runs["01"]]
+    assert original.attempt_id == attempt.id
+    assert original.reasons == ["Result still open."]
+
+
+@pytest.mark.postgres
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("lines_omitted", [True, False])
+def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
+    session: Session, monkeypatch: pytest.MonkeyPatch, lines_omitted: bool
 ) -> None:
     from sqlalchemy import select
 
@@ -309,11 +386,15 @@ def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
     desk = new_desk(session, monkeypatch)
     scene = desk.scene
     scene.set_clock("2026-01-16 07:15")
-    scene._log(
+    lines = None if lines_omitted else (_used(scene.spools["Black A"], None),)
+    attempt = scene._log(
         "01",
         AttemptState.FAILED,
-        form=Confirmation(result=OwnerResult.FAILED, lines=(_used(scene.spools["Black A"], None),)),
+        form=Confirmation(result=OwnerResult.FAILED, lines=lines),
     )
+    assert attempt.owner_result == OwnerResult.FAILED
+    if lines_omitted:
+        assert not attempt.usage_confirmed
     before = scene.amounts("Black A")
     pending = read_forecast(session, [])
     [retry_row] = [
@@ -387,6 +468,42 @@ def test_partial_fit_does_not_clear_other_checks_and_failure_needs_no_reason(
     }
 
 
+@pytest.mark.postgres
+@pytest.mark.usefixtures("client")
+def test_replacing_the_figures_after_a_failed_fit_releases_only_the_retry(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filamentry.activity.contracts import OWNER
+    from filamentry.planner import fit_checks
+    from filamentry.planner.follow.round import keep_retries
+    from filamentry.planner.problem.build import ask, planner_now
+    from filamentry.planner.schemas_builds import FitAnswers
+    from tests.test_planner_calculate_support import add_fit_checks
+
+    scene = new_desk(session, monkeypatch).scene
+    add_fit_checks(scene)
+    scene.set_clock("2026-01-16 07:15")
+    scene.finish("01")
+    page = fit_checks.open_checks(session, scene.plates["01"])
+    [plate] = [p for p in page.plates if p.plate.run_id == scene.runs["01"]]
+    answer = FitAnswers.model_validate(
+        {"plates": [{"run_id": scene.runs["01"], "parts": [
+            {"part_id": plate.parts[0].part_id, "answer": "does_not_fit"}
+        ]}]}
+    )
+    fit_checks.save_answers(session, OWNER, answer)
+    keep_retries(session)
+    book = ask(session, planner_now(session), for_queue=True).book
+    [retry] = [r for r in book.runs.values() if r.retry_of_id == scene.runs["01"]]
+    assert retry.is_stored and retry.waits_for_slice
+    scene.enter_figures("01", "25.125")
+    fit_checks.save_answers(session, OWNER, answer)
+    after = ask(session, planner_now(session), for_queue=True).book
+    assert not after.runs[retry.run_id].waits_for_slice
+    assert after.fit_check_before(scene.runs["04"]) is not None
+    assert plan_store.accepted_plan(session) is None
+
+
 def test_only_the_held_copy_may_use_the_last_grams() -> None:
     problem = replace(plates(2), spools=(spool("A", "Black", "0"),))
     assert set(readiness(problem, held={("1", 1, "A"): Decimal(29)})) == {"0"}
@@ -433,11 +550,12 @@ def test_outside_print_without_an_end_does_not_get_a_copy_or_future_times(
 
 @pytest.mark.postgres
 @pytest.mark.usefixtures("client")
-@pytest.mark.parametrize("marked_outside", [False, True])
-def test_logged_or_explicitly_outside_print_stays_independent_despite_a_matching_name(
+@pytest.mark.parametrize(("observed", "marked_outside"), [(False, False), (True, False), (True, True)])
+def test_a_matching_filename_alone_keeps_the_print_independent(
     session: Session,
     session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
+    observed: bool,
     marked_outside: bool,
 ) -> None:
     from filamentry.activity.contracts import OWNER
@@ -450,8 +568,9 @@ def test_logged_or_explicitly_outside_print_stays_independent_despite_a_matching
     scene.set_clock("2026-01-15 18:16")
     attempt = scene.start_label()
     attempt.label = "01_Clip and sleeve tests.gcode"
-    if marked_outside:
+    if observed:
         attempt.origin = AttemptOrigin.OBSERVED
+    if marked_outside:
         marks.leave_outside(session, OWNER, attempt.id)
 
     session.commit()
@@ -623,6 +742,24 @@ def test_last_hours_can_be_cleared_and_undone(
     repeated = read(client)
     assert repeated["weekday_hours"] == []
     assert repeated["weekend_hours"] == weekend
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("running", [True, False])
+def test_http_forecast_names_the_existing_attempt_without_a_schedule(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, running: bool
+) -> None:
+    scene = new_desk(session, monkeypatch).scene
+    scene.set_clock("2026-01-16 07:15")
+    attempt = scene.start("01") if running else scene.end("01")
+    session.commit()
+    response = client.get("/api/v1/planner/queue/forecast")
+    assert response.status_code == 200
+    [row] = [r for r in response.json()["rows"] if r["attempt_id"] is not None]
+    assert row["attempt_id"] == str(attempt.id)
+    assert row["run_id"] == str(scene.runs["01"])
+    assert row["state"] == ("running" if running else "waiting")
+    assert plan_store.accepted_plan(session) is None
 
 
 @pytest.mark.postgres

@@ -29,6 +29,8 @@ import { plateName } from '../plates/plate-row';
 
 type FitPlate = components['schemas']['FitPlateView'];
 type Verdict = 'fits' | 'does_not_fit';
+type QueueRow = ForecastRow & { attempt_id?: string | null };
+type PlannerForecast = Omit<QueueForecast, 'rows'> & { rows: QueueRow[] };
 
 interface Card {
   row: ForecastRow;
@@ -71,7 +73,7 @@ export class QueuePanel {
   protected readonly forecast = createResource({
     params: () => this.plan.updatedAt() ?? undefined,
     load: () =>
-      this.api.get('/api/v1/planner/queue/forecast') as unknown as Observable<QueueForecast>,
+      this.api.get('/api/v1/planner/queue/forecast') as unknown as Observable<PlannerForecast>,
     keepPrevious: true,
   });
 
@@ -93,6 +95,7 @@ export class QueuePanel {
     const queue = this.forecast.data();
     return (
       queue?.rows.find((row) => row.state === 'running')?.run_id ??
+      queue?.rows.find((row) => row.state === 'waiting' && row.attempt_id)?.run_id ??
       queue?.next_run_id ??
       queue?.rows.find((row) => row.state === 'waiting' && row.run_id)?.run_id
     );
@@ -140,7 +143,7 @@ export class QueuePanel {
         demo: plate?.is_demo ?? known?.demo ?? false,
         plateId: plate?.plate_id ?? known?.plateId,
         name: plate?.name ?? known?.name,
-        attempt: one?.attempt_id ?? null,
+        attempt: row.attempt_id === undefined ? (one?.attempt_id ?? null) : row.attempt_id,
         spools: spools?.length
           ? spools
           : (one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? []),

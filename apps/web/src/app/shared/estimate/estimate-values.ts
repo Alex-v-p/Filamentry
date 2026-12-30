@@ -72,7 +72,8 @@ export function startTyping(plate: EstimatePlate, typed: TypedEstimate | undefin
 
 /** Figures can have milligrams. A decimal point followed by three digits is not grouping. */
 export function parseEstimateGrams(text: string): ReturnType<typeof parseGrams> {
-  const match = /^(\d+)[.,](\d{3})\s*g?$/i.exec(text.trim());
+  const number = text.trim().replace(/\s*(?:g|gram|grams)\.?$/i, '');
+  const match = /^(\d+)[.,](\d{3})$/.exec(number);
   if (match) {
     return { value: `${match[1]}.${match[2]}`, problem: null };
   }

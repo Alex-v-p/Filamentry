@@ -501,12 +501,13 @@ def test_without_the_calculation_nothing_is_forgotten(
     assert session.scalar(select(func.count()).select_from(SeenNoteRow)) == 0
 
 
-def test_the_next_plate_is_linked_by_the_name_of_its_file_and_no_other(
+def test_the_name_of_the_next_plate_suggests_a_link_only(
     session: Session,
     client: TestClient,
     session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Quick plan §2 and scene 5 keep independent prints out until the owner links them."""
     linked: list[tuple[UUID, UUID]] = []
 
     def link(_: Session, attempt_id: UUID, __: UUID, run_id: UUID) -> bool:
@@ -517,15 +518,25 @@ def test_the_next_plate_is_linked_by_the_name_of_its_file_and_no_other(
     monkeypatch.setattr(printer, "link_by_itself", link)
     scene = label_prints(session, monkeypatch)
     label = session.get_one(Attempt, the_label(session))
+    label.origin = AttemptOrigin.OBSERVED
     session.commit()
     follow_round.follow_plan(session_factory)
     before = list(linked)
+    original = read_page(session).panel
+    assert original is not None and "matches" not in " ".join(original.sentences)
     label.label = "01_Clip and sleeve tests.gcode"
     session.commit()
     follow_round.follow_plan(session_factory)
 
     assert before == []
-    assert linked == [(label.id, scene.runs["01"])]
+    assert linked == []
+    session.expire_all()
+    suggestion = read_page(session).panel
+    assert suggestion is not None and suggestion.attempt_id == label.id
+    assert "filename matches" in " ".join(suggestion.sentences)
+    assert label.planned_run_id is None
+    marks.link_print(session, OWNER, label.id, scene.runs["01"])
+    assert label.planned_run_id == scene.runs["01"]
     assert spools.list_stock(session)
 
 
@@ -549,6 +560,8 @@ def test_a_print_that_the_owner_unlinked_is_never_linked_again(
     label = the_label_named_as_plate_01(session)
     follow_round.follow_plan(session_factory)
     session.expire_all()
+    assert label.planned_run_id is None
+    marks.link_print(session, OWNER, label.id, scene.runs["01"])
     linked_to = label.planned_run_id
     print_acts.unlink(session, OWNER, label.id, label.version)
     session.commit()

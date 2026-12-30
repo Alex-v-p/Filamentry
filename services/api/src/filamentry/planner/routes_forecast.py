@@ -8,11 +8,12 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import fingerprint
-from filamentry.core.quick_contracts import ForecastRow, QueueForecast, QueueItem
+from filamentry.core.quick_contracts import ForecastRow, QueueItem
 from filamentry.imports.contracts import EstimateState
 from filamentry.planner.accepting.holding import reserved_for
 from filamentry.planner.follow.facts import PlanNow
@@ -24,6 +25,18 @@ from filamentry.planner.problem.eligible import BEFORE, FIT, SLICE, readiness
 from filamentry.planner.problem.room import room_for
 
 router = APIRouter(prefix="/planner/queue", tags=["planner"])
+
+
+class QueueRun(ForecastRow):
+    attempt_id: UUID | None = None
+
+
+class QueueForecast(BaseModel):
+    basis: str
+    next_run_id: UUID | None
+    rows: list[QueueRun]
+    ready: int
+    waiting: int
 
 
 @router.get("/forecast")
@@ -173,7 +186,7 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
         ),
     )
     waiting = readiness(problem, held=held, excluded=excluded)
-    rows: list[ForecastRow] = []
+    rows: list[QueueRun] = []
     for run in copies:
         key = run.run_id
         reason = waiting.get(str(key))
@@ -197,9 +210,10 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
                 duration = scheduled[key].duration_s
 
         rows.append(
-            ForecastRow(
+            QueueRun(
                 item_id=item_id(run),
                 run_id=key,
+                attempt_id=run.attempt.attempt_id if run.attempt else None,
                 state=state,
                 reasons=[reason] if reason else [],
                 duration_s=duration,
@@ -217,7 +231,7 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
                 continue
 
             rows.append(
-                ForecastRow(
+                QueueRun(
                     item_id=item.item_id,
                     run_id=run_id,
                     state=item.state if terminal else "waiting",
@@ -233,7 +247,7 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
             continue
 
         rows.append(
-            ForecastRow(
+            QueueRun(
                 item_id=item.item_id,
                 run_id=None,
                 state=item.state if terminal else "waiting",

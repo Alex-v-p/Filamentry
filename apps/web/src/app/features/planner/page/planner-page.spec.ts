@@ -100,7 +100,7 @@ describe('PlannerPage', () => {
     ['Started', 'started'],
     ['Done', 'good'],
     ['Failed', 'failed'],
-  ])('records %s in one tap without a schedule', async (label, action) => {
+  ])('passes %s to the result controller in one tap without a schedule', async (label, action) => {
     const { forecast } = makeQuickFixtures();
     const run = forecast.next_run_id!;
 
@@ -137,6 +137,54 @@ describe('PlannerPage', () => {
       },
     ]);
     http.expectNone('/api/v1/planner/calculations');
+  });
+
+  it.each([
+    ['Done', 'good', 'running'],
+    ['Failed', 'failed', 'running'],
+    ['Done', 'good', 'waiting'],
+  ])('passes %s to the existing print (%s, %s) before the next ready plate', async (label, action, state) => {
+    const { forecast } = makeQuickFixtures();
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush({
+      ...forecast,
+      rows: [
+        forecast.rows[0],
+        {
+          ...forecast.rows[0],
+          run_id: 'earlier-run',
+          state,
+          reasons: state === 'waiting' ? ['Result still open.'] : [],
+          attempt_id: 'started-print',
+        },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    expect(buttons.some((one) => one.textContent?.trim() === 'Started')).toBe(false);
+    buttons.find((one) => one.textContent?.trim() === label)!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(port.calls).toEqual([{ input: { use: 'confirm', printId: 'started-print' }, action }]);
+  });
+
+  it('asks to refresh a running row with no print ID instead of logging it again', async () => {
+    const { forecast } = makeQuickFixtures();
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush({
+      ...forecast,
+      rows: [{ ...forecast.rows[0], state: 'running', attempt_id: null }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(text()).toContain('Couldn’t find this print');
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    expect(buttons.some((one) => one.textContent?.trim() === 'Done')).toBe(false);
+    buttons.find((one) => one.textContent?.trim() === 'Refresh queue')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
+    expect(port.calls).toEqual([]);
   });
 
   it.each([

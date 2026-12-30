@@ -57,7 +57,10 @@
 
           <p class="s">Done records {{ doneText() }}.</p>
 
-          @if (!card.plateId) {
+          @if (!card.attempt && (card.row.state === 'running' || card.row.reasons.includes('Result still open.'))) {
+            <p>Couldn’t find this print. Refresh the queue before recording its result.</p>
+            <button appButton (click)="forecast.reload()">Refresh queue</button>
+          } @else if (!card.plateId && !card.attempt) {
             <p>Check the project before recording this print. The plate name is missing.</p>
           } @else {
             <div class="row wrap g8">

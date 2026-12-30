@@ -367,6 +367,7 @@ def _save_plate(
     for part_id, answer in given.items():
         ref = on_plate[part_id]
         row = checks.answers[run.id].get(part_id)
+        was_failed = row is not None and row.answer == FitCheckAnswer.DOES_NOT_FIT
         is_new = row is None or row.answer != answer or row.note != plate.note
 
         if row is None:
@@ -376,6 +377,11 @@ def _save_plate(
             session.add(row)
 
         fails = answer is FitCheckAnswer.DOES_NOT_FIT
+        if fails and not was_failed:
+            figures = checks.names.plates.get(run.plate_id)
+            row.failed_estimate_id = figures.estimate_id if figures is not None else None
+        elif not fails:
+            row.failed_estimate_id = None
         row.revision_id = ref.revision_id
         row.answer = answer
         row.reason = plate.reason if fails else None

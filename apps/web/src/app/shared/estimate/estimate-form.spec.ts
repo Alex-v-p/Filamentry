@@ -31,6 +31,15 @@ describe('EstimateForm', () => {
     await fixture.whenStable();
   }
 
+  it.each(['1.234 g', '1.234 grams', '1.234 g.', '1,234 GRAM.', '1.234grams.'])(
+    'keeps milligrams when entering %s',
+    async (value) => {
+      await type('Grams of Black PETG', value);
+      const [estimate] = fixture.componentInstance.read()!;
+      expect(estimate.channels[0].grams).toBe('1.234');
+    },
+  );
+
   it('keeps an empty field unknown, never 0', async () => {
     await type('Grams of Black PETG', '12,5');
     await type('Minutes', '90');

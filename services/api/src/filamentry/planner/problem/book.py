@@ -55,8 +55,9 @@ from filamentry.planner.schemas_draft import (
     RemovedChange,
     SpoolChange,
 )
+from filamentry.printer import attempts
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import AttemptState, AttemptSummary, SourceKind
+from filamentry.printer.contracts import AttemptState, AttemptSummary, OwnerResult, SourceKind
 
 
 class Stage(StrEnum):
@@ -622,6 +623,12 @@ class BookReader:
         if attempt.state is AttemptState.RUNNING:
             return Stage.PRINTING
 
+        # A printer report alone is not the owner's verdict. Grams can come later.
+        if not attempt.usage_confirmed and attempt.state is AttemptState.FAILED:
+            recorded = attempts.get_attempt(self._session, attempt.attempt_id)
+            if recorded.owner_result == OwnerResult.FAILED:
+                return Stage.NOT_GOOD
+
         if not attempt.usage_confirmed or attempt.state is AttemptState.ENDED_UNKNOWN:
             return Stage.TO_CONFIRM
 
@@ -700,6 +707,8 @@ class BookReader:
             kept_as.get(one.revision_id, one.revision_id) for one in answers
         }
         planned_with = self._planned_estimates.get(retry_of_id)
+        if planned_with is None and answers:
+            planned_with = min(answers, key=lambda one: (one.created_at, one.id)).failed_estimate_id
         has_new_figures = (
             plate is not None
             and planned_with is not None

@@ -5,9 +5,12 @@ from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 
-from filamentry.planner.engine.matching import is_accepted, same_text
+from filamentry.planner.engine.matching import same_text
+from filamentry.planner.engine.material import Fit, Need, check_fit
+from filamentry.planner.engine.meter import Meter
+from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.run_rules import can_print, order_pairs
-from filamentry.planner.engine.types import GateState, PlanningProblem, Run, Spool, SpoolPin
+from filamentry.planner.engine.types import GateState, HeldLine, PlanningProblem, Run, Spool, SpoolPin
 
 type Pins = Mapping[tuple[str, int], SpoolPin]
 type Holds = Mapping[tuple[str, int, str], Decimal]
@@ -159,11 +162,15 @@ def eligible_problem(
     return eligible, waiting
 
 
-def _free(spool: Spool) -> Decimal | None:
+def _with_holds(spool: Spool, lines: list[HeldLine]) -> Spool:
+    """Only each hold's own run can use it. New allocations share the free balance."""
     if spool.available_g is None:
-        return None
+        return spool
 
-    return spool.available_g if spool.new_g is None else min(spool.available_g, spool.new_g)
+    free = spool.available_g if spool.new_g is None else min(spool.available_g, spool.new_g)
+    free = max(Decimal(0), free)
+    total = free + sum((line.grams for line in lines), Decimal(0))
+    return replace(spool, available_g=total, new_g=free, held=tuple(lines))
 
 
 def readiness(
@@ -172,49 +179,32 @@ def readiness(
     held: Holds | None = None,
     excluded: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """A read-only check in queue order. Never borrow another plate's accepted hold.
-
-    The caller supplies free stock *after* holds. Only the matching channel may reuse its
-    own hold. Commit the trial deduction only if all channels fit on distinct spools.
-    """
+    """Keep queue priority while letting the engine reconsider earlier spool choices."""
     eligible, waiting = eligible_problem(problem, excluded)
-    pins = {(p.run_id, p.channel): p for p in eligible.spool_pins}
-    free = {s.id: _free(s) for s in problem.spools}
-    reserved = held or {}
     completed = {run.run_id for run in problem.completed}
     for edge in eligible.dependencies:
         if edge.before not in completed:
             waiting[edge.after] = BEFORE
 
+    by_spool: defaultdict[str, list[HeldLine]] = defaultdict(list)
+    for (run_id, channel, spool_id), grams in (held or {}).items():
+        by_spool[spool_id].append(HeldLine(run_id, channel, grams))
+
+    spools = tuple(_with_holds(s, by_spool[s.id]) for s in eligible.spools)
+    prepared = Prepared(replace(eligible, spools=spools))
+    meter = Meter(problem.budget.max_steps)
+    ready: list[Need] = []
     for run in eligible.runs:
         if run.id in waiting:
             continue
 
-        trial: dict[str, Decimal] = {}
-        for need in run.channels:
-            amount = need.reserve_g
-            if not amount:
-                continue
-
-            pin = pins.get((run.id, need.channel))
-            candidates = sorted(
-                problem.spools,
-                key=lambda spool: (run.id, need.channel, spool.id) not in reserved,
-            )
-            for spool in candidates:
-                if spool.id in trial or not spool.material or not is_accepted(spool, need, pin):
-                    continue
-
-                own = reserved.get((run.id, need.channel, spool.id), Decimal(0))
-                left = free[spool.id]
-                extra = max(Decimal(0), amount - own)
-                if left is not None and left >= extra:
-                    trial[spool.id] = left - extra
-                    break
-            else:
-                waiting[run.id] = STOCK
-                break
+        trial = ready + prepared.needs([run.id])
+        fit = check_fit(trial, prepared.capacities, meter)
+        if fit is Fit.FITS:
+            ready = trial
+        elif fit is Fit.IMPOSSIBLE:
+            waiting[run.id] = STOCK
         else:
-            free.update(trial)
+            waiting[run.id] = "Couldn’t check the spool choices. Try again."
 
     return waiting
