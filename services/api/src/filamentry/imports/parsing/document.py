@@ -13,7 +13,7 @@ from filamentry.imports.parsing.gcode import read_gcode
 from filamentry.imports.parsing.geometry import describe_geometry, measure_groups
 from filamentry.imports.parsing.holes import find_holes
 from filamentry.imports.parsing.objects import Item, group_objects
-from filamentry.imports.parsing.plates import PlateSources, build_plate
+from filamentry.imports.parsing.plates import PlateSources, build_plate, estimate_problems
 from filamentry.imports.parsing.preview import PreviewNode, build_preview, placed, write_glb
 from filamentry.imports.parsing.reader import PREVIEW_NAME, THUMBNAIL_NAME
 from filamentry.imports.parsing.scene import Instance, ShapeLabel, TooComplex
@@ -180,10 +180,10 @@ def _gcode(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
         bed_type=summary.bed_type,
         layer_height_mm=summary.layer_height_mm,
         estimate_tool=summary.tool if summary.has_estimate else None,
+        problems=tuple(estimate_problems(plate, label="plate 1")),
     )
-    thumbnails = [summary.thumbnail] if summary.thumbnail else []
 
-    return _with_pictures(parsed, [], thumbnails, output_dir, limits)
+    return _with_pictures(parsed, [], list(summary.thumbnails), output_dir, limits)
 
 
 def _with_pictures(

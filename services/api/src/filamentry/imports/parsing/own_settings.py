@@ -22,13 +22,16 @@ class OwnSettings:
 
     layout: ModelSettings
     # By the place of the object in the file, from 1.
-    profiles: dict[int, str]
-    ranges: dict[int, str]
+    profiles: dict[int, str] | None
+    ranges: dict[int, str] | None
     numbers: dict[str, int] = field(default_factory=dict)
     # The filament slots in the paint of each object.
     painted_slots: dict[str, set[int]] = field(default_factory=dict)
 
-    def profile(self, object_id: str) -> str:
+    def profile(self, object_id: str) -> str | None:
+        if self.profiles is None:
+            return None
+
         return self.profiles.get(self.numbers.get(object_id, 0), NONE)
 
 

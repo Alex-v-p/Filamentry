@@ -1,6 +1,7 @@
 """Reads a 3MF package: meshes, plate layout, slice results and embedded pictures."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from filamentry.imports.parsing.archive import Archive
@@ -8,6 +9,9 @@ from filamentry.imports.parsing.assembled import label_shapes
 from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
+    MODEL_SETTINGS,
+    PROJECT_SETTINGS,
+    SLICE_INFO,
     ModelSettings,
     ProjectSettings,
     SliceInfo,
@@ -25,6 +29,7 @@ from filamentry.imports.parsing.model3mf import (
 )
 from filamentry.imports.parsing.moments import save_date
 from filamentry.imports.parsing.objects import Item, Objects, group_objects
+from filamentry.imports.parsing.orca_names import HEIGHT_PROFILES, HEIGHT_RANGES
 from filamentry.imports.parsing.own_settings import (
     OwnSettings,
     object_numbers,
@@ -37,7 +42,7 @@ from filamentry.imports.parsing.plate_settings import (
     read_height_profiles,
     read_height_ranges,
 )
-from filamentry.imports.parsing.plates import PlateSources, build_plate
+from filamentry.imports.parsing.plates import PlateSources, build_plate, estimate_problems
 from filamentry.imports.parsing.safe_xml import XmlBudget, stream_xml
 from filamentry.imports.parsing.scene import Instance, TooComplex
 from filamentry.imports.parsing.thumbnail import MAX_SOURCE_BYTES
@@ -51,9 +56,10 @@ from filamentry.imports.parsing.types import (
 
 _DEFAULT_ROOT = "3D/3dmodel.model"
 _RELATIONSHIPS = "_rels/.rels"
-_PLATE_GCODE = re.compile(r"Metadata/plate_(\d{1,4})\.gcode")
+_PLATE_GCODE = re.compile(r"Metadata/plate_(\d{1,4})\.gcode", re.IGNORECASE)
 # A part that can't be unpacked. Its commands, if any, stay unknown.
 _DAMAGED = frozenset({"damaged_file"})
+_UNREADABLE_METADATA = _DAMAGED | {"damaged_xml"}
 _METADATA_NAMES = {
     "Title": "title",
     "Designer": "designer",
@@ -82,6 +88,34 @@ THUMBNAIL_SKIPPED = ParseProblem(
 )
 
 
+def _optional_metadata[T](
+    archive: Archive,
+    part: str,
+    read: Callable[[], T],
+    fallback: T,
+    problems: list[ParseProblem],
+) -> T:
+    if part not in archive:
+        return fallback
+
+    try:
+        result = read()
+    except ParseRefused as refused:
+        if refused.code not in _UNREADABLE_METADATA:
+            raise
+    else:
+        if result is not None:
+            return result
+
+    problems.append(
+        ParseProblem(
+            code="slicer_metadata_skipped",
+            message=f"The slicer information in {part} could not be read.",
+        )
+    )
+    return fallback
+
+
 def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None, bool]:
     """The root model part and the package thumbnail, as named by ``_rels/.rels``.
 
@@ -100,10 +134,10 @@ def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None
         kind = attributes.get("Type", "")
 
         if kind.endswith("/3dmodel") and root is None:
-            root = resolve_part("", attributes.get("Target", ""))
+            root = resolve_part(archive, "", attributes.get("Target", ""))
         elif kind.endswith("/metadata/thumbnail"):
             try:
-                thumbnail = resolve_part("", attributes.get("Target", ""))
+                thumbnail = resolve_part(archive, "", attributes.get("Target", ""))
             except ParseRefused:
                 unusable = True
 
@@ -114,22 +148,34 @@ def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None
     return root or _DEFAULT_ROOT, thumbnail, unusable
 
 
+def _plate_key(plate_id: str) -> str:
+    """Match the storage rule for zero padding while keeping the original label."""
+    return plate_id.lstrip("0") or "0"
+
+
 def _gcode_members(archive: Archive, layout: ModelSettings) -> dict[str, str]:
     """Plate id to G-code member, by the layout's own reference first."""
     members: dict[str, str] = {}
+    claimed: set[str] = set()
 
     for plate in layout.plates:
-        if plate.gcode_file:
-            name = resolve_part("", plate.gcode_file)
+        key = _plate_key(plate.plate_id)
+        if plate.gcode_file and key not in claimed:
+            name = resolve_part(archive, "", plate.gcode_file)
 
             if name in archive:
                 members[plate.plate_id] = name
+                claimed.add(key)
 
     for name in archive.names():
         match = _PLATE_GCODE.fullmatch(name)
 
         if match and name not in members.values() and len(members) < MAX_PLATES:
-            members.setdefault(match.group(1), name)
+            plate_id = match.group(1)
+            key = _plate_key(plate_id)
+            if key not in claimed:
+                members[plate_id] = name
+                claimed.add(key)
 
     return members
 
@@ -175,7 +221,7 @@ def _plate_sources(
     sources: dict[str, PlateSources] = {}
 
     def of(plate_id: str) -> PlateSources:
-        return sources.setdefault(plate_id, PlateSources(plate_id))
+        return sources.setdefault(_plate_key(plate_id), PlateSources(plate_id))
 
     for plate in layout.plates:
         of(plate.plate_id).layout = plate
@@ -210,19 +256,19 @@ def _assign_objects(
 
     objects = group_objects(items)
 
-    for plate_id, source in sources.items():
+    for key, source in sources.items():
         if named_only:
             names = source.entry.object_names if source.entry else []
             numbers = [objects.number_of(name, 0) for name in names if name]
             source.items = [number for number in numbers if number is not None]
         else:
-            instances = from_layout.get(plate_id, [])
+            instances = from_layout.get(key, [])
             numbers = [objects.number_of(*instance) for instance in instances]
             source.items = [number for number in numbers if number is not None]
             object_ids = {object_id for object_id, _ in instances}
             source.used_slots = used_slots(own.layout, object_ids, own.painted_slots)
 
-            if has_settings:
+            if has_settings and own.ranges is not None:
                 ranges = {own.ranges.get(own.numbers.get(one, 0), "") for one in object_ids}
                 source.height_ranges = " | ".join(sorted(ranges - {""})) or NONE
 
@@ -292,16 +338,35 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     """``file_name`` only decides what the file is when it holds no sliced plate."""
     budget = XmlBudget(limits)
     root, declared_thumbnail, unusable_thumbnail = _relationships(archive, budget)
-    layout = read_model_settings(archive, budget)
-    info = read_slice_info(archive, budget)
-    found_settings = read_project_settings(archive)
+    problems: list[ParseProblem] = []
+    layout = _optional_metadata(
+        archive,
+        MODEL_SETTINGS,
+        lambda: read_model_settings(archive, budget),
+        ModelSettings(),
+        problems,
+    )
+    info = _optional_metadata(
+        archive, SLICE_INFO, lambda: read_slice_info(archive, budget), SliceInfo(), problems
+    )
+    found_settings = _optional_metadata(
+        archive, PROJECT_SETTINGS, lambda: read_project_settings(archive), None, problems
+    )
+    for part, incomplete in ((MODEL_SETTINGS, layout.incomplete), (SLICE_INFO, info.incomplete)):
+        if incomplete:
+            problems.append(
+                ParseProblem(
+                    code="slicer_metadata_skipped",
+                    message=f"Some plate details in {part} could not be matched.",
+                )
+            )
+
     settings = found_settings or ProjectSettings()
     members = _gcode_members(archive, layout)
 
     if root not in archive and not (layout.plates or info.entries or members):
         raise ParseRefused("unsupported_file", "This archive does not hold a 3D model or a slice.")
 
-    problems: list[ParseProblem] = []
     model: Model | None = None
     assembly = Assembly([], [], [])
     groups: dict[int, GroupShape] = {}
@@ -320,8 +385,16 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     sources = _plate_sources(layout, info, gcodes)
     own = OwnSettings(
         layout,
-        read_height_profiles(archive),
-        read_height_ranges(archive, budget),
+        _optional_metadata(
+            archive, HEIGHT_PROFILES, lambda: read_height_profiles(archive), None, problems
+        )
+        if HEIGHT_PROFILES in archive
+        else {},
+        _optional_metadata(
+            archive, HEIGHT_RANGES, lambda: read_height_ranges(archive, budget), None, problems
+        )
+        if HEIGHT_RANGES in archive
+        else {},
         object_numbers(assembly),
         slots_in_paint(assembly),
     )
@@ -332,6 +405,19 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
 
     objects = _assign_objects(sources, items, own, found_settings is not None)
     plates = tuple(build_plate(source, settings, objects) for source in sources.values())
+    for plate, source in zip(plates, sources.values(), strict=True):
+        plate_id = plate.slicer_plate_id
+        label = f"plate {plate_id}" if plate_id.isascii() and plate_id.isdecimal() else "this plate"
+        if source.entry or (source.gcode and (source.gcode.is_sliced or source.gcode.has_estimate)):
+            problems.extend(estimate_problems(plate, label=label))
+        if source.gcode and source.gcode.is_cut_off:
+            problems.append(
+                ParseProblem(
+                    code="slicer_toolpath_unchecked",
+                    message=f"The G-code for {label} could not be checked in full.",
+                )
+            )
+
     geometry = describe_geometry(instances, groups, model.unit if model else None)
 
     if instances:
@@ -339,8 +425,8 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         shaped = [number for number in range(len(assembly.item_keys)) if number in groups]
         object_keys = dict(zip(shaped, objects.keys, strict=True))
         plate_of = {
-            shaped[number]: plate_id
-            for plate_id, source in reversed(sources.items())
+            shaped[number]: source.plate_id
+            for source in reversed(sources.values())
             for number in source.items
         }
         instances = label_shapes(
@@ -356,10 +442,13 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         for plate in plates
     )
     slice_nozzle = next((e.nozzle_mm for e in info.entries if e.nozzle_mm), None)
+    estimate_tool = info.tool
+    if gcode and gcode.tool and (estimate_tool is None or estimate_tool.startswith("Slicer ")):
+        estimate_tool = gcode.tool
 
     plate_ids = [plate.slicer_plate_id for plate in plates]
     thumbnails, skipped_thumbnail = _thumbnails(archive, declared_thumbnail, plate_ids)
-    thumbnails += [s.gcode.thumbnail for s in sources.values() if s.gcode and s.gcode.thumbnail]
+    thumbnails += [picture for summary in gcodes.values() for picture in summary.thumbnails]
 
     if unusable_thumbnail or skipped_thumbnail:
         problems.append(THUMBNAIL_SKIPPED)
@@ -381,7 +470,7 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         layer_height_mm=settings.layer_height_mm or (gcode.layer_height_mm if gcode else None),
         authoring_tool=model.metadata.get("Application") if model else None,
         # A settings header alone does not mean that anything was estimated.
-        estimate_tool=(info.tool or (gcode.tool if gcode else None)) if estimated else None,
+        estimate_tool=estimate_tool if estimated else None,
         metadata=_metadata(model),
         problems=tuple(problems),
     )

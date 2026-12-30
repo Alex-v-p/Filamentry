@@ -255,18 +255,19 @@ def _run_child(
     isolation.hide_this_process()
     _warn_once_without_sandbox()
 
-    with tempfile.TemporaryFile() as answer_file:
-        process = subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
-            _child_command(),
-            stdin=subprocess.PIPE,
-            stdout=answer_file,
-            stderr=subprocess.DEVNULL,
-            env=_child_environment(),
-            start_new_session=True,
-        )
-
+    answer = bytearray()
+    with subprocess.Popen(  # noqa: S603 - fixed command, the job travels on stdin
+        _child_command(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=_child_environment(),
+        start_new_session=True,
+    ) as process:
         try:
-            finished = _send_and_wait(process, json.dumps(job).encode(), timeout_s, while_waiting)
+            finished = _send_and_wait(
+                process, json.dumps(job).encode(), timeout_s, while_waiting, answer=answer
+            )
         finally:
             _kill_group(process)
 
@@ -278,9 +279,6 @@ def _run_child(
         if process.returncode == -signal.SIGXCPU:
             raise ParseRefused("took_too_long", "Reading this file took too long.")
 
-        answer_file.seek(0)
-        answer = answer_file.read(_MAX_ANSWER_BYTES)
-
     return _decode_answer(process.returncode, answer)
 
 
@@ -289,25 +287,65 @@ def _send_and_wait(
     job: bytes,
     timeout_s: int,
     while_waiting: Callable[[], None],
+    *,
+    answer: bytearray | None = None,
 ) -> bool:
-    """Whether the reader ended in time. It is not reaped yet, so its group id stays its own."""
+    """Wait for the reader, draining a bounded answer when stdout is piped."""
     # A reader that died at once is judged by its exit code.
     if process.stdin is not None:
         with contextlib.suppress(BrokenPipeError):
             process.stdin.write(job)
+        with contextlib.suppress(BrokenPipeError):
             process.stdin.close()
 
     descriptor = os.pidfd_open(process.pid)
     deadline = time.monotonic() + timeout_s
+    next_check = time.monotonic() + _WAIT_STEP_S
+    watching = [descriptor]
+    stdout = None
+    if answer is not None and process.stdout is not None:
+        stdout = process.stdout.fileno()
+        os.set_blocking(stdout, False)
+        watching.append(stdout)
 
     try:
-        while (time_left := deadline - time.monotonic()) > 0:
-            ended, _, _ = select.select([descriptor], [], [], min(time_left, _WAIT_STEP_S))
+        while (now := time.monotonic()) < deadline:
+            ready, _, _ = select.select(watching, [], [], max(0, min(deadline, next_check) - now))
+            ended = descriptor in ready
+            if (
+                answer is not None
+                and stdout is not None
+                and (stdout in ready or (ended and stdout in watching))
+            ):
+                # Once the reader ends, drain what is already in the pipe without waiting for
+                # descendants that may still have it open. The caller kills the group next.
+                while True:
+                    remaining = _MAX_ANSWER_BYTES - len(answer)
+                    try:
+                        chunk = os.read(stdout, min(64 * 1024, remaining + 1))
+                    except BlockingIOError:
+                        break
 
+                    if not chunk:
+                        watching.remove(stdout)
+                        break
+                    if len(chunk) > remaining:
+                        raise ParseRefused(
+                            "reader_answer_too_large",
+                            "This file describes more information than the reader can return.",
+                        )
+
+                    answer.extend(chunk)
+                    if not ended:
+                        break
+
+            # Keep the child unreaped until its process group has been ended.
             if ended:
                 return True
 
-            while_waiting()
+            if time.monotonic() >= next_check:
+                while_waiting()
+                next_check = time.monotonic() + _WAIT_STEP_S
     finally:
         os.close(descriptor)
 
@@ -333,7 +371,7 @@ def _parsed(answer: object) -> ParsedFile:
         raise _crashed() from None
 
 
-def _decode_answer(return_code: int, answer: bytes) -> object:
+def _decode_answer(return_code: int, answer: bytes | bytearray) -> object:
     crashed = _crashed()
 
     if return_code != 0:
