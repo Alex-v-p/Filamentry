@@ -487,9 +487,14 @@ def test_replacing_the_figures_after_a_failed_fit_releases_only_the_retry(
     page = fit_checks.open_checks(session, scene.plates["01"])
     [plate] = [p for p in page.plates if p.plate.run_id == scene.runs["01"]]
     answer = FitAnswers.model_validate(
-        {"plates": [{"run_id": scene.runs["01"], "parts": [
-            {"part_id": plate.parts[0].part_id, "answer": "does_not_fit"}
-        ]}]}
+        {
+            "plates": [
+                {
+                    "run_id": scene.runs["01"],
+                    "parts": [{"part_id": plate.parts[0].part_id, "answer": "does_not_fit"}],
+                }
+            ]
+        }
     )
     fit_checks.save_answers(session, OWNER, answer)
     keep_retries(session)
@@ -550,7 +555,9 @@ def test_outside_print_without_an_end_does_not_get_a_copy_or_future_times(
 
 @pytest.mark.postgres
 @pytest.mark.usefixtures("client")
-@pytest.mark.parametrize(("observed", "marked_outside"), [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    ("observed", "marked_outside"), [(False, False), (True, False), (True, True)]
+)
 def test_a_matching_filename_alone_keeps_the_print_independent(
     session: Session,
     session_factory: sessionmaker[Session],

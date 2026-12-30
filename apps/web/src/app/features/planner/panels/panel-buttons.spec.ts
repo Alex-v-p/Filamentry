@@ -91,7 +91,11 @@ describe('panelButtons', () => {
 
   it('lets the owner decide about a filename match even without an end time', () => {
     const view = panel('end_unknown', { attempt_id: 'a', facts: { filename_match: true } });
-    expect(texts(view)).toEqual(['Enter when it ends', 'Link to a plate', 'Leave it out of the plan']);
+    expect(texts(view)).toEqual([
+      'Enter when it ends',
+      'Link to a plate',
+      'Leave it out of the plan',
+    ]);
     expect(texts({ ...view, facts: {} })).toEqual(['Enter when it ends']);
   });
 });

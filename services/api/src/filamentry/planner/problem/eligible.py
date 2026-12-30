@@ -10,7 +10,14 @@ from filamentry.planner.engine.material import Fit, Need, check_fit
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.engine.prepare import Prepared
 from filamentry.planner.engine.run_rules import can_print, order_pairs
-from filamentry.planner.engine.types import GateState, HeldLine, PlanningProblem, Run, Spool, SpoolPin
+from filamentry.planner.engine.types import (
+    GateState,
+    HeldLine,
+    PlanningProblem,
+    Run,
+    Spool,
+    SpoolPin,
+)
 
 type Pins = Mapping[tuple[str, int], SpoolPin]
 type Holds = Mapping[tuple[str, int, str], Decimal]

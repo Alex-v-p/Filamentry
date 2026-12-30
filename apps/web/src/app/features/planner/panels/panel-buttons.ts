@@ -75,7 +75,11 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     case 'end_unknown':
       return attemptId
         ? [
-            { text: 'Enter when it ends', command: { kind: 'enter_end', attemptId }, primary: true },
+            {
+              text: 'Enter when it ends',
+              command: { kind: 'enter_end', attemptId },
+              primary: true,
+            },
             ...(panel.facts['filename_match'] ? outside : []),
           ]
         : [];
