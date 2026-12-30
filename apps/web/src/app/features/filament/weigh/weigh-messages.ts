@@ -1,6 +1,7 @@
 /** What the toast says after a weighing was stored. */
 import type { WeighResult } from '../data/filament-types';
-import { onSpoolText, roundedGrams } from '../text/amount-text';
+import { exactGrams, onSpoolText, roundedGrams } from '../text/amount-text';
+import { SCALE_WEIGHT, readGrams } from './grams-entry';
 
 export interface SavedMessage {
   text: string;
@@ -17,10 +18,12 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
   const left = onSpoolText(result.after);
   const message = (text: string): SavedMessage => ({ text, asksEmptyWeight: false });
   const alreadyConfirmed = result.saved_with && result.saved_with.used_g === null;
+  const gross = readGrams(typedGrams, SCALE_WEIGHT).value;
+  const saved = gross === null ? 'Reading saved' : `${exactGrams(gross)} saved`;
 
   if (result.not_counted === 'empty_weight_unknown') {
     return {
-      text: `${name}: ${typedGrams} g saved · Empty weight unknown. Stock unchanged.`,
+      text: `${name}: ${saved} · Empty weight unknown. Stock unchanged.`,
       asksEmptyWeight: true,
     };
   }
@@ -28,7 +31,7 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
   if (result.not_counted === 'order_unknown') {
     const amount = left.replace(/^At most/, 'at most');
 
-    return message(`${name}: ${typedGrams} g saved · Timing uncertain. Still ${amount}.`);
+    return message(`${name}: ${saved} · Timing uncertain. Still ${amount}.`);
   }
 
   if (result.not_counted === 'undone') {
@@ -36,7 +39,7 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
   }
 
   if (result.not_counted) {
-    return message(`${name}: ${typedGrams} g saved · Below empty weight. Stock unchanged.`);
+    return message(`${name}: ${saved} · Below empty weight. Stock unchanged.`);
   }
 
   if (alreadyConfirmed) {

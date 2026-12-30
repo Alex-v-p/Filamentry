@@ -2,6 +2,7 @@ import { TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { SpoolChanges } from '../forms/spool-changes';
+import { amount } from '../text/test-amounts';
 
 import { WeighPanelPage, cleanUpWeighing, setUpWeighing } from './weigh-panel-testing';
 import { preview, print, result } from './weigh-testing';
@@ -80,15 +81,32 @@ describe('WeighPanel', () => {
     expect(page.saves()).toHaveLength(0);
 
     await page.answerFacts('200');
-    await page.weigh('600', preview({ reading_net_g: '400' }));
+    const stock = (grams: string) =>
+      amount({ net_g: grams, free_g: grams, new_plates_g: grams, expected_left_g: grams });
+    const reading = {
+      before: stock('403'),
+      after: stock('400'),
+      reading_net_g: '400',
+      plan: null,
+    };
+    await page.weigh('600', preview({ ...reading, holds: [] }));
+    expect(page.element.textContent).toContain('Empty spool · 200 g');
+    expect(page.element.querySelector('[role="status"] .t1')?.textContent).toContain('400 g');
     await page.press('Save weight');
-    expect(page.save().request.body).toMatchObject({
+    const save = page.save();
+    expect(save.request.body).toMatchObject({
       gross_g: '600',
       tare_g: null,
       weight_only: true,
       retain_uncounted: true,
+      use_for_print: false,
     });
     expect(page.weight.hasAttribute('aria-invalid')).toBe(false);
+    save.flush(result(reading));
+    await page.settle();
+    expect(page.finished).toBe(1);
+    expect(page.saves()).toHaveLength(0);
+    page.http.expectNone(({ method, url }) => method === 'POST' && url.endsWith('/apply'));
   });
 
   it('reports the stored weighing and is done', async () => {

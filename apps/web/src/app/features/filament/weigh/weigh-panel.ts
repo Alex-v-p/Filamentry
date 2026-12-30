@@ -34,6 +34,7 @@ import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { SpoolChanges } from '../forms/spool-changes';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
 import { ApplyMeasurement, UsageOffer, usageOffer } from './apply-reading';
+import { SCALE_WEIGHT, readGrams } from './grams-entry';
 import { UndoFilamentEntry } from './undo-entry';
 import { AfterWeighing } from './weigh-after-save';
 import { WeighForm, createWeighForm, emptyValues } from './weigh-form';
@@ -341,7 +342,19 @@ export class WeighPanel implements OnInit {
     form.fields.isHeavierRight().value.set(false);
 
     if (field === 'weight') {
-      if (!form.values().weight.trim()) {
+      const { weight, when } = form.values();
+      const { running, entered } = this.state.question.shown();
+      // Replacing a selection skips the empty input event. Once the question is
+      // gone its answer only belongs to the original reading.
+      const grams = readGrams(weight, SCALE_WEIGHT).value;
+      const replaced =
+        when &&
+        when.value !== 'not_sure' &&
+        !running &&
+        entered &&
+        grams !== null &&
+        grams !== readGrams(entered.weight, SCALE_WEIGHT).value;
+      if (!weight.trim() || replaced) {
         this.state.answers.forget();
       }
       this.state.isChecked.set(false);

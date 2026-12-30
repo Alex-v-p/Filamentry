@@ -110,6 +110,37 @@ describe('the answers of the weigh panel', () => {
       });
     });
 
+    it('never applies a hidden Before answer to a replacement reading saved immediately', async () => {
+      await answerFor(X, 0);
+      await refresh();
+      await page.answerPreview(preview({ prints: [] }));
+      expect(page.radios).toHaveLength(0);
+
+      // Replacing a selection on a phone need not send an empty input event.
+      page.enter('332');
+      await page.pressEnter();
+      expect(page.save().request.body).toMatchObject({
+        gross_g: '332',
+        when: null,
+        seen_attempt_id: null,
+        seen_attempt_ids: [],
+      });
+    });
+
+    it('keeps the settled timing when only the decimal formatting changes', async () => {
+      await answerFor(X, 0);
+      await refresh();
+      await page.answerPreview(preview({ prints: [] }));
+      await page.type('356.000');
+      page.enter('356,00');
+      await page.pressEnter();
+      expect(page.save().request.body).toMatchObject({
+        gross_g: '356',
+        when: 'before',
+        seen_attempt_id: X.attempt_id,
+      });
+    });
+
     it.each(['Weigh again', 'clear'])(
       'forgets Before on a fresh reading via %s',
       async (action) => {
@@ -245,6 +276,20 @@ describe('the answers of the weigh panel', () => {
         seen_attempt_id: X.attempt_id,
         retain_uncounted: true,
         weight_only: true,
+      });
+    });
+
+    it('does not turn a correction into counted stock after the print disappears', async () => {
+      await answerFor();
+      await refresh();
+      await page.answerPreview(preview({ not_counted: 'order_unknown', after: null }));
+      page.enter('355');
+      await page.pressEnter();
+      expect(page.save().request.body).toMatchObject({
+        gross_g: '355',
+        when: 'not_sure',
+        seen_attempt_id: X.attempt_id,
+        retain_uncounted: true,
       });
     });
 

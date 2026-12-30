@@ -39,6 +39,20 @@ describe('savedMessage', () => {
     );
   });
 
+  it.each(['640,25 grams', '640.25 g'])('shows one unit after saving %s', (typed) => {
+    const raw = result({ not_counted: 'empty_weight_unknown' });
+    expect(savedMessage(raw, typed).text).toBe(
+      'Black B: 640.25 g saved · Empty weight unknown. Stock unchanged.',
+    );
+  });
+
+  it('does not invent a weight when the original text is unavailable', () => {
+    const raw = result({ not_counted: 'empty_weight_unknown' });
+    expect(savedMessage(raw, '').text).toBe(
+      'Black B: Reading saved · Empty weight unknown. Stock unchanged.',
+    );
+  });
+
   it('says that the print was already confirmed, so the weighing stands alone', () => {
     const savedWith = { attempt_id: 'a', name: 'Front hood', used_g: null, is_complete: true };
 
