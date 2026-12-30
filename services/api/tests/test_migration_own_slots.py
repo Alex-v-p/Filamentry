@@ -30,10 +30,11 @@ from filamentry.spools.contracts import (
     SlotKind,
     UsageLine,
 )
-from filamentry.spools.models import AttemptUsage, SlotInterval
+from filamentry.spools.models import AttemptUsage, SettlementRow, SlotInterval
 from filamentry.spools.print_contracts import KnownContent
 from tests.conftest import API_ROOT
 from tests.filament_scene import Scene, at, empty_scene
+from tests.pushed_ledger import store_pushed_ledger
 
 pytestmark = pytest.mark.postgres
 
@@ -155,6 +156,7 @@ class Before:
     def store_as_before(self) -> None:
         """A print had the ID of the printer itself then, or none."""
         with self.factory.begin() as session:
+            store_pushed_ledger(session)
             session.execute(
                 text(
                     "UPDATE spools_attempts AS used SET printer_id = print.printer_id"
@@ -170,16 +172,44 @@ class Before:
 
         self.upgrade_again()
 
+        # Quick rules: "an update changes no shown amount". The new reader needs
+        # exactly one interpretation marker on pushed settlements. Compare the
+        # entire row, including every pre-existing fact, amount and form.
+        expected = {
+            **rows_before,
+            "spools_settlements": [
+                {**row, "opened_lines": [*row["opened_lines"], {"before_quick": True}]}
+                for row in rows_before["spools_settlements"]
+            ],
+        }
         with self.factory() as session:
-            assert everything(session) == rows_before
+            assert everything(session) == expected
             assert not session.scalar(
                 select(SlotInterval.id).where(SlotInterval.printer_id != OWN_SLOTS).limit(1)
             )
 
+    def load_pushed_prints(self) -> None:
+        # The second pass starts with another slot change made under 0013. Load
+        # its rows as 0c8fa100 wrote them, then use the real upgrade for the
+        # current reader. A new settlement otherwise gets its first marker
+        # during the idempotence check, although 0012 never changed it.
+        with self.factory.begin() as session:
+            store_pushed_ledger(session)
+        command.downgrade(self._config, "0013_trial_uploads")
+        command.upgrade(self._config, "head")
+
     def upgrade_again(self) -> None:
         """Run 0012 on the actual 0011 schema, then restore the columns used by the ORM."""
         command.downgrade(self._config, "0011_storage")
+        # The slot migration itself must still leave all settlements untouched.
+        table = SettlementRow.__table__
+        settlements = select(table).order_by(SettlementRow.attempt_id, SettlementRow.number)
+        with self.factory() as session:
+            original = session.execute(settlements).all()
         command.upgrade(self._config, "0012_own_slots")
+        command.upgrade(self._config, "0013_trial_uploads")
+        with self.factory() as session:
+            assert session.execute(settlements).all() == original
         command.upgrade(self._config, "head")
 
     # --- After it ---
@@ -429,8 +459,12 @@ def test_running_it_twice_changes_nothing(before: Before, with_printer: bool) ->
 
     # Entered since, so it is news about the print that was logged.
     before.says(OWN_SLOTS, 1, "Red", "10:40")
-    free, rows = _new_plates(before), _all_rows(before)
+    free = _new_plates(before)
     assert free["Red"] == 0
+    # Quick rules: "an update changes no shown amount". Check both upgrades.
+    before.load_pushed_prints()
+    assert _new_plates(before) == free
+    rows = _all_rows(before)
 
     before.upgrade_again()
 

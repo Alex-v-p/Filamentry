@@ -165,12 +165,12 @@ def _suggested_usage(
             and estimate is not None
             and claims[estimate.need.channel] == 1
             and estimate.is_current
-            and estimate.provenance is not None
+            and estimate.usage_provenance is not None
         ):
             line = replace(
                 line,
                 grams=estimate.need.grams,
-                provenance=estimate.provenance,
+                provenance=estimate.usage_provenance,
                 waste_missing=estimate.waste_missing,
             )
         elif result is not OwnerResult.GOOD and line.provenance not in (
@@ -295,13 +295,16 @@ def _confirm(
             if (line.spool_id, line.channel) in keys or line.line_id in ids
         )
     if attempt.usage_confirmed:
-        # A blank echoed from a slot question is still unanswered. Only a new
-        # choice can claim it independently of the swap which introduced it.
-        named_without_grams.difference_update(
-            (place.spool_id, place.channel)
-            for place in places.in_print
-            if place.spool_id is not None and place.slot_kind is not None
-        )
+        # A definite swap supplies its own blank row. A logged print can echo it
+        # without the feeder number (the named spool has since left that slot).
+        # When even the swap time is uncertain, explicitly naming its candidate
+        # is independent evidence. An omitted candidate is added only below.
+        for place in places.in_print:
+            if place.spool_id is None or place.slot_kind is None or place.from_uncertain_swap:
+                continue
+            named_without_grams.discard((place.spool_id, place.channel))
+            if results.is_by_hand(attempt):
+                named_without_grams.discard((place.spool_id, None))
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition

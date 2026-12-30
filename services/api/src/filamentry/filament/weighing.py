@@ -397,6 +397,7 @@ class _Weighing:
             corrects_amount=request.corrects_amount,
             note=request.note,
             retain_uncounted=request.retain_uncounted and not request.legacy,
+            gain_checked_by_form=True,
         )
 
     # --- Facts ---

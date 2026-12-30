@@ -302,7 +302,7 @@ def _with_estimate(attempt: Attempt, line: DraftLine) -> DraftLine:
     return replace(
         line,
         grams=known.need.grams,
-        provenance=known.provenance,
+        provenance=known.usage_provenance,
         estimate=known,
         empty_because=None,
     )
@@ -370,7 +370,7 @@ def _loaded_for_plate(
                     None,
                     estimate=estimate,
                     grams=estimate.need.grams if good else None,
-                    provenance=estimate.provenance if good else None,
+                    provenance=estimate.usage_provenance if good else None,
                     empty_because=EmptyBecause.NONE,
                 )
             )
@@ -426,7 +426,8 @@ def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]
             suggested_g=line.grams,
             estimate_g=_estimate_of(line),
             origin=_origin_of(line),
-            provenance=line.provenance or (line.estimate.provenance if line.estimate else None),
+            provenance=line.provenance
+            or (line.estimate.usage_provenance if line.estimate else None),
             line_id=getattr(line.saved, "line_id", None),
             shape_not_checked=line.estimate is not None
             and line.estimate.state is EstimateState.NOT_CONFIRMED,
@@ -465,7 +466,10 @@ def _origin_of(line: DraftLine) -> GramsOrigin | None:
     if line.is_measured:
         return GramsOrigin.MEASURED
 
-    return GramsOrigin.TYPED if line.provenance is Provenance.MANUAL else GramsOrigin.SLICER
+    # Origin answers who supplied the figure. Provenance separately describes
+    # what the ledger can conclude about actual usage.
+    origin = line.estimate.provenance if line.estimate else line.provenance
+    return GramsOrigin.TYPED if origin is Provenance.MANUAL else GramsOrigin.SLICER
 
 
 def _together(attempt: Attempt, line: DraftLine, lines: Sequence[DraftLine]) -> Decimal | None:
@@ -588,7 +592,7 @@ def quick_lines(
                 source = line.provenance or source
             if grams is None and result is OwnerResult.GOOD and line.estimate:
                 grams = _estimate_of(line)
-                source = line.estimate.provenance or source
+                source = line.estimate.usage_provenance or source
         selected.append(
             UsageLine(
                 spool_id,

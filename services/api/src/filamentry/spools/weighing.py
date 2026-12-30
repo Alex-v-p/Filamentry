@@ -67,7 +67,7 @@ def save_with_warning(
     revision = before.spool.stock_revision
     reading = save_reading(session, before.spool, new)
     result = _result(session, before, reading)
-    if new.retain_uncounted:
+    if new.retain_uncounted and not new.gain_checked_by_form:
         _check_heavier(before, result, new, revision)
 
     return reading, result

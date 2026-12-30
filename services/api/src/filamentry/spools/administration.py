@@ -77,6 +77,9 @@ class NewReading:
     saved_with_print: bool = False
     retain_uncounted: bool = False
     override_tokens: tuple[str, ...] = ()
+    # The filament form owns both its rolled-back preview and the corresponding
+    # value-bound gain warning. Direct spool saves use the ledger warning.
+    gain_checked_by_form: bool = False
 
 
 @dataclass(frozen=True)

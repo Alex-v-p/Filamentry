@@ -40,6 +40,17 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
     """``is_draft``: a print that is being logged, of which nothing stays."""
     lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=is_draft))
     saved = _saved(saved_form(session, attempt, editable=True)) if is_counted(attempt) else None
+    proposal = _saved(waiting_form(attempt, editable=True))
+    # A manual start saves the selected channels. It is not a proposed verdict.
+    if (
+        saved is None
+        and is_by_hand(attempt)
+        and attempt.state == AttemptState.RUNNING
+        and not attempt.waiting_because
+        and proposal is not None
+        and proposal.result is None
+    ):
+        saved, proposal = proposal, None
     plate = known_plate(session, attempt.plate_id)
 
     return ResultFormFacts(
@@ -54,7 +65,7 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
         unrecognised_objects=list(plate.unassigned_objects) if plate else [],
         lines=lines,
         same_print=same_print_question(session, attempt),
-        proposal=_saved(waiting_form(attempt, editable=True)),
+        proposal=proposal,
         saved=saved,
         camera_picture=attempt.kept_picture_name is not None,
         can_weigh=not is_draft and not is_counted(attempt),

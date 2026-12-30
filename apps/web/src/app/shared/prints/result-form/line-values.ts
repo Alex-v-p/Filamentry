@@ -335,11 +335,15 @@ function filledIn(
 }
 
 function slicerValue(server: FormLine, grams: string): FilledIn {
+  const source =
+    server.origin === 'typed' || server.provenance === 'predicted'
+      ? 'Plate estimate'
+      : 'Estimated by the slicer';
   const mark = server.shape_not_checked ? '. Shape not checked' : '';
 
   return {
     grams: printGramsText(grams),
-    note: `Estimated by the slicer${mark}`,
+    note: `${source}${mark}`,
     isSlicerValue: true,
   };
 }

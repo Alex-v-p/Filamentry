@@ -34,6 +34,11 @@ class StartEstimate:
     waste_missing: bool = False
 
     @property
+    def usage_provenance(self) -> Provenance | None:
+        """A typed plate figure is still an estimate when adopted as print usage."""
+        return Provenance.PREDICTED if self.provenance is Provenance.MANUAL else self.provenance
+
+    @property
     def is_current(self) -> bool:
         is_known = self.need.grams is not None and self.provenance is not None
 
@@ -73,14 +78,7 @@ def keep(session: Session, attempt: Attempt) -> None:
 
 
 def estimates_of(attempt: Attempt) -> tuple[StartEstimate, ...]:
-    # MANUAL describes who entered a plate figure. Adopting it never makes it an
-    # owner's measurement of actual consumption.
-    return tuple(
-        replace(one, provenance=Provenance.PREDICTED)
-        if one.provenance is Provenance.MANUAL
-        else one
-        for one in _ESTIMATES.validate_python(attempt.start_estimates or ())
-    )
+    return _ESTIMATES.validate_python(attempt.start_estimates or ())
 
 
 def start_grams(attempt: Attempt) -> Decimal | None:
@@ -119,7 +117,7 @@ def with_estimates(
         known = None if line.spool_id is None else estimate_on(stock.get(line.spool_id), estimates)
 
         if known is not None:
-            is_from_it = line.provenance is known.provenance
+            is_from_it = line.provenance is known.usage_provenance
             line = replace(
                 line,
                 estimate_g=known.need.grams,

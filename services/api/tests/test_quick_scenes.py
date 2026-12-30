@@ -15,8 +15,9 @@ from filamentry.planner.plan_models import PlateLinkRow
 from filamentry.planner.problem.build import ask, planner_now
 from filamentry.planner.shelf import Shelf
 from filamentry.printer.models import Attempt
+from filamentry.spools.free_filament_types import HeldAs
 from filamentry.spools.models import WeighIn
-from tests.filament_scene import empty_scene, follow
+from tests.filament_scene import at, empty_scene, follow
 from tests.test_printer_results_support import ATTEMPTS, Workshop, key
 from tests.test_spools_support import hold, reserve
 
@@ -354,17 +355,27 @@ def test_subset_of_two_plates_stays_distinct_from_the_whole_model(phone: Worksho
     )
 
 
+@pytest.mark.parametrize("timed", [True, False])
 @pytest.mark.parametrize("persisted", [False, True])
-def test_removing_retry_keeps_failed_print_and_its_stock(phone: Workshop, persisted: bool) -> None:
+def test_removing_retry_keeps_failed_print_and_its_stock(
+    phone: Workshop, persisted: bool, timed: bool
+) -> None:
     clip(phone)
     item = queue(phone)
     [run] = item["run_ids"]
+    # Quick rule 5, "nothing is booked twice", and the approved plan, "Debit only known
+    # use after the anchor." An untimed failure must instead hold exactly those 6 g.
+    body = {"action": "failed", "lines": [phone.line("Black A", "6")]}
+    if timed:
+        body.update(started_at=at("18:01").isoformat(), ended_at=at("18:40").isoformat())
     failed = phone.client.post(
         f"/api/v1/planner/runs/{run}/record",
         headers=key(),
-        json={"action": "failed", "lines": [phone.line("Black A", "6")]},
+        json=body,
     )
     assert failed.is_success, failed.text
+    before = phone.free("Black A")
+    assert before.new_plates_g == 94
     if persisted:
         with phone.factory.begin() as session:
             keep_retries(session)
@@ -385,7 +396,14 @@ def test_removing_retry_keeps_failed_print_and_its_stock(phone: Workshop, persis
         keep_retries(session)
     [row] = phone.client.get(QUEUE + "/forecast").json()["rows"]
     assert (row["run_id"], row["state"]) == (run, "stopped")
-    assert phone.net("Black A") == 94
+    assert phone.free("Black A") == before
+    if timed:
+        assert phone.net("Black A") == 94
+    else:
+        assert before.net_g == 100 and before.is_upper_bound and before.free_g is None
+        [held] = before.holds
+        assert held.held_as is HeldAs.UNSPLIT_TOTAL and held.grams == 6 and held.counts
+        assert held.print_id == UUID(failed.json()["id"])
     assert phone.get(failed.json()["id"])["owner_result"] == "failed"
     undo = phone.client.post("/api/v1/planner/undo/" + saved.json()["event_id"], headers=key())
     assert undo.is_success, undo.text

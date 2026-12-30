@@ -398,6 +398,7 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
     from alembic.script import ScriptDirectory
 
     from tests.conftest import API_ROOT
+    from tests.pushed_ledger import store_pushed_ledger
 
     scripts = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
     revision = scripts.get_revision("0014_quick_ledger")
@@ -416,6 +417,9 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
         settle(session, uuid4(), [used(b, 82)])
         weigh(session, d, 207, DURING_PRINT)
         settle(session, uuid4(), [used(d, 6, after_weigh_in_g=2)])
+        # Quick rules: "an update changes no shown amount". Seed the 0c8fa100
+        # storage format and compare the unrounded amounts and individual holds.
+        store_pushed_ledger(session)
         assert [balance(session, spool) for spool in (a, b, c, d)] == [
             (Decimal("81.875"), 29, Decimal("52.875")),
             (-17, 0, 0),
@@ -423,6 +427,7 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
             (4, 0, 4),
         ]
         before = spools.list_stock(session)
+        amounts_and_holds = spools.free_filament(session, (a, b, c, d))
         entries = select(LedgerEntry.__table__).order_by(LedgerEntry.id)
         original = session.execute(entries).all()
         revision.module.upgrade()
@@ -435,6 +440,7 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
         )
         session.expire_all()
         assert spools.list_stock(session) == before
+        assert spools.free_filament(session, (a, b, c, d)) == amounts_and_holds
         assert session.execute(entries).all() == original
 
         # Exercise the entire joined upgrade on populated tables. Keep the independent
@@ -449,6 +455,7 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
             row.module.upgrade()
         session.expire_all()
         assert spools.list_stock(session) == before
+        assert spools.free_filament(session, (a, b, c, d)) == amounts_and_holds
         assert session.execute(entries).all() == original
 
 
@@ -971,8 +978,10 @@ def test_upgrading_a_mid_print_swap_preserves_legacy_free_and_reserved(
     from alembic.operations import Operations
     from alembic.script import ScriptDirectory
 
+    from filamentry.spools.free_filament_types import HeldAs, Hold, HoldPhase
     from filamentry.spools.print_contracts import PrintUse
     from tests.conftest import API_ROOT
+    from tests.pushed_ledger import store_pushed_ledger
     from tests.test_spools_shelf_support import at as clock
     from tests.test_spools_shelf_support import (
         confirm,
@@ -999,9 +1008,51 @@ def test_upgrading_a_mid_print_swap_preserves_legacy_free_and_reserved(
             confirm(session, report, used(a, 24), used(b, None))
         else:
             confirm(session, report, used(a, 24, channel=None))
+        # Quick rules: "an update changes no shown amount". These are the holds
+        # from 0c8fa100, including the separate protection for an unanswered amount.
+        store_pushed_ledger(session)
+        expected = (
+            (
+                Hold(
+                    HeldAs.LINKED_ESTIMATE,
+                    HoldPhase.GRAMS_UNKNOWN,
+                    report.label,
+                    Decimal(29),
+                    Decimal(24),
+                    print_id=report.attempt_id,
+                    channel=1,
+                ),
+                Hold(
+                    HeldAs.WHOLE_SPOOL,
+                    HoldPhase.GRAMS_UNKNOWN,
+                    report.label,
+                    None,
+                    print_id=report.attempt_id,
+                ),
+            )
+            if channel_known
+            else ()
+        )
+        entries = select(LedgerEntry.__table__).order_by(LedgerEntry.id)
+        original = session.execute(entries).all()
         revision.module.upgrade()
         session.expire_all()
+        assert session.execute(entries).all() == original
+        stock = spools.free_filament(session, (a, b))
+        assert stock[a].holds == ()
+        assert stock[b].holds == expected
         assert shown(session, a) == (76, False, 0, 76, 76)
         assert shown(session, b) == (
             (100, True, 29, None, 0) if channel_known else (100, False, 0, 100, 100)
         )
+
+        # A populated database also crosses every other revision in the join.
+        chain = list(scripts.iterate_revisions("0020_page_read_indexes", "0013_trial_uploads"))
+        for step in chain:
+            step.module.downgrade()
+        assert session.execute(entries).all() == original
+        for step in reversed(chain):
+            step.module.upgrade()
+        session.expire_all()
+        assert spools.free_filament(session, (a, b)) == stock
+        assert session.execute(entries).all() == original

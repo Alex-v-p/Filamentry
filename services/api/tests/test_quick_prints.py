@@ -7,6 +7,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from filamentry.planner.models import RunRow
+from filamentry.spools.free_filament_types import HeldAs
+from tests.filament_scene import at
+from tests.pushed_ledger import store_pushed_ledger
 from tests.test_printer_results_support import ATTEMPTS, Workshop, key, workshop
 
 pytestmark = pytest.mark.postgres
@@ -520,15 +523,33 @@ def test_two_blank_colours_keep_their_ids_through_a_manual_start(workshop: Works
     assert workshop.net("Black A") == 183
 
 
-def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop) -> None:
+def _unsplit(workshop: Workshop, spool: str, attempt_id: str) -> None:
+    free = workshop.free(spool)
+    assert free.is_upper_bound and free.free_g is None and free.new_plates_g == 0
+    assert [
+        (h.held_as, h.grams) for h in free.holds if h.print_id == UUID(attempt_id) and h.counts
+    ] == [(HeldAs.UNSPLIT_TOTAL, Decimal(24))]
+
+
+@pytest.mark.parametrize("timed", [True, False])
+def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, timed: bool) -> None:
     from filamentry.printer.models import Attempt
 
-    saved = workshop.log(lines=[workshop.line("Black A", "24")])
+    # Quick rule 5: "Honest numbers stay: estimated is shown as estimated, unknown is never 0,
+    # nothing is booked twice, everything can be undone." The approved plan says
+    # "Debit only known use after the anchor." Both spools were weighed at 08:00.
+    times = {"started_at": "18:01", "ended_at": "18:40"} if timed else {}
+    saved = workshop.log(lines=[workshop.line("Black A", "24")], **times)
+    if timed:
+        assert (workshop.net("Black A"), workshop.net("Black C")) == (159, 176)
+    else:
+        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 176)
+        _unsplit(workshop, "Black A", saved["id"])
     with workshop.factory.begin() as session:
+        store_pushed_ledger(session)
         record = session.get_one(Attempt, UUID(saved["id"]))
-        record.usage_lines = [
-            {k: v for k, v in row.items() if k != "line_id"} for row in record.usage_lines
-        ]
+        [original] = record.usage_lines
+        assert "line_id" not in original
     facts = workshop.form(saved["id"])
     [line] = facts["saved"]["lines"]
     assert line["line_id"] and facts["lines"][0]["line_id"] == line["line_id"]
@@ -536,7 +557,12 @@ def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop) -
         saved["id"], patch=True, lines=[workshop.line("Black C", "24", line_id=line["line_id"])]
     )
     assert len(result["usage_lines"]) == 1
-    assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 152)
+    assert workshop.free("Black A").free_g == 9
+    if timed:
+        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 152)
+    else:
+        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 176)
+        _unsplit(workshop, "Black C", saved["id"])
 
 
 def test_running_line_keeps_its_identity_when_the_spool_changes(workshop: Workshop) -> None:
@@ -638,17 +664,24 @@ def test_two_deliberate_channels_survive_start_and_done_without_a_form(workshop:
     assert workshop.is_held_whole("Black A")
 
 
+@pytest.mark.parametrize("timed", [True, False])
 def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
     workshop: Workshop,
+    timed: bool,
 ) -> None:
     from filamentry.core.idempotency import IdempotencyRecord, fingerprint
     from filamentry.printer.schemas import LogAttemptRequest
     from tests.test_printer_results_support import ATTEMPTS, key
 
     headers = key()
+    # Quick rule 5, "nothing is booked twice", and the approved plan, "Debit only known
+    # use after the anchor." The original request must establish the order for a 24 g debit.
     body = {"name": "Clip", "result": "good", "lines": [workshop.line("Black A", "24")]}
+    if timed:
+        body.update(started_at=at("18:01").isoformat(), ended_at=at("18:40").isoformat())
     first = workshop.client.post(ATTEMPTS, json=body, headers=headers)
     assert first.status_code == 201
+    before = workshop.free("Black A")
     with workshop.factory.begin() as session:
         record = session.get_one(
             IdempotencyRecord, ("printer.log_attempt", headers["Idempotency-Key"])
@@ -663,4 +696,9 @@ def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
             workshop.client.post(ATTEMPTS, json={**body, **change}, headers=headers).status_code
             == 409
         )
-    assert workshop.net("Black A") == 159
+    assert workshop.free("Black A") == before
+    if timed:
+        assert workshop.net("Black A") == 159
+    else:
+        assert workshop.net("Black A") == 183
+        _unsplit(workshop, "Black A", first.json()["id"])

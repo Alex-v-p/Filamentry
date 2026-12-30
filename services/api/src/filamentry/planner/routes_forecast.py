@@ -288,7 +288,7 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
                         missing_part_id=part_id,
                         plate_name=names.get(part_id) or f"Part {number}",
                         state=item.state if terminal else "waiting",
-                        reasons=item.reasons if wish and wish.reason else ["Needs a plate."],
+                        reasons=item.reasons or ([] if terminal else ["Needs a plate."]),
                         duration_s=None,
                         starts_at=None,
                         estimate_g=None,

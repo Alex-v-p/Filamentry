@@ -84,6 +84,15 @@ it('sends an estimate with the origin the server knows, and typed grams as typed
   });
 });
 
+it('labels a typed plate estimate without treating it as measured usage', () => {
+  const plate = source({ origin: 'typed', provenance: 'predicted' });
+  const state = lineState(plate, {}, 'good');
+
+  expect(state.note).toBe('Plate estimate');
+  expect(usageLine(state, plate)).toMatchObject({ grams: '21.54', provenance: 'predicted' });
+  expect(lineState(plate, {}, 'failed').grams).toBe('');
+});
+
 it('sends unknown grams as null, never as 0', () => {
   const line = usageLine(lineState(source(), { amount: UNKNOWN }, 'good'), source());
 

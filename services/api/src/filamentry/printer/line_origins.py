@@ -51,7 +51,7 @@ def check(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> N
             eligible = [
                 one
                 for one in estimates
-                if one.provenance is line.provenance and one.need.grams == line.grams
+                if one.usage_provenance is line.provenance and one.need.grams == line.grams
             ]
             if not eligible:
                 # A print can predate the plate's figures. These must also be claimed once.
@@ -63,9 +63,7 @@ def check(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> N
                         else tuple(
                             start_estimates.StartEstimate(
                                 need=need,
-                                provenance=Provenance.PREDICTED
-                                if plate.estimate_provenance is Provenance.MANUAL
-                                else plate.estimate_provenance,
+                                provenance=plate.estimate_provenance,
                                 state=None,
                             )
                             for need in plate.channels
@@ -74,7 +72,7 @@ def check(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> N
                 eligible = [
                     one
                     for one in current
-                    if one.provenance is line.provenance and one.need.grams == line.grams
+                    if one.usage_provenance is line.provenance and one.need.grams == line.grams
                 ]
             if line.spool_id and len(eligible) > 1:
                 stock = spools.list_stock(session, [line.spool_id])
