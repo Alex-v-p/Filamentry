@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { of } from 'rxjs';
+import { formatDateTime } from '../../../core/format/instant';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
@@ -71,9 +72,13 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
         } @else if (!reviews.data()) {
           <p class="s m" role="status">Loading swaps</p>
         } @else {
-          @for (review of reviews.data(); track review.review_id) {
+          @for (review of visible(); track review.review_id) {
             <article class="panel col g8 p-3">
               <h3 class="b">{{ review.name ?? 'Print' }}</h3>
+              <p class="s m">
+                {{ time(review.started_at) ?? 'Time unknown' }} ·
+                {{ review.channel == null ? 'Holder' : 'Channel ' + review.channel }}
+              </p>
               @if (review.provenance === null) {
                 <p>The print’s usage changed. Open the print to see what’s recorded now.</p>
               } @else {
@@ -166,7 +171,16 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
   `,
 })
 class SlotReviews {
-  protected readonly surface = injectSurface<{ attemptId?: string }>();
+  protected readonly surface = injectSurface<{ attemptId?: string; swap?: string }>();
+  protected readonly time = formatDateTime;
+  private readonly deferred = signal<string[]>([]);
+  protected readonly visible = computed(() =>
+    ((this.reviews.data() ?? []) as SlotReview[]).filter(
+      (row) =>
+        (!this.surface.data?.swap || row.slot_event_id === this.surface.data.swap) &&
+        !this.deferred().includes(row.review_id),
+    ),
+  );
   protected readonly reviews = useReviews(this.surface.data?.attemptId);
 
   private readonly api = inject(ApiClient);
@@ -199,7 +213,7 @@ class SlotReviews {
   protected readonly isSaving = this.feedback.busy;
 
   protected readonly batch = computed(() => {
-    const rows = this.reviews.data() ?? [];
+    const rows = this.visible();
     const to = rows[0]?.to_spool_id;
     const oneLinePerPrint = new Set(rows.map((review) => review.attempt_id)).size === rows.length;
 
@@ -208,7 +222,12 @@ class SlotReviews {
       oneLinePerPrint &&
       to &&
       rows.every(
-        (review) => review.to_spool_id === to && review.grams !== null && review.provenance,
+        (review) =>
+          !!review.slot_event_id &&
+          review.slot_event_id === rows[0].slot_event_id &&
+          review.to_spool_id === to &&
+          review.grams !== null &&
+          review.provenance,
       )
       ? rows
       : null;
@@ -246,7 +265,7 @@ class SlotReviews {
       const print: ConfirmedPrint = {
         ...review,
         from_spool: review.from_spool,
-        started_at: null,
+        started_at: review.started_at ?? null,
       };
       openLateSwapDialog(this.surfaces, {
         prints: [print],
@@ -338,7 +357,8 @@ class SlotReviews {
 
     const result = end.saved;
     if ('decision' in selection && selection.decision === 'later') {
-      this.surface.close();
+      this.deferred.update((list) => [...list, selection.review.review_id]);
+      if (!this.visible().length) this.surface.close();
       return;
     }
 
@@ -388,11 +408,12 @@ export function openSlotReviews(
   surfaces: Surfaces,
   origin?: HTMLElement,
   attemptId?: string,
+  swap?: string,
 ): void {
   surfaces.open(SlotReviews, {
     kind: 'drawer',
     title: 'Review swaps',
     origin,
-    data: { attemptId },
+    data: { attemptId, swap },
   });
 }

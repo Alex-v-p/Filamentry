@@ -68,12 +68,15 @@
       <app-add-files-button />
     }
 
-    <p class="s m max-w-lg">
-      A .gcode is what “Export G-code file” in OrcaSlicer saves. It holds grams and time, but no
-      shape. A .gcode.3mf works too.
-    </p>
+    <details>
+      <summary class="btn quiet">File types</summary>
+      <p class="s m max-w-lg">
+        A .gcode is what “Export G-code file” in OrcaSlicer saves. It holds grams and time, but no
+        shape. A .gcode.3mf works too.
+      </p>
 
-    <p class="s m">Photos, PDFs, notes and CAD files are saved too.</p>
+      <p class="s m">Photos, PDFs, notes and CAD files are saved too.</p>
+    </details>
 
     @if (links.saveLink) {
       <a class="link flex min-h-11 items-center" [routerLink]="links.saveLink">Save a link</a>

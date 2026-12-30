@@ -1,4 +1,13 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  Injector,
+  runInInjectionContext,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { form } from '@angular/forms/signals';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -124,9 +133,12 @@ export class FitPage {
 
   protected readonly answers = signal<Record<string, PlateAnswer>>({});
 
-  private readonly readyModel = signal<DayAndTime>({ day: null, time: null });
-
-  protected readonly ready = form(this.readyModel, (path) => dayAndTimeRules(path));
+  private readonly injector = inject(Injector);
+  private dayField(at?: string | null) {
+    const value = signal<DayAndTime>(at ? localMoment(Date.parse(at)) : { day: null, time: null });
+    return runInInjectionContext(this.injector, () => form(value, (path) => dayAndTimeRules(path)));
+  }
+  protected readonly ready = signal<Record<string, ReturnType<FitPage['dayField']>>>({});
 
   protected readonly saving = signal(false);
 
@@ -190,10 +202,27 @@ export class FitPage {
         return [{ field: 'plates', message: 'Choose a fit answer for at least one part.' }];
       }
 
-      const { day, time } = this.readyModel();
-      if (this.misfits().length && (day || time) && !this.newVersionAt()) {
-        return [{ field: 'ready', message: 'Enter a valid day and time or clear both.' }];
+      const issues = [];
+      for (const plate of this.openPlates()) {
+        const id = plate.plate.run_id;
+        if (
+          this.noteOf(plate).trim() &&
+          !plate.parts.some((part) => this.answerOf(plate, part.part_id))
+        ) {
+          issues.push({
+            field: 'note.' + id,
+            message: plateName(plate.plate) + ' needs a fit answer to save this note.',
+          });
+        }
+        const { day, time } = this.ready()[id]().value();
+        if (this.misfitParts(plate).length && (day || time) && !this.newVersionAt(plate)) {
+          issues.push({
+            field: 'ready.' + id,
+            message: 'Enter a valid day and time or clear both.',
+          });
+        }
       }
+      if (issues.length) return issues;
 
       if (this.useSchedule() && !this.canAccept()) {
         return [{ message: 'No schedule is ready. You can still save the answer.' }];
@@ -222,7 +251,7 @@ export class FitPage {
       kind: 'fit',
       run_id: first.plate.run_id,
       part_ids: this.misfitParts(first),
-      new_version_at: this.newVersionAt(),
+      new_version_at: this.newVersionAt(first),
     });
   });
 
@@ -248,7 +277,7 @@ export class FitPage {
 
     effect(() => {
       // Choosing a date or time is a change to save too.
-      if (this.ready().dirty()) {
+      if (Object.values(this.ready()).some((field) => field().dirty())) {
         untracked(() => this.isDirty.set(true));
       }
     });
@@ -409,15 +438,16 @@ export class FitPage {
       };
     }
 
-    const readyAt = view.plates.find((one) => one.new_version_at)?.new_version_at;
-
     this.answers.set(answers);
-    this.readyModel.set(readyAt ? localMoment(Date.parse(readyAt)) : { day: null, time: null });
+    this.ready.set(
+      Object.fromEntries(
+        view.plates.map((one) => [one.plate.run_id, this.dayField(one.new_version_at)]),
+      ),
+    );
   }
 
-  /** Null: unknown, and the plates that wait have no times. */
-  private newVersionAt(): string | null {
-    const { day, time } = this.readyModel();
+  private newVersionAt(plate: FitPlate): string | null {
+    const { day, time } = this.ready()[plate.plate.run_id]().value();
     const resolved = day && time ? resolveLocalTime(day, time) : null;
 
     return resolved?.exists ? resolved.instant : null;
@@ -441,7 +471,7 @@ export class FitPage {
               reason: doesNotFit ? this.reasonOf(one) : null,
               note: this.noteOf(one).trim() || null,
               photo_id: one.photo_id,
-              new_version_at: doesNotFit ? this.newVersionAt() : null,
+              new_version_at: doesNotFit ? this.newVersionAt(one) : null,
             },
           ];
     });

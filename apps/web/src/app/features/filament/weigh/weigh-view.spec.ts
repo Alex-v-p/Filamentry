@@ -49,7 +49,7 @@ describe('weighView, one row of D4 each', () => {
     expect(view.room).not.toBeNull();
     expect(view.buttons).toEqual([
       { action: 'save', label: 'Save weight', primary: true },
-      { action: 'next', label: 'Save and weigh next', phoneLabel: 'Save, next' },
+      { action: 'next', label: 'Save and weigh next', phoneLabel: 'Save & weigh next' },
     ]);
   });
 

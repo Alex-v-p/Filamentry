@@ -214,6 +214,14 @@ describe('the plan on the model page', () => {
     await tap(view, 'Log a print');
     http.expectOne(DRAFT_FORM).flush(unknown);
     await settle();
+    http.expectOne('/api/v1/library/models/m1').flush({ name: 'Clip', parts: [] });
+    http.expectOne('/api/v1/imports/models/m1/plates').flush({
+      plates: [
+        { name: 'Clip 1', plate_id: 'one' },
+        { name: 'Clip 2', plate_id: 'two' },
+      ],
+    });
+    await settle();
     await tap(surfaces.current!.element, 'Started');
     http
       .match(DRAFT_FORM)

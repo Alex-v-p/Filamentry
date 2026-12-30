@@ -49,6 +49,24 @@ def choose(
         selected = ref.part_id
 
     on_plate: dict[UUID, UUID] = {}
+    if wish.plate_ids:
+        picked = [one for one in plates if str(one.plate_id) in wish.plate_ids]
+        if len(picked) != len(wish.plate_ids):
+            raise invalid("plate_ids", "Choose plates of this model.")
+        refs = library.revision_refs(
+            session, [content.revision_id for one in picked for content in one.contents]
+        )
+        for item in refs.values():
+            if (
+                item.model_id == wish.model_id
+                and on_plate.setdefault(item.part_id, item.revision_id) != item.revision_id
+            ):
+                raise invalid("plate_ids", "Choose one revision of each part.")
+        if selected and (
+            selected not in on_plate
+            or (wish.revision_id and on_plate[selected] != wish.revision_id)
+        ):
+            raise invalid("plate_ids", "Check the selected revision.")
     if wish.plate_id:
         plate = next((one for one in plates if one.plate_id == wish.plate_id), None)
         if plate is None:
@@ -66,7 +84,9 @@ def choose(
 
     revisions: dict[str, str | None] = {}
     for part in parts:
-        if selected:
+        if wish.plate_ids:
+            include = part.part_id in on_plate
+        elif selected:
             include = selected == part.part_id
         elif wish.plate_id:
             include = part.part_id in on_plate
@@ -74,7 +94,7 @@ def choose(
             include = part.kind != PartKind.OPTIONAL
 
         if include:
-            revision = wish.revision_id or on_plate.get(part.part_id)
+            revision = on_plate.get(part.part_id) or wish.revision_id
             if revision is None and part.best_revision:
                 revision = part.best_revision.revision_id
             revisions[str(part.part_id)] = str(revision) if revision else None
@@ -130,7 +150,7 @@ def materialize(
 
     # An existing project keeps its plates. Only previously uncovered parts can add plates.
     pending = set(wish.missing if project else pinned)
-    if not project and not (wish.part_id or wish.revision_id or wish.plate_id):
+    if not project and not (wish.part_id or wish.revision_id or wish.plate_id or wish.plate_ids):
         pending.intersection_update(
             str(part.part_id) for part in parts if part.kind != PartKind.OPTIONAL
         )
@@ -140,7 +160,7 @@ def materialize(
         known = {row.plate_id for row in adding.plate_rows(session, project.id)}
         valid = [one for one in valid if one.plate_id not in known]
     needed = [row for row in chosen if str(row.part_id) in pending]
-    if wish.plate_id:
+    if wish.plate_id or wish.plate_ids:
         copies = {one.plate_id: wish.sets for one in valid}
     elif len(parts) == 1 and needed:
         copies = {one.plate_id: wish.sets for one in valid}
@@ -229,6 +249,8 @@ def _parts(session: Session, wish: QueueRow, parts: Sequence[PartInfo]) -> list[
 def _matching(
     session: Session, wish: QueueRow, plates: Sequence[PlateRequirement]
 ) -> list[PlateRequirement]:
+    if wish.plate_ids:
+        return [one for one in plates if str(one.plate_id) in wish.plate_ids]
     if wish.plate_id:
         return [one for one in plates if one.plate_id == wish.plate_id]
 

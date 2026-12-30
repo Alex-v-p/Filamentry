@@ -1,5 +1,14 @@
 /** The fields of the form, always in the order of D6. The sheet around them has the buttons. */
-import { Component, computed, inject, input, output } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 
 import { randomId } from '../../../core/api/random-id';
 import { ApiClient } from '../../../core/api/api-client';
@@ -10,7 +19,14 @@ import { SUBMIT_HOST } from '../../ui/forms/form/submit-feedback';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
-import type { AmountAnswer, Choice, LineAnswer, PrintedThing, WeighedAnswer } from './answers';
+import type {
+  AddedLine,
+  AmountAnswer,
+  Choice,
+  LineAnswer,
+  PrintedThing,
+  WeighedAnswer,
+} from './answers';
 import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
@@ -62,6 +78,8 @@ export class ResultFields implements FormChecks {
 
   private readonly api = inject(ApiClient);
 
+  private readonly destroy = inject(DestroyRef);
+  readonly printed = viewChild(PrintedField);
   private readonly surfaces = inject(Surfaces);
 
   private readonly submission = inject(SUBMIT_HOST, { optional: true });
@@ -302,7 +320,21 @@ export class ResultFields implements FormChecks {
     }));
   }
 
+  protected readonly removed = signal<AddedLine | undefined>(undefined);
+
+  protected restore(line: AddedLine): void {
+    this.form().answer((current) => ({ ...current, added: [...current.added, line] }));
+    this.removed.set(undefined);
+  }
+  protected channel(entry: LineEntry, value: string): void {
+    this.changeLine(entry, { channel: value ? Number(value) : null });
+  }
   protected removeLine(key: string): void {
+    this.removed.set(
+      this.form()
+        .answers()
+        .added.find((line) => line.id === key),
+    );
     this.form().answer((current) => ({
       ...current,
       added: current.added.filter((line) => line.id !== key),
@@ -347,6 +379,30 @@ export class ResultFields implements FormChecks {
       retry: () => this.spools.reload(),
       isDemoPrint: this.facts().is_demo,
       chosen,
+      add: async () => {
+        const { openAddSpoolDrawer } =
+          await import('../../../features/filament/add/add-spool-drawer');
+        if (this.destroy.destroyed) return;
+        const added = await openAddSpoolDrawer(this.surfaces, {
+          name: '',
+          asker: {
+            key: randomId(),
+            includeSpool: true,
+            isOpen: () => !this.destroy.destroyed,
+            take: () => this.spools.reload(),
+          },
+        }).closed;
+        const spool = added?.spool;
+        if (!spool || this.destroy.destroyed) return;
+        return {
+          spool_id: spool.id,
+          label: spool.label,
+          code: spool.code,
+          material: spool.material,
+          colour_name: spool.colour_name,
+          colour_hex: spool.colour_hex,
+        };
+      },
     });
   }
 

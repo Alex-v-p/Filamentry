@@ -146,6 +146,7 @@ describe('FitPage', () => {
     button('Doesn’t fit').click();
     await settle();
     http.expectOne('/api/v1/planner/previews');
+    expect(button('Accept new plan')).toBeUndefined();
     button('Save the answer only').click();
     await settle();
 
@@ -156,6 +157,21 @@ describe('FitPage', () => {
       reason: null,
       new_version_at: null,
     });
+  });
+
+  it('preserves separate revised-slice dates for two failed tests', async () => {
+    const dates = ['2027-01-03T11:25:00.000Z', '2027-01-06T09:10:00.000Z'];
+    await show({
+      ...VIEW,
+      plates: dates.map((date, i) => ({ ...plate('0' + (i + 1)), new_version_at: date })),
+    });
+    await press('Doesn’t fit', 0);
+    await press('Doesn’t fit', 1);
+    await press('Save the answer only');
+    const sent = http.expectOne('/api/v1/planner/fit').request.body.plates;
+    expect(sent.map((row: { new_version_at: string }) => Date.parse(row.new_version_at))).toEqual(
+      dates.map((date) => Date.parse(date)),
+    );
   });
 
   it('shows no new plan when two tests don’t fit', async () => {

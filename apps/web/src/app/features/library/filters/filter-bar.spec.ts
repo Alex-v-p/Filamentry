@@ -325,7 +325,9 @@ describe('the filters of the library', () => {
 
     await vi.waitFor(() => expect(document.activeElement).toBe(minimum));
     expect(minimum.getAttribute('aria-invalid')).toBe('true');
-    expect(document.querySelector('app-submit-summary')?.textContent).toContain('Enter a size');
+    expect(document.querySelector('app-filter-panel app-submit-summary')?.textContent).toContain(
+      'Enter a size',
+    );
     expect(page.address()).toBe('/');
   });
 

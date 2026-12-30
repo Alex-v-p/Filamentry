@@ -85,6 +85,7 @@ class QueueCreate(QuickWrite):
     part_id: UUID | None = None
     revision_id: UUID | None = None
     plate_id: UUID | None = None
+    plate_ids: list[UUID] | None = None
     sets: Annotated[int, Field(ge=1)] = 1
     priority: Literal["next", "normal"] = "normal"
     mode: Literal["reuse", "another_set"] = "reuse"
@@ -92,7 +93,10 @@ class QueueCreate(QuickWrite):
 
 class QueuePatch(QuickWrite):
     version: int
-    operation: Literal["next", "increment", "decrement", "skip", "resume", "remove", "reuse_pieces"]
+    operation: Literal[
+        "next", "increment", "decrement", "skip", "resume", "remove", "reuse_pieces", "remove_retry"
+    ]
+    failed_print_id: UUID | None = None
     piece_ids: list[UUID] | None = None
 
 

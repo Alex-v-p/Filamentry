@@ -31,6 +31,13 @@ export interface FileReceipt extends UploadReceipt {
 
 export interface SavedDrop extends DropSummary, QuickResult {
   basis: string;
+  files?: {
+    item_id: string;
+    name: string;
+    entry_id?: string | null;
+    stored: boolean;
+    reason?: string | null;
+  }[];
   finished: boolean;
   undone: boolean;
 }
@@ -142,16 +149,27 @@ export class QuickUploads {
   }
 
   add(files: readonly File[]): string | null {
-    return this.queue.add(files, this.viewport.isPhone() ? 'phone' : 'computer');
+    const id = this.queue.add(files, this.viewport.isPhone() ? 'phone' : 'computer');
+    if (id) this.remember(id);
+    return id;
   }
 
-  finish(dropId: string): void {
+  finish(dropId: string, received = false): void {
     const drop = this.drops().find((one) => one.id === dropId);
-    if (!drop || drop.write?.saving || drop.items.some((item) => !item.result)) {
+    if (
+      !drop ||
+      drop.write?.saving ||
+      drop.uploading ||
+      (!received && drop.items.some((item) => !item.result))
+    ) {
       return;
     }
 
-    const body: DropFinish = { item_ids: drop.items.map((item) => item.itemId) };
+    const ids = drop.restored
+      ? drop.write?.result?.files?.map((file) => file.item_id)
+      : drop.items.filter((item) => item.result).map((item) => item.itemId);
+    if (!ids?.length) return;
+    const body: DropFinish = { item_ids: ids, ...(received ? { finish_received: true } : {}) };
     this.write(dropId, 'finish', body, drop.write?.result ?? null);
   }
 
@@ -164,6 +182,10 @@ export class QuickUploads {
   }
 
   retry(item: UploadItem<FileReceipt>): void {
+    if (this.writes().get(item.dropId)?.result?.finished) {
+      this.add([item.file]);
+      return;
+    }
     this.queue.retry(item.id, item.state === 'stopped' && !item.problem?.isConnectionProblem);
   }
 

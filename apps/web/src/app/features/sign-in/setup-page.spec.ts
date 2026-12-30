@@ -119,6 +119,19 @@ afterEach(() => {
 });
 
 describe('setup page', () => {
+  it('does not carry an invalid sample attempt into keyboard setup', async () => {
+    const { http, fill, press, page } = await openSetup('setup_required', { demo_offered: true });
+    await press('[data-sample-setup]');
+    await fill(CODE, PASSWORD);
+    page()
+      .querySelector('input[type=password]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+    await vi.waitFor(() =>
+      expect(http.expectOne('/api/v1/auth/setup').request.body.start_with).toBe('empty'),
+    );
+  });
   it('asks by the key after a lost answer and keeps nothing over a reload', async () => {
     const first = await openSetup();
 

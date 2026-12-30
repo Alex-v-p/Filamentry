@@ -91,6 +91,8 @@ def test_scene_9_later_reload_move_replay_and_undo_preserve_total(
     saved = save_swap(client, body)
     assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
     [review] = reviews(client)
+    assert review["slot_event_id"] == saved["event_id"]
+    assert review["started_at"]
     attempt_id = review["attempt_id"]
     form = client.get(f"/api/v1/printer/attempts/{attempt_id}/form").json()
     assert [row["review_id"] for row in form["reviews"]] == [review["review_id"]]

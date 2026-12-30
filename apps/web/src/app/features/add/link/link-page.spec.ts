@@ -49,6 +49,19 @@ describe('LinkPage', () => {
     await type('input[inputmode="url"]', address);
   }
 
+  it('keeps Enter inside the tag form and saves a pending tag with the link', async () => {
+    await typeAddress('example.invalid');
+    await type('app-tag-picker input', 'case');
+    const field = fixture.nativeElement.querySelector('app-tag-picker input');
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
+    );
+    await settle();
+    http.expectNone(MODELS);
+    await press('Save');
+    expect(http.expectOne(MODELS).request.body.tags).toEqual(['case']);
+  });
+
   it('saves in one tap after opening the link form and pasting', async () => {
     await typeAddress('example.invalid');
 

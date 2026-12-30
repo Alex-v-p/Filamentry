@@ -1,4 +1,5 @@
 /** The Printer page in every state (D6, "What the Printer page shows per state"). */
+import { ResultReceipt } from '../../../shared/prints/result-form/result-receipt';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -83,6 +84,7 @@ function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: nu
 @Component({
   selector: 'app-printer-page',
   imports: [
+    ResultReceipt,
     Button,
     CameraPanel,
     EarlierPrints,

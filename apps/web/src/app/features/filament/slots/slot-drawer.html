@@ -146,7 +146,7 @@
 
             <span>
               I don’t know
-              <span class="s m block">The print then asks how much came from each spool</span>
+              <span class="s m block">You can split the grams later.</span>
             </span>
           </label>
         </fieldset>
@@ -331,6 +331,19 @@
 
   <div surfaceNote class="w-full">
     @if (!receipt() && slots()) {
+      @if (values().spoolName) {
+        <p>
+          {{ values().spoolName }} {{ pendingCode() }} · {{ slotWords }} ·
+          @if (values().when === 'earlier') {
+            {{ values().day }} {{ values().time }}
+          } @else {
+            {{ values().when === 'now' ? 'now' : 'time unknown' }}
+          }
+          @if (taken(); as from) {
+            · {{ from.emptied }}
+          }
+        </p>
+      }
       <app-submit-summary [feedback]="editor.submission" />
     }
   </div>

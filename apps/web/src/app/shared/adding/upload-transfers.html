@@ -1,9 +1,14 @@
-@for (drop of uploads.drops(); track drop.id) {
+@if (history() || uploads.drops().length > visible().length) {
+  <button type="button" class="btn" (click)="history.set(!history())">
+    {{ history() ? 'Hide history' : 'Transfer history' }}
+  </button>
+}
+@for (drop of visible(); track drop.id) {
   <section class="panel col g8 p-4" aria-label="File transfer">
     @if (drop.write?.result?.undone) {
       <p>Upload undone. Its models are in the archive.</p>
     } @else {
-      <p class="t3" aria-live="polite">
+      <div class="t3" aria-live="polite">
         @if (drop.uploading) {
           {{ drop.saved + drop.refused }} of {{ drop.items.length }} files received
         } @else {
@@ -11,11 +16,31 @@
           @if (drop.refused > 0) {
             · {{ drop.refused }} couldn’t be added
           }
+          @if (drop.restored && drop.write?.result?.pending) {
+            <p>
+              Transfer interrupted. Choose the {{ drop.write?.result?.pending }} missing files
+              again.
+            </p>
+          }
+          @if (
+            !drop.uploading &&
+            !drop.write?.saving &&
+            !drop.write?.result?.finished &&
+            (drop.stopped || drop.restored) &&
+            (drop.saved || drop.refused)
+          ) {
+            <button type="button" class="btn min-h-11" (click)="uploads.finish(drop.id, true)">
+              Finish received files
+            </button>
+          }
+          @if (drop.refused) {
+            <p>Replace refused files and add them again.</p>
+          }
           @if (drop.stopped > 0) {
             · {{ drop.stopped }} need another try
           }
         }
-      </p>
+      </div>
 
       @if (drop.uploading) {
         <p class="s m">Keep this browser tab open while the files transfer.</p>
@@ -32,9 +57,7 @@
       }
 
       <div class="row wrap g8">
-        @if (drop.restored) {
-          <a class="btn min-h-11" routerLink="/imports">Show files</a>
-        } @else if (shown().has(drop.id)) {
+        @if (shown().has(drop.id)) {
           <button type="button" class="btn min-h-11" (click)="hide(drop.id)">Hide files</button>
         } @else {
           <button type="button" class="btn min-h-11" (click)="show(drop.id)">Show files</button>
@@ -42,7 +65,7 @@
 
         @if (drop.stopped > 0) {
           <button type="button" class="btn min-h-11" (click)="retryFailed(drop.items)">
-            Retry failed
+            Retry stopped transfers
           </button>
         }
 
@@ -56,10 +79,10 @@
               Undo
             </button>
           }
-          @if (drop.saved > 0) {
-            <a class="btn min-h-11" routerLink="/imports" [queryParams]="{ status: 'needs_you' }">
+          @if (result.finished) {
+            <button class="btn min-h-11" type="button" (click)="dismiss(drop.id)">
               Review later
-            </a>
+            </button>
           }
         } @else if (drop.write?.problem) {
           <button type="button" class="btn min-h-11" (click)="uploads.finish(drop.id)">
@@ -74,6 +97,20 @@
 
       @if (shown().get(drop.id); as count) {
         <ul class="col">
+          @for (
+            file of (drop.restored ? drop.write?.result?.files : [])?.slice(0, count);
+            track file.item_id
+          ) {
+            <li class="wrap-anywhere">
+              {{ file.name }} · {{ file.reason || 'Received' }}
+              @if (file.entry_id) {
+                <a class="btn" [routerLink]="['/models', file.entry_id]">Open</a>
+              }
+            </li>
+          }
+          @if (drop.restored && (drop.write?.result?.files?.length ?? 0) > count) {
+            <li><button type="button" class="btn" (click)="show(drop.id)">Show more</button></li>
+          }
           @for (item of drop.items.slice(0, count); track item.id) {
             <li class="row wrap g8 border-line py-2 not-first:border-t">
               <span class="min-w-0 grow [overflow-wrap:anywhere]">{{ item.file.name }}</span>

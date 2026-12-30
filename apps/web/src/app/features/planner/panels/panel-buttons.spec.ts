@@ -99,3 +99,12 @@ describe('panelButtons', () => {
     expect(texts({ ...view, facts: {} })).toEqual(['Enter when it ends']);
   });
 });
+
+it('keeps optional linking without an acknowledgement on unrelated prints', () => {
+  expect(
+    texts(panel('print_outside', { attempt_id: 'unrelated', facts: { unrelated: true } })),
+  ).toEqual(['Link to a plate']);
+  expect(
+    texts(panel('print_outside_linked', { attempt_id: 'other', facts: { unrelated: true } })),
+  ).toEqual(['Open the print']);
+});

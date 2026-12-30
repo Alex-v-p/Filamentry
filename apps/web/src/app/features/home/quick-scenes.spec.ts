@@ -52,6 +52,10 @@ async function library() {
     rows: [{ ...data.forecast.rows[0], plate_id: 'clip-plate' }, ...data.forecast.rows.slice(1)],
   });
   await settle();
+  const shown = http.expectOne(DRAFT_FORM);
+  expect(shown.request.body.planned_run_id).toBe(run);
+  shown.flush(draft);
+  await settle();
   const taps: string[] = [];
   async function tap(label: string, root = page) {
     const button = [...root.querySelectorAll('button')].find(
@@ -103,6 +107,12 @@ it('scene 2 records Started then Done for the same four-piece copy in two taps',
   await settle();
   http.expectOne(PRINT).flush(started);
   await settle();
+  http.expectOne(PRINT + '/form').flush({ ...draft, attempt_id: 'print', version: 3 });
+  await settle();
+  const active = page.querySelector('app-quick-print-actions')!;
+  expect(active.textContent).toContain('4 good pieces');
+  expect(active.textContent).toContain('≈24 g');
+  expect(active.textContent).toContain('Failed · grams unknown');
   await tap('Done');
   http.expectOne(PRINT).flush(started);
   http.expectOne(PRINT + '/form').flush({ ...draft, attempt_id: 'print', version: 3 });

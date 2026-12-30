@@ -37,9 +37,12 @@ from filamentry.planner.fit_checks import ProjectChecks
 from filamentry.planner.follow.facts import read_plan_now
 from filamentry.planner.follow.filament import Shortage, spools_of
 from filamentry.planner.in_plan import PlanReading
+from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import ExtraWanted, PlanRun, PlanState
 from filamentry.planner.plan_models import PlanRow
+from filamentry.planner.problem.wishes import current_wishes
+from filamentry.planner.schemas_draft import SpoolChange
 from filamentry.printer import service as printer
 
 _ZERO = Decimal(0)
@@ -78,6 +81,19 @@ class PlannerPort:
 
     def plate_for_run(self, session: Session, run_id: UUID) -> UUID | None:
         return session.scalar(select(RunRow.plate_id).where(RunRow.id == run_id))
+
+    def chosen_spools(self, session: Session, run_id: UUID) -> dict[int, UUID]:
+        row = session.get(RunRow, run_id)
+        if row is None:
+            return {}
+        chosen = {item.channel: item.spool_id for item in map(read_spool, row.chosen_spools)}
+        for change in current_wishes(session, None).of_kind(SpoolChange):
+            if change.run_id == run_id:
+                if change.spool_id is None:
+                    chosen.pop(change.channel, None)
+                else:
+                    chosen[change.channel] = change.spool_id
+        return chosen
 
     def planned_runs(self, session: Session, run_ids: Collection[UUID]) -> dict[UUID, PlannedPrint]:
         reading = _read(session) if run_ids else None

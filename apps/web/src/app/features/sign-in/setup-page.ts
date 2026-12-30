@@ -181,6 +181,7 @@ export class SetupPage implements FormChecks {
   protected submitSample(): void {
     this.requestedStart = 'demo';
     void this.feedback.submit();
+    this.chooseEmpty();
   }
 
   protected chooseEmpty(): void {
@@ -254,6 +255,7 @@ export class SetupPage implements FormChecks {
     }
 
     if (end.kind === 'closed') {
+      this.requestedStart = this.savedStart;
       this.hasTried = false;
       this.showRefusal(
         new ApiProblem({

@@ -148,6 +148,9 @@ def test_scene_4_failed_and_replayed_once(phone: Workshop) -> None:
         assert (replacement.copy_number, replacement.try_number) == (1, 2)
         assert session.scalar(select(func.count()).select_from(Attempt)) == 1
     assert phone.free("Black A").new_plates_g == 0
+    assert phone.undo(failed["undo_id"]).is_success
+    assert phone.client.get(QUEUE).json()[0]["run_ids"] == [run]
+    assert [row["run_id"] for row in phone.client.get(QUEUE + "/forecast").json()["rows"]] == [run]
 
 
 def test_scene_5_independent_print_keeps_the_queued_copy(phone: Workshop) -> None:
@@ -288,3 +291,117 @@ def test_edit_one_colour_and_duration_without_replacing_the_other_colour(phone: 
         for row in saved["channels"]
     ] == [(1, "Black", "PETG", Decimal("2.1")), (2, "White", "PETG", Decimal("6.123"))]
     assert phone.client.post(path, headers=request, json=body).json() == saved
+
+
+def test_chosen_spool_beats_a_loaded_reservation(phone: Workshop) -> None:
+    from tests.test_spools_support import add_spool
+
+    clip(phone)
+    [run] = queue(phone)["run_ids"]
+    with phone.factory.begin() as session:
+        other = add_spool(session, "Black B", 100)
+        reserve(session, hold(phone.spools["Black A"], UUID(run), 29, 24))
+        session.get_one(RunRow, UUID(run)).chosen_spools = [
+            {"channel": 1, "spool_id": str(other), "approved": None}
+        ]
+    form = phone.client.post(
+        f"{ATTEMPTS}/draft-form", json={"planned_run_id": run, "status": "started"}
+    ).json()
+    assert [line["spool"]["spool_id"] for line in form["lines"]] == [str(other)]
+    done = phone.client.post(
+        f"/api/v1/planner/runs/{run}/record",
+        headers=key(),
+        json={"action": "good", "lines": [{"spool_id": str(other), "channel": 1, "grams": "24"}]},
+    )
+    assert done.is_success, done.text
+    assert balance(phone) == tuple(map(Decimal, (100, 0, 100)))
+
+
+def test_open_manual_print_can_be_named_and_found_again(phone: Workshop) -> None:
+    clip(phone)
+    start = phone.log(None, status="started", model_id=str(phone.models["Clip"]), outside_plan=True)
+    other = phone.log(None, status="started", name="Other", outside_plan=True)
+    active = phone.client.get("/api/v1/printer/page").json()["active_manual"]
+    assert {row["id"] for row in active} == {start["id"], other["id"]}
+    renamed = phone.send(start["id"], "confirm", name="Blue clip", patch=True)
+    assert renamed.is_success, renamed.text
+    assert renamed.json()["label"] == "Blue clip" and renamed.json()["owner_result"] is None
+    assert phone.undo(renamed.json()["undo_id"]).is_success
+    assert phone.get(start["id"])["label"] == start["label"]
+
+
+def test_subset_of_two_plates_stays_distinct_from_the_whole_model(phone: Workshop) -> None:
+    first = clip(phone)
+    second = phone.plate("Clip", "02", "10")
+    phone.plate("Clip", "03", "15")
+    body = {"model_id": str(phone.models["Clip"]), "plate_ids": [str(first), str(second)]}
+    result = phone.client.post(QUEUE, json=body, headers=key())
+    assert result.is_success, result.text
+    assert len(result.json()["run_ids"]) == 2
+    assert {row["plate_id"] for row in phone.client.get(QUEUE + "/forecast").json()["rows"]} == {
+        str(first),
+        str(second),
+    }
+    assert (
+        phone.client.post(QUEUE, json=body, headers=key()).json()["item_id"]
+        == result.json()["item_id"]
+    )
+    assert (
+        phone.client.post(
+            QUEUE, json={**body, "plate_ids": [str(first), str(first)]}, headers=key()
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize("persisted", [False, True])
+def test_removing_retry_keeps_failed_print_and_its_stock(phone: Workshop, persisted: bool) -> None:
+    clip(phone)
+    item = queue(phone)
+    [run] = item["run_ids"]
+    failed = phone.client.post(
+        f"/api/v1/planner/runs/{run}/record",
+        headers=key(),
+        json={"action": "failed", "lines": [phone.line("Black A", "6")]},
+    )
+    assert failed.is_success, failed.text
+    if persisted:
+        with phone.factory.begin() as session:
+            keep_retries(session)
+    forecast = phone.client.get(QUEUE + "/forecast").json()
+    [retry] = forecast["rows"]
+    assert retry["retry_for"] == failed.json()["id"]
+    saved = phone.client.patch(
+        f"{QUEUE}/{item['item_id']}",
+        headers=key(),
+        json={
+            "operation": "remove_retry",
+            "version": forecast["items"][0]["version"],
+            "failed_print_id": failed.json()["id"],
+        },
+    )
+    assert saved.is_success, saved.text
+    with phone.factory.begin() as session:
+        keep_retries(session)
+    [row] = phone.client.get(QUEUE + "/forecast").json()["rows"]
+    assert (row["run_id"], row["state"]) == (run, "stopped")
+    assert phone.net("Black A") == 94
+    assert phone.get(failed.json()["id"])["owner_result"] == "failed"
+    undo = phone.client.post("/api/v1/planner/undo/" + saved.json()["event_id"], headers=key())
+    assert undo.is_success, undo.text
+    assert (
+        phone.client.get(QUEUE + "/forecast").json()["rows"][0]["retry_for"] == failed.json()["id"]
+    )
+
+
+def test_started_without_a_reservation_still_shows_its_estimate(phone: Workshop) -> None:
+    clip(phone)
+    [run] = queue(phone)["run_ids"]
+    start = phone.client.post(
+        f"/api/v1/planner/runs/{run}/record", headers=key(), json={"action": "started"}
+    )
+    assert start.is_success, start.text
+    [row] = phone.client.get(QUEUE + "/forecast").json()["rows"]
+    assert row["state"] == "running" and row["duration_s"] == 1200
+    assert Decimal(row["estimate_g"]) == 24
+    assert row["reserved_g"] is None

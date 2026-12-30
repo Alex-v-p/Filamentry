@@ -43,6 +43,7 @@ export interface AmountAnswer {
 }
 
 export interface LineAnswer {
+  channel?: number | null;
   lineId?: string;
 
   amount?: AmountAnswer;

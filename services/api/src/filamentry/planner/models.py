@@ -204,6 +204,8 @@ class QueueRow(IdMixin, TimestampMixin, VersionMixin, Base):
     part_id: Mapped[UUID | None]
     revision_id: Mapped[UUID | None]
     plate_id: Mapped[UUID | None]
+    dismissed_retries: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    plate_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     # The requested total can exceed the executable quantity on the project.
     sets: Mapped[int] = mapped_column(BigInteger)
     promoted_at: Mapped[datetime | None]

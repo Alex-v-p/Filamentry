@@ -225,6 +225,9 @@ it('asks before recording a start without the uploaded photo', async () => {
 it('can discard an unfinished upload without waiting for it or attaching it later', async () => {
   await open({ use: 'log', about: { modelId: 'clip' } });
   const upload = await choosePhoto();
+  http.expectOne('/api/v1/library/models/clip').flush({ name: 'Clip', parts: [] });
+  http.expectOne('/api/v1/imports/models/clip/plates').flush({ plates: [] });
+  await settle();
   await press('Started');
   const dialog = TestBed.inject(FakeSurfaces).current!;
   expect(dialog.element.textContent).toContain('photo');

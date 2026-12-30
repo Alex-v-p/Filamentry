@@ -11,12 +11,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from filamentry.core.quantities import format_decimal
+from filamentry.core.quick_contracts import ResultPatch
 from filamentry.core.signals import Provenance
 from filamentry.library.contracts import FitResult
 from filamentry.printer import print_entries
@@ -24,6 +25,7 @@ from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
 from filamentry.printer.models import Attempt
 from filamentry.printer.results import is_counted
+from filamentry.spools import service as spools
 from filamentry.spools.contracts import UsageLine
 
 
@@ -69,13 +71,15 @@ class Confirmation:
     corrects: int | None = None
     patch: bool = False
     result_given: bool = True
+    name: str | None = None
 
     @property
     def is_only_an_addition(self) -> bool:
         """A note, a photo or a duration alone says nothing about how it went."""
         has_answer = self.result is not None or self.lines is not None or bool(self.contents)
         has_addition = any(
-            one is not None for one in (self.notes, self.photo, self.elapsed_s, self.times)
+            one is not None
+            for one in (self.notes, self.photo, self.elapsed_s, self.times, self.name)
         )
 
         return has_addition and not has_answer
@@ -150,6 +154,14 @@ def waiting_form(attempt: Attempt, *, editable: bool = False) -> WaitingForm | N
     if editable and form.lines and any(row.get("entries") for row in stored_lines(attempt)):
         return replace(form, lines=as_usage(attempt.waiting_result["lines"], editable=True))
 
+    if form.lines and attempt.id:
+        return replace(
+            form,
+            lines=tuple(
+                line if line.line_id else replace(line, line_id=uuid5(attempt.id, f"waiting/{i}"))
+                for i, line in enumerate(form.lines)
+            ),
+        )
     return form
 
 
@@ -176,6 +188,28 @@ def saved_form(session: Session, attempt: Attempt, *, editable: bool = False) ->
     if not is_counted(attempt):
         return waiting_form(attempt, editable=editable)
 
+    lines = as_usage(attempt.usage_lines, editable=editable) if attempt.usage_confirmed else None
+    if (
+        lines
+        and any(not line.line_id for line in lines)
+        and not any(row.get("entries") for row in attempt.usage_lines)
+    ):
+        # Before the quick form, only the ledger knew the identity. Resolve against the
+        # original allocation, while we still know the original spool.
+        booked = list(spools.usage_lines(session, attempt.id, ResultPatch()))
+        for line in lines:
+            if line.line_id:
+                booked = [row for row in booked if row.line_id != line.line_id]
+        identified = []
+        for line in lines:
+            if not line.line_id:
+                for i, row in enumerate(booked):
+                    if (row.spool_id, row.channel) == (line.spool_id, line.channel):
+                        line = replace(line, line_id=booked.pop(i).line_id)
+                        break
+            identified.append(line)
+        lines = tuple(identified)
+
     return WaitingForm(
         result=None if attempt.owner_result is None else OwnerResult(attempt.owner_result),
         contents=tuple(
@@ -187,7 +221,7 @@ def saved_form(session: Session, attempt: Attempt, *, editable: bool = False) ->
             )
             for row in contents_of(session, attempt.id)
         ),
-        lines=as_usage(attempt.usage_lines, editable=editable) if attempt.usage_confirmed else None,
+        lines=lines,
         saved_at=attempt.confirmed_at,
     )
 

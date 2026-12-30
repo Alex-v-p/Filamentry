@@ -28,12 +28,17 @@ export { QUICK_RESULT_PORT, type QuickResultPort } from './print-result-forms';
         </p>
       }
 
+      <p class="s">Failed · {{ failure() }}</p>
+      @if (saving()) {
+        <p role="status">Saving result…</p>
+      }
       <div class="row g8 flex-wrap">
         @for (action of actions(); track action) {
           <button
             appButton
             class="min-h-11"
             [saving]="saving() === action"
+            [disabled]="!!saving()"
             (click)="choose(action, $any($event.currentTarget))"
           >
             {{ labels[action] }}
@@ -50,6 +55,15 @@ export class QuickResultCard {
 
   private readonly forms = inject(PrintResultForms);
   protected readonly saving = signal<ResultAction | 'change' | null>(null);
+  protected readonly failure = computed(() =>
+    this.facts()
+      .lines.map((line) =>
+        line.origin === 'measured' && line.suggested_g != null
+          ? line.suggested_g + ' g measured'
+          : 'Grams unknown',
+      )
+      .join(' · '),
+  );
   protected readonly actions = computed<readonly (ResultAction | 'change')[]>(() =>
     this.input().use === 'log'
       ? ['good', 'failed', 'unknown', 'started', 'change']

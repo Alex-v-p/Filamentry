@@ -34,6 +34,7 @@ ACTION = "project.queue_changed"
 
 def state(wish: QueueRow, project: ProjectRow | None) -> dict[str, Any]:
     return {
+        "dismissed_retries": wish.dismissed_retries or [],
         "sets": wish.sets,
         "has_project": project is not None,
         "promoted": wish.promoted_at.isoformat() if wish.promoted_at else None,
@@ -79,6 +80,7 @@ def record(
         "next": "Moved up the queue",
         "skip": "Skipped for now",
         "resume": "Returned to queue",
+        "remove_retry": "Removed retry",
         "remove": "Removed from queue",
         "increment": "Added a set",
         "decrement": "Removed a set",
@@ -166,6 +168,8 @@ def restore(
         else:
             changes.reuse(session, project, ids)
 
+    if source.get("dismissed_retries") != target.get("dismissed_retries"):
+        wish.dismissed_retries = target.get("dismissed_retries")
     wish.removed = target["removed"] and not project
     wish.skipped = target["skipped"]
     wish.promoted_at = datetime.fromisoformat(target["promoted"]) if target["promoted"] else None

@@ -48,6 +48,9 @@ it.each([
 
 it('1 open + 1 Started on a model keeps it outside the queue', async () => {
   await open({ use: 'log', outsidePlan: true, about: { modelId: 'clip' } });
+  http.expectOne('/api/v1/library/models/clip').flush({ name: 'Clip', parts: [] });
+  http.expectOne('/api/v1/imports/models/clip/plates').flush({ plates: [] });
+  await settle();
   await press('Started');
   previews(DRAFT_FORM).forEach((request) => request.flush(facts()));
   await settle();
@@ -206,6 +209,9 @@ it('More + one piece entry + Save refuses an impossible count without clamping i
 
 it('asks before Started drops typed grams and keeps them on Keep editing', async () => {
   await open({ use: 'log', about: { modelId: 'clip' } });
+  http.expectOne('/api/v1/library/models/clip').flush({ name: 'Clip', parts: [] });
+  http.expectOne('/api/v1/imports/models/clip/plates').flush({ plates: [] });
+  await settle();
   await type('9');
   await press('Started');
   const dialog = TestBed.inject(FakeSurfaces).current!;
@@ -229,4 +235,99 @@ it('asks before Started drops typed grams and keeps them on Keep editing', async
     status: 'started',
     lines: [{ grams: null }],
   });
+});
+
+it('checks for discarded grams when Enter records a start', async () => {
+  await open({ use: 'log' });
+  await type('9');
+  await press('Still printing');
+  http.expectOne(DRAFT_FORM).flush(facts());
+  await settle();
+  const field = element.querySelector('app-printed-field input')!;
+  field.dispatchEvent(
+    new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
+  );
+  await settle();
+  expect(TestBed.inject(FakeSurfaces).current?.element.textContent).toContain('discard your grams');
+  http.expectNone(log);
+});
+
+it('starts with one and keeps the count when a shortcut conflicts', async () => {
+  await open(
+    confirm,
+    facts({
+      parts: [
+        {
+          revision_id: 'clip',
+          model_name: 'Clip',
+          part_name: 'Clip',
+          revision_label: 'A',
+          copies: 4,
+          good: null,
+          failed: null,
+          fit: null,
+          asks_fit: false,
+        },
+      ],
+    }),
+  );
+  const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
+  await typeIn(field, '');
+  element.querySelector<HTMLElement>('[aria-label="One more"]')!.click();
+  await settle();
+  expect(field.value).toBe('1');
+  await typeIn(field, '9');
+  await press('Confirm failed');
+  await settle();
+  expect(field.value).toBe('9');
+  expect(document.activeElement).toBe(field);
+  expect(saves()).toHaveLength(0);
+});
+
+it('does not silently save partly good when Failed conflicts with a valid count', async () => {
+  await open(
+    confirm,
+    facts({
+      parts: [
+        {
+          revision_id: 'clip',
+          model_name: 'Clip',
+          part_name: 'Clip',
+          revision_label: 'A',
+          copies: 4,
+          good: null,
+          failed: null,
+          fit: null,
+          asks_fit: false,
+        },
+      ],
+    }),
+  );
+  const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
+  await typeIn(field, '2');
+  await answerPreviews();
+  await press('Confirm failed');
+  expect(field.value).toBe('2');
+  expect(saves()).toHaveLength(0);
+  expect(element.textContent).toContain('would replace your piece counts');
+});
+it('keeps Started pending until the only plate arrives', async () => {
+  await open({ use: 'log', about: { modelId: 'clip' } });
+  await press('Started');
+  previews(DRAFT_FORM).forEach((r) => r.flush(facts()));
+  await settle();
+  expect(element.textContent).toContain('Checking the plate');
+  http.expectNone(log);
+  http.expectOne('/api/v1/library/models/clip').flush({ name: 'Clip', parts: [] });
+  http
+    .expectOne('/api/v1/imports/models/clip/plates')
+    .flush({ plates: [{ name: 'One', plate_id: 'only' }] });
+  await settle();
+  const [details] = previews(DRAFT_FORM);
+  expect(details.request.body.plate_id).toBe('only');
+  details.flush(facts());
+  await settle();
+  previews(log + '/preview').forEach((r) => r.flush(effect()));
+  await settle();
+  expect(http.expectOne(log).request.body).toMatchObject({ plate_id: 'only', status: 'started' });
 });

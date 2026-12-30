@@ -99,6 +99,16 @@ describe('Add files', () => {
     expect(text).toContain('2 couldn’t be added');
     expect(text).toContain('clip-0.stl · The file is empty.');
     expect(text).toContain('clip-299.stl · The file is too large.');
+    await vi.waitFor(() => {
+      transfers.detectChanges();
+      expect(transfers.nativeElement.textContent).toContain('Review later');
+    });
+    const buttons = Array.from<HTMLButtonElement>(
+      transfers.nativeElement.querySelectorAll('button'),
+    );
+    buttons.find((button) => button.textContent.includes('Review later'))!.click();
+    transfers.detectChanges();
+    expect(transfers.nativeElement.querySelector('[aria-label="File transfer"]')).toBeNull();
     http.verify();
     sessionStorage.clear();
   });

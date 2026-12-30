@@ -39,9 +39,59 @@ def check(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> N
     figure is compared with the server's own, so an old form never books it as measured."""
     kept = {(line.spool_id, line.provenance, line.grams) for line in as_usage(attempt.usage_lines)}
 
+    estimates = start_estimates.estimates_of(attempt)
+    current: tuple[start_estimates.StartEstimate, ...] | None = None
+    claimed: set[int] = set()
     for line in lines:
         if line.grams is None or line.provenance is Provenance.MANUAL:
             continue
+
+        # A channel can supply one estimate, even if several spools match its colour.
+        if line.provenance is not Provenance.MEASURED:
+            eligible = [
+                one
+                for one in estimates
+                if one.provenance is line.provenance and one.need.grams == line.grams
+            ]
+            if not eligible:
+                # A print can predate the plate's figures. These must also be claimed once.
+                if current is None:
+                    plate = known_plate(session, attempt.plate_id)
+                    current = (
+                        ()
+                        if plate is None
+                        else tuple(
+                            start_estimates.StartEstimate(
+                                need=need,
+                                provenance=Provenance.PREDICTED
+                                if plate.estimate_provenance is Provenance.MANUAL
+                                else plate.estimate_provenance,
+                                state=None,
+                            )
+                            for need in plate.channels
+                        )
+                    )
+                eligible = [
+                    one
+                    for one in current
+                    if one.provenance is line.provenance and one.need.grams == line.grams
+                ]
+            if line.spool_id and len(eligible) > 1:
+                stock = spools.list_stock(session, [line.spool_id])
+                if stock:
+                    matched = start_estimates.estimate_on(stock[0], eligible)
+                    if matched:
+                        eligible = [matched]
+            if eligible:
+                available = next((one for one in eligible if one.need.channel not in claimed), None)
+                if available is None:
+                    raise InvalidInputError(
+                        "Estimate already used. Enter the split or leave grams blank.",
+                        code="origin_not_allowed",
+                    )
+                claimed.add(available.need.channel)
+                if line.provenance is not Provenance.SIMULATED or attempt.simulated:
+                    continue
 
         # A confirmed amount keeps its origin, also when the plate got another estimate since.
         if (line.spool_id, line.provenance, line.grams) in kept:
@@ -50,29 +100,10 @@ def check(session: Session, attempt: Attempt, lines: tuple[UsageLine, ...]) -> N
         if line.provenance is Provenance.MEASURED and _was_measured(session, attempt, line, lines):
             continue
 
-        if line.provenance is not Provenance.MEASURED and _is_estimate(session, attempt, line):
-            continue
-
         raise InvalidInputError(
             "Say whether the grams were typed in, weighed or taken from the plate's estimate.",
             code="origin_not_allowed",
         )
-
-
-def _is_estimate(session: Session, attempt: Attempt, line: UsageLine) -> bool:
-    if line.provenance is Provenance.SIMULATED and not attempt.simulated:
-        return False
-
-    estimates = start_estimates.estimates_of(attempt)
-    plate = known_plate(session, attempt.plate_id)
-
-    # The present figures of the plate count too: a form can be older than what was kept.
-    figures = {(one.provenance, one.need.grams) for one in estimates}
-
-    if plate is not None:
-        figures |= {(plate.estimate_provenance, one.grams) for one in plate.channels}
-
-    return (line.provenance, line.grams) in figures
 
 
 def _was_measured(

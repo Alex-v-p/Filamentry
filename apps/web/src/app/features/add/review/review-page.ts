@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { focusAfterRefusal } from '../fields/focus-answer';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, tap } from 'rxjs';
 
@@ -147,6 +148,7 @@ export class ReviewPage {
 
   private readonly discardKey = new RequestKey();
 
+  private readonly focusAnswer = focusAfterRefusal();
   protected readonly isAdding = signal(false);
 
   /** Why the last "Add" didn't happen. */
@@ -372,9 +374,8 @@ export class ReviewPage {
 
   protected readonly canAdd = computed(
     () =>
-      !!this.review()?.can_save &&
+      (!!this.review()?.can_save || !!this.stored()?.hasUnsaved()) &&
       !this.isAdding() &&
-      !this.stored()?.hasUnsaved() &&
       !this.sliced()?.isSending() &&
       !this.isReading(),
   );
@@ -511,7 +512,9 @@ export class ReviewPage {
   protected async add(): Promise<void> {
     const store = this.store();
 
-    if (!store || !this.canAdd() || !(await store.flush())) {
+    if (!store || this.isAdding()) return;
+    if (!(await store.flush()) || !this.canAdd()) {
+      this.focusAnswer();
       return;
     }
 

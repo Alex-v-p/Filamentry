@@ -105,8 +105,8 @@ describe('EditPage', () => {
     await answer(http, queue, [item]);
     for (const [label, operation] of [
       ['Next', 'next'],
-      ['+', 'increment'],
-      ['−', 'decrement'],
+      ['+1 set', 'increment'],
+      ['−1 set', 'decrement'],
       ['Skip for now', 'skip'],
       ['Resume', 'resume'],
     ]) {

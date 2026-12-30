@@ -1,6 +1,6 @@
 import type { HomeReads } from '../../core/api/quick-contracts';
 import { formatDuration } from '../../core/format/duration';
-import { formatTime } from '../../core/format/instant';
+import { formatTime, calendarDay } from '../../core/format/instant';
 import { printName } from '../../shared/prints/result-form/words';
 
 type PrinterPage = HomeReads['printer'];
@@ -34,11 +34,13 @@ export function printerSituation(
   }
 
   if (unavailable || state === 'status_lost' || state === 'state_unknown') {
-    const seen = formatTime(
+    const observed =
       page?.last_known?.received_at ??
-        printer?.last_known?.observed_at ??
-        printer?.status.observed_at,
-    );
+      printer?.last_known?.observed_at ??
+      printer?.status.observed_at;
+    const day = calendarDay(observed, Date.now());
+    const time = formatTime(observed);
+    const seen = time && day && day !== 'today' ? time + ' · ' + day : time;
     return {
       title: seen ? `Status unknown · last seen ${seen}` : 'Printer status unknown',
       action: 'check',

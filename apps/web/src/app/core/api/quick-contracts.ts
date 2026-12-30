@@ -80,6 +80,7 @@ export interface QueueCreate extends QuickWrite {
   part_id?: string | null;
   revision_id?: string | null;
   plate_id?: string | null;
+  plate_ids?: string[];
   sets?: number;
   priority?: 'next' | 'normal';
   mode?: 'reuse' | 'another_set';
@@ -94,6 +95,8 @@ export interface QueuePatch extends QuickWrite {
 export type QueueItem = Schema['QueueItem'];
 
 export interface ForecastRow {
+  pieces?: number | null;
+  missing_part_id?: string | null;
   attempt_id?: string | null;
   plate_id?: string | null;
   plate_name?: string | null;

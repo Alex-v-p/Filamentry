@@ -33,6 +33,7 @@ from filamentry.printer import (
     same_print,
     signals,
     slots_reported,
+    start_estimates,
     stretches,
 )
 from filamentry.printer.config import get_printer_settings
@@ -139,6 +140,21 @@ def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
     )
 
 
+def running_manual(session: Session) -> list[Attempt]:
+    return list(
+        session.scalars(
+            select(Attempt)
+            .where(
+                Attempt.origin == AttemptOrigin.MANUAL,
+                Attempt.state == AttemptState.RUNNING,
+                Attempt.merged_into_id.is_(None),
+                Attempt.removed_at.is_(None),
+            )
+            .order_by(Attempt.created_at.desc(), Attempt.id)
+        )
+    )
+
+
 def active_attempts(session: Session) -> list[ActiveAttempt]:
     """Attempts that were last seen running, on any printer."""
     rows = session.execute(
@@ -229,6 +245,9 @@ def _summaries(session: Session, *conditions: ColumnElement[bool]) -> list[Attem
             contents_known=attempt.contents_known,
             recorded_at=attempt.created_at,
             used_spool_ids=_confirmed_hand_spools(attempt),
+            start_grams=start_estimates.start_grams(attempt)
+            if attempt.state == AttemptState.RUNNING
+            else None,
         )
         for attempt in attempts
     ]

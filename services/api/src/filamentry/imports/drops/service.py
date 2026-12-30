@@ -17,7 +17,7 @@ from filamentry.imports import automatic, gate, incoming_list, receiving, remova
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.contracts_adding import Device
 from filamentry.imports.drops.models import Drop, DropItem
-from filamentry.imports.drops.schemas import DropOut, UploadOut, UploadReceipt
+from filamentry.imports.drops.schemas import DropOut, ReceivedFile, UploadOut, UploadReceipt
 from filamentry.imports.models import ImportRecord
 from filamentry.library import service as library
 
@@ -133,19 +133,27 @@ def receive_item(
     return answer
 
 
-def finish(session: Session, drop_id: UUID, item_ids: list[UUID]) -> DropOut:
+def finish(
+    session: Session, drop_id: UUID, item_ids: list[UUID], *, finish_received: bool = False
+) -> DropOut:
     drop = _get(session, drop_id, lock=True)
     manifest = set(session.scalars(select(DropItem.item_id).where(DropItem.drop_id == drop_id)))
 
     if (
         manifest != set(item_ids)
         or len(manifest) != len(item_ids)
-        or (drop.expected_count is not None and len(manifest) != drop.expected_count)
+        or (
+            not finish_received
+            and drop.expected_count is not None
+            and len(manifest) != drop.expected_count
+        )
     ):
         raise ConflictError(
             "Some files in this selection have no receipt. Retry those files first."
         )
 
+    if finish_received:
+        drop.expected_count = len(manifest)
     drop.finished = True
     automatic.associate_drop(session, drop_id)
 
@@ -258,7 +266,20 @@ def _summary(session: Session, drop: Drop, *, event_id: UUID | None = None) -> D
             ImportRecord.gone_at.is_(None),
         )
     )
+    files = [
+        ReceivedFile(
+            item_id=row.item_id,
+            name=row.file_name,
+            **UploadReceipt.model_validate(row.receipt).model_dump(),
+        )
+        for row in session.scalars(
+            select(DropItem)
+            .where(DropItem.drop_id == drop.id)
+            .order_by(DropItem.file_name, DropItem.item_id)
+        )
+    ]
     return DropOut(
+        files=files,
         saved=saved,
         refused=refused,
         pending=(drop.expected_count or (saved + refused)) - saved - refused,

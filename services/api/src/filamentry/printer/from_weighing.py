@@ -177,11 +177,14 @@ def _measurement(session: Session, attempt: Attempt, weigh_in_id: UUID) -> Measu
         if spools.used_before_weighing(session, attempt.id, spool_id) is not None:
             return None
 
-        # A partial line or a second known channel must never be replaced by the whole loss.
+        # A single scale loss covers an entire spool, including several channels.
+        # Never erase a split, or contradict grams the owner already accounted for.
         lines = [line for line in as_usage(attempt.usage_lines) if line.spool_id == spool_id]
-        if len(lines) > 1 or any(
-            line.grams is not None or line.after_weigh_in_g is not None or line.part_after_unknown
-            for line in lines
+        known = sum((line.grams for line in lines if line.grams is not None), Decimal(0))
+        if (
+            (lines and all(line.grams is not None for line in lines))
+            or known > measured.used_g
+            or any(line.after_weigh_in_g is not None or line.part_after_unknown for line in lines)
         ):
             return None
 

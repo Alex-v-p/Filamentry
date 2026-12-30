@@ -31,6 +31,7 @@ export interface SpoolChoiceOptions {
   isDemoPrint: boolean;
 
   chosen: string | null;
+  add?: () => Promise<SpoolRef | undefined>;
 }
 
 /** Undefined: nothing was picked. Null: "I don't know which spool". */
@@ -52,6 +53,7 @@ export async function chooseSpool(
     return undefined;
   }
 
+  if (result.picked === 'add') return options.add?.();
   if (result.picked === UNKNOWN) {
     return null;
   }
@@ -78,6 +80,7 @@ function listState(options: SpoolChoiceOptions): PickListState<string> {
     detail: detailOf(row),
     picture: { kind: 'dot', colour: row.spool.colour_hex },
   }));
+  if (!options.isDemoPrint && options.add) spools.push({ value: 'add', text: 'Add a spool' });
   const unknown: PickOption<string> = {
     value: UNKNOWN,
     text: 'I don’t know which spool',

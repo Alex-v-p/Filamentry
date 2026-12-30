@@ -1,4 +1,5 @@
 /** Name, description, star and the buttons Print again, Edit and More (M1, M5). */
+import { ResultReceipt } from '../../../shared/prints/result-form/result-receipt';
 import { Component, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -29,7 +30,7 @@ const NO_CONNECTION = 'No connection.';
 
 @Component({
   selector: 'app-model-header',
-  imports: [Button, DemoMark, FoldedText, Icon, QueueActions, QuickPrintActions],
+  imports: [ResultReceipt, Button, DemoMark, FoldedText, Icon, QueueActions, QuickPrintActions],
   templateUrl: './model-header.html',
 })
 export class ModelHeader {

@@ -15,9 +15,11 @@ from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import fingerprint
 from filamentry.core.quick_contracts import ForecastRow, QueueItem
 from filamentry.imports.contracts import EstimateState
+from filamentry.library import service as library
 from filamentry.planner.accepting.holding import reserved_for
 from filamentry.planner.follow.facts import PlanNow
 from filamentry.planner.follow.forecast import forecast_of
+from filamentry.planner.models import QueueRow
 from filamentry.planner.problem.basis import basis_of
 from filamentry.planner.problem.book import RunInBook, Stage
 from filamentry.planner.problem.build import PlanQuestion, ask, planner_now
@@ -29,6 +31,10 @@ router = APIRouter(prefix="/planner/queue", tags=["planner"])
 
 
 class QueueRun(ForecastRow):
+    retry_for: UUID | None = None
+    retry_saved: bool = Field(default_factory=bool)
+    missing_part_id: UUID | None = None
+    pieces: int | None = None
     attempt_id: UUID | None = None
     plate_id: UUID | None = None
     plate_name: str | None = None
@@ -39,6 +45,7 @@ class QueueRun(ForecastRow):
 class QueueForecast(BaseModel):
     basis: str
     next_run_id: UUID | None
+    items: list[QueueItem] = Field(default_factory=list)
     rows: list[QueueRun]
     ready: int
     waiting: int
@@ -50,6 +57,17 @@ def queue_forecast(session: SessionDep) -> QueueForecast:
 
 
 def _figures(question: PlanQuestion, run: RunInBook) -> tuple[int | None, Decimal | None]:
+    # FiguresReader only feeds open copies to the solver. A running copy has
+    # already left that set, and can have started without a reservation.
+    if run.stage is Stage.PRINTING and run.attempt:
+        plate = question.book.plates.get(run.plate_id)
+        duration = (
+            plate.duration_s
+            if plate and not plate.estimate_stale and not plate.holds_older_version
+            else None
+        )
+        return duration, run.attempt.start_grams
+
     facts = question.figures.get(run.run_id)
     if facts is None or facts.is_placeholder or facts.holds_older_version:
         return None, None
@@ -208,14 +226,22 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
             }[run.stage]
             reason = "Result still open." if run.stage is Stage.TO_CONFIRM else None
             start = run.attempt.started_at if run.attempt else None
-            estimate = estimates.get(key)
+            estimate = estimates.get(key, estimate)
             if key in scheduled:
                 duration = scheduled[key].duration_s
 
+        previous = book.runs.get(run.retry_of_id) if run.retry_of_id else None
         rows.append(
             QueueRun(
+                retry_for=previous.attempt.attempt_id
+                if previous and previous.attempt and run.is_open
+                else None,
+                retry_saved=bool(previous and run.is_stored),
                 item_id=item_id(run),
                 run_id=key,
+                pieces=sum(part.copies for part in book.plates[run.plate_id].contents) or None
+                if run.plate_id in book.plates
+                else None,
                 plate_id=run.plate_id,
                 plate_name=book.plates[run.plate_id].name if run.plate_id in book.plates else None,
                 copy_number=run.copy_number,
@@ -250,7 +276,27 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
                 )
             )
 
-        if item.run_ids and not item.missing_part_ids:
+        if item.missing_part_ids:
+            wish = session.get(QueueRow, item.item_id)
+            parts = library.parts_of(session, wish.model_id) if wish else []
+            names = {part.part_id: part.name for part in parts}
+            for number, part_id in enumerate(item.missing_part_ids, 1):
+                rows.append(
+                    QueueRun(
+                        item_id=item.item_id,
+                        run_id=None,
+                        missing_part_id=part_id,
+                        plate_name=names.get(part_id) or f"Part {number}",
+                        state=item.state if terminal else "waiting",
+                        reasons=item.reasons if wish and wish.reason else ["Needs a plate."],
+                        duration_s=None,
+                        starts_at=None,
+                        estimate_g=None,
+                        reserved_g=None,
+                    )
+                )
+            continue
+        if item.run_ids:
             continue
 
         rows.append(
@@ -274,7 +320,8 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
             }
         ),
         next_run_id=next((r.run_id for r in rows if r.state == "ready"), None),
+        items=list(items),
         rows=rows,
         ready=sum(r.state == "ready" for r in rows),
-        waiting=sum(r.state == "waiting" for r in rows),
+        waiting=sum(r.state == "waiting" and not r.missing_part_id for r in rows),
     )

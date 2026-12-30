@@ -133,3 +133,136 @@ def test_quick_routes_reach_real_reads_or_require_a_valid_write(
     else:
         assert response.status_code == 200, response.text
         assert isinstance(response.json(), dict if path.endswith("forecast") else list)
+
+
+def test_upgrade_settlement_markers_are_sql_literals(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+    from runpy import run_path
+
+    from alembic import op
+    from sqlalchemy import text
+
+    statements: list[str] = []
+    migration = run_path(
+        str(next((Path(__file__).parents[1] / "migrations" / "versions").glob("0014_*.py")))
+    )
+    monkeypatch.setattr(op, "execute", statements.append)
+    for name in ("alter_column", "drop_index", "create_index"):
+        monkeypatch.setattr(op, name, lambda *args, **kwargs: None)
+    migration["upgrade"]()
+    migration["downgrade"]()
+    changes = [s for s in statements if "before_quick" in s]
+    assert len(changes) == 2
+    assert all(not text(s).compile().params for s in changes)
+
+
+def test_previous_log_payload_retains_nested_defaults_only_for_legacy_requests() -> None:
+    from filamentry.printer.schemas import LogAttemptRequest
+
+    line = {"spool_id": str(uuid4()), "grams": "24"}
+    body = {"name": "Clip", "result": "good", "lines": [line]}
+    request = LogAttemptRequest.model_validate(body)
+    expected = {
+        **body,
+        "lines": [
+            {
+                **line,
+                "channel": None,
+                "provenance": "manual",
+                "after_weigh_in_g": None,
+                "part_after_unknown": False,
+            }
+        ],
+        "contents": [],
+        "notes": None,
+        "photo": None,
+        "status": None,
+        "plate_id": None,
+        "revision_id": None,
+        "copies": 1,
+        "printer_id": None,
+        "started_at": None,
+        "ended_at": None,
+        "planned_run_id": None,
+        "imported": False,
+        "history_grams": None,
+    }
+    assert request.before_quick() == expected
+    for extra in (
+        {"outside_plan": False},
+        {"contents": None},
+        {"lines": [{**line, "line_id": None}]},
+        {"basis": None},
+    ):
+        assert LogAttemptRequest.model_validate({**body, **extra}).before_quick() is None
+
+
+def test_a_named_quick_result_cannot_record_a_removed_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from filamentry.core.errors import InvalidInputError
+    from filamentry.printer import requests
+    from filamentry.printer.schemas import LogAttemptRequest
+
+    planner = Mock()
+    planner.plate_for_run.return_value = None
+    monkeypatch.setattr(requests, "plan", lambda: planner)
+    run = uuid4()
+    with Session() as session:
+        legacy = LogAttemptRequest(status="finished", name="Clip", planned_run_id=run)
+        assert requests.new_attempt_of(session, legacy).planned_run_id == run
+        for action in ({"result": "good"}, {"status": "started"}):
+            request = LogAttemptRequest.model_validate(
+                {"planned_run_id": run, "name": "Clip", **action}
+            )
+            with pytest.raises(InvalidInputError, match="no longer in the queue"):
+                requests.new_attempt_of(session, request)
+
+
+def test_current_figure_cannot_be_claimed_twice_on_an_older_print(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decimal import Decimal
+    from unittest.mock import Mock
+
+    from filamentry.core.errors import InvalidInputError
+    from filamentry.core.signals import Provenance
+    from filamentry.imports.contracts import ChannelRequirement
+    from filamentry.printer import line_origins
+    from filamentry.printer.models import Attempt
+    from filamentry.spools.contracts import UsageLine
+
+    attempt = Attempt(plate_id=uuid4(), usage_lines=[], start_estimates=None)
+    plate = Mock(
+        estimate_provenance=Provenance.SLICER,
+        channels=[
+            ChannelRequirement(1, "PLA", "Black", None, Decimal(24)),
+            ChannelRequirement(2, "PLA", "White", None, Decimal(6)),
+        ],
+    )
+    monkeypatch.setattr(line_origins, "known_plate", lambda session, plate_id: plate)
+    first = UsageLine(uuid4(), 1, Decimal(24), Provenance.SLICER)
+    second = UsageLine(uuid4(), 2, Decimal(24), Provenance.SLICER)
+    with Session() as session:
+        line_origins.check(session, attempt, (first,))
+        with pytest.raises(InvalidInputError, match="Estimate already used"):
+            line_origins.check(session, attempt, (first, second))
+
+
+def test_printing_copy_uses_its_start_figure_outside_the_solver() -> None:
+    from decimal import Decimal
+    from unittest.mock import Mock
+
+    from filamentry.planner.problem.book import Stage
+    from filamentry.planner.routes_forecast import _figures
+
+    run = Mock(run_id=uuid4(), plate_id=uuid4(), stage=Stage.PRINTING, is_open=False)
+    run.attempt.start_grams = Decimal(24)
+    plate = Mock(
+        duration_s=1200, total_grams=Decimal(30), estimate_stale=False, holds_older_version=False
+    )
+    question = Mock(figures={})
+    question.book.plates = {run.plate_id: plate}
+    assert _figures(question, run) == (1200, Decimal(24))
+    plate.estimate_stale = True
+    assert _figures(question, run) == (None, Decimal(24))

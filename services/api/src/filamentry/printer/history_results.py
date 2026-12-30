@@ -45,6 +45,7 @@ class Answers:
     """Everything the owner can say about a print, except what it used."""
 
     state: AttemptState
+    label: str | None = None
     notes: str | None = None
     elapsed_s: int | None = None
     parts: Mapping[UUID, PartAnswer] = field(default_factory=dict)
@@ -118,6 +119,8 @@ def changed_lines(before: Answers, after: Answers) -> list[Wording]:
     if before.elapsed_s != after.elapsed_s:
         lines.append(f"Print time {duration_change(before.elapsed_s, after.elapsed_s)}.")
 
+    if before.label != after.label:
+        lines.append(f"Name {quoted(before.label)} to {quoted(after.label)}.")
     if before.notes != after.notes:
         lines.append(f"Note {quoted(before.notes)} to {quoted(after.notes)}.")
 

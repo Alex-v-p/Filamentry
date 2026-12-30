@@ -13,6 +13,7 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction;
+  secondary?: ToastAction;
 
   /**
    * The item it is about: the focus goes there when it was inside the toast, or to a row beside it
@@ -41,6 +42,7 @@ export interface Toast {
   tone: ToastTone;
   text: string;
   action?: ToastAction;
+  secondary?: ToastAction;
   place: RememberedPlace | null;
   subject?: string;
 

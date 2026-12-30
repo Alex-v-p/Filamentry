@@ -321,7 +321,7 @@ describe('the answers of the weigh panel', () => {
       expect(page.weight.readOnly).toBe(true);
 
       // The look-up never gets through here, so the owner sends it again and it is refused.
-      await page.press('Save weight');
+      await page.press('Check again');
 
       const again = page.save();
 
@@ -410,7 +410,9 @@ describe('the answers of the weigh panel', () => {
     await page.weigh('356', asksWhen());
     await page.choose(1);
     await page.pick('spool-c', 'Black C');
-
+    expect(page.element.textContent).toContain('Use 356 g for Black C');
+    await page.press('Use 356 g for Black C');
+    await page.settle(600);
     expect(page.weight.value).toBe('356');
 
     await page.answerPreview(preview({ spool: spoolRef({ id: 'spool-c' }) }), 'spool-c');

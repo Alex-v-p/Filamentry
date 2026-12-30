@@ -7,6 +7,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
+import { Toasts } from '../../../shared/ui/toast';
 import { Button } from '../../../shared/ui/button/button';
 import {
   RadioField,
@@ -189,7 +190,7 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
         groups().length && spools.data()?.none_holds_all === false && (!direct() || isChanged())
       ) {
         <button appButton surfaceMain kind="primary" (click)="feedback.submit()">
-          Compare plans
+          {{ savesChoice() ? 'Save choice' : 'Compare plans' }}
         </button>
       }
 
@@ -222,8 +223,12 @@ export class SpoolChoiceDialog {
     return problem && problem.status >= 400 && problem.status < 500 ? problem.detail : null;
   });
 
+  private readonly toasts = inject(Toasts);
   protected readonly picked = signal<Record<number, string>>({});
 
+  protected readonly savesChoice = computed(
+    () => this.isOnePlate && this.changed().length && this.changed().every((one) => !one.other),
+  );
   protected readonly direct = computed(() => this.isOnePlate && this.groups().length === 1);
 
   protected readonly names = computed(() =>
@@ -309,6 +314,14 @@ export class SpoolChoiceDialog {
 
   protected pick(channel: number, spoolId: string | null): void {
     if (spoolId) {
+      if (
+        this.direct() &&
+        this.groups().some((group) => group.channel === channel && group.chosen === spoolId)
+      ) {
+        this.toasts.success('Already chosen');
+        this.surface.close();
+        return;
+      }
       this.picked.update((picked) => ({ ...picked, [channel]: spoolId }));
       const [choice] = this.changed();
       if (this.direct() && choice && !choice.other) {

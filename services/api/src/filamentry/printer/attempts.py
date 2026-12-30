@@ -1,11 +1,12 @@
 """What the owner does with attempts: logging by hand, editing, merging and listing."""
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -320,21 +321,27 @@ def _spools_in_use(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
     """Without the number on the line of a known spool. "Mark as started" goes by the colours of the
     file, and colour 1 can be in slot 3. ``spools`` looks up which slot a named spool was in, so a
     wrong number would only hide the print from a late swap of the right slot."""
-    in_use = (
-        replace(
-            line,
-            grams=None,
-            provenance=Provenance.MANUAL,
-            after_weigh_in_g=None,
-            part_after_unknown=False,
+    # Anonymous colours have distinct identities even when every amount is blank.
+    # A printer slot number must not be inferred from a slicer colour number.
+    seen: set[UUID] = set()
+    # Multiple explicit channels on one physical spool are separate accounting keys.
+    channels = Counter(line.spool_id for line in lines if line.line_id is not None)
+    in_use = []
+    for line in lines:
+        if line.spool_id is not None:
+            if line.spool_id in seen and line.line_id is None:
+                continue
+            seen.add(line.spool_id)
+        in_use.append(
+            UsageLine(
+                line.spool_id,
+                line.channel if line.spool_id is None or channels[line.spool_id] > 1 else None,
+                None,
+                Provenance.MANUAL,
+                line_id=line.line_id or uuid4(),
+            )
         )
-        if line.spool_id is None
-        else UsageLine(line.spool_id, None, None, Provenance.MANUAL)
-        for line in lines
-    )
-
-    # One spool can be on two colours.
-    return tuple(dict.fromkeys(in_use))
+    return tuple(in_use)
 
 
 def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:

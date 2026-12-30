@@ -138,6 +138,8 @@ class PrintOnSpool:
     merged_ids: frozenset[UUID] = frozenset()
     # Those of them that are only a later part of the print.
     later_part_ids: frozenset[UUID] = frozenset()
+    # Settled consumption whose physical spool is still unknown.
+    unallocated: bool = False
 
     @property
     def record_ids(self) -> frozenset[UUID]:

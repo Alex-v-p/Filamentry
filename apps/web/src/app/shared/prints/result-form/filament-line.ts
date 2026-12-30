@@ -163,7 +163,7 @@ import type { SpoolEffect } from './api-types';
           {{ sentenceForOver(over) }}
         </p>
       } @else if (spool() === null && line().state.grams) {
-        <p class="s m">Kept with the print. No spool changes.</p>
+        <p class="s m">Usage saved with the print. Possible spools are held until checked.</p>
       } @else if (line().state.note && !spoolOnly()) {
         <p class="s m">{{ line().state.note }}</p>
       }

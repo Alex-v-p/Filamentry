@@ -149,7 +149,9 @@ export class WeighPanel implements OnInit {
     },
     problem: () => this.state.form()?.problem() ?? null,
     noAnswer: () => this.state.form()?.noAnswer() ?? false,
-    checkAgain: () => this.state.form()?.checkAgain(),
+    checkAgain: async () => {
+      await this.state.form()?.save();
+    },
     submit: (tokens) => this.saveWeight(tokens),
   });
 
@@ -342,6 +344,7 @@ export class WeighPanel implements OnInit {
     form.fields.isHeavierRight().value.set(false);
 
     if (field === 'weight') {
+      this.carry.set(null);
       const { weight, when } = form.values();
       const { running, entered } = this.state.question.shown();
       // Replacing a selection skips the empty input event. Once the question is
@@ -369,11 +372,20 @@ export class WeighPanel implements OnInit {
 
   protected picked(choice: PickedSpool): void {
     if (choice.kind === 'spool') {
-      this.changeSpool(choice.spool.id);
+      this.changeSpool(choice.spool.id, choice.spool.label);
     }
   }
 
-  private changeSpool(spoolId: string): void {
+  protected readonly carry = signal<{ id: string; label: string; weight: string } | null>(null);
+  private readonly readings = new Map<string, { weight: string; tare: string }>();
+  protected carryWeight(): void {
+    const previous = this.carry();
+    if (previous && previous.id === this.state.values()?.spoolId && !this.state.locked()) {
+      this.state.form()!.fields.weight().value.set(previous.weight);
+      this.carry.set(null);
+    }
+  }
+  private changeSpool(spoolId: string, label = 'the new spool'): void {
     // Also a list that was opened before the save.
     if (this.state.locked()) {
       return;
@@ -381,9 +393,20 @@ export class WeighPanel implements OnInit {
 
     const fields = this.state.form()!.fields;
 
+    const current = this.state.form()!.values();
+    if (current.spoolId === spoolId) return;
+    if (current.spoolId)
+      this.readings.set(current.spoolId, { weight: current.weight, tare: current.tare });
+    const saved = this.readings.get(spoolId);
+    this.carry.set(
+      !saved && current.weight && current.spoolId
+        ? { weight: current.weight, id: spoolId, label }
+        : null,
+    );
     this.feedback.corrected('spoolId');
     fields.spoolId().value.set(spoolId);
-    fields.tare().value.set('');
+    fields.weight().value.set(saved?.weight ?? (current.spoolId ? '' : current.weight));
+    fields.tare().value.set(saved?.tare ?? '');
     this.state.answers.forget();
   }
 
@@ -422,6 +445,8 @@ export class WeighPanel implements OnInit {
   private stored(result: WeighResult): void {
     const typed = this.state.form()!.values().weight;
 
+    this.readings.delete(result.spool.id);
+    this.carry.set(null);
     this.state.isStored.set(true);
     this.weighed.push(result.spool.id);
     this.changes.changed();
@@ -432,10 +457,7 @@ export class WeighPanel implements OnInit {
     this.saved.emit(result);
 
     const offer = usageOffer(result);
-    // In the form of a print the form itself shows the result.
-    if (this.print()) {
-      this.finished.emit();
-    } else if (offer && !this.isNextWanted) {
+    if (offer) {
       this.offer.set(offer);
       afterNextRender(() => this.useButton()?.nativeElement.focus(), { injector: this.injector });
     } else if (this.isNextWanted) {
@@ -444,6 +466,13 @@ export class WeighPanel implements OnInit {
       this.afterWeighing.tell(result, typed);
       this.finished.emit();
     }
+  }
+
+  protected afterOffer(offer: UsageOffer): void {
+    if (this.isNextWanted) {
+      this.offer.set(null);
+      this.goOnToNext(offer.result, this.state.form()!.values().weight);
+    } else this.finished.emit();
   }
 
   protected async use(offer: UsageOffer): Promise<void> {
@@ -456,7 +485,7 @@ export class WeighPanel implements OnInit {
     this.saving.set(false);
 
     if (outcome !== 'refused') {
-      this.finished.emit();
+      this.afterOffer(offer);
     }
   }
 

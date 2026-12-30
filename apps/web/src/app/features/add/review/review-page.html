@@ -77,7 +77,12 @@
     }
 
     @if (store()!.notSaved(); as problem) {
-      <app-note kind="bad" heading="Your last change isn’t saved" [body]="problem.detail">
+      <app-note
+        kind="bad"
+        tabindex="-1"
+        heading="Your last change isn’t saved"
+        [body]="problem.detail"
+      >
         <button noteAction type="button" class="btn sm" (click)="leaveField()">Try again</button>
       </app-note>
     }
@@ -146,7 +151,7 @@
     }
 
     @if (!isReading() && waitingFor()) {
-      <p class="s">{{ waitingFor() }}</p>
+      <p class="s" tabindex="-1" role="status" data-add-reason>{{ waitingFor() }}</p>
     }
 
     @if (isReading()) {

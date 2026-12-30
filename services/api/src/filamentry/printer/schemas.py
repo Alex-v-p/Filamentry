@@ -266,6 +266,7 @@ class AttemptView(QuickResult):
 
 
 class UsageLineRequest(BaseModel):
+    add: bool = Field(default_factory=bool)
     line_id: UUID | None = None
     spool_id: UUID | None = None
     channel: Channel | None = None
@@ -322,6 +323,23 @@ class LogAttemptRequest(ResultFields):
     imported: bool = False
     history_grams: Grams | None = None
 
+    def before_quick(self) -> dict[str, Any] | None:
+        """Payload a pre-0014 client could have sent, including its original defaults."""
+        new_fields = {"basis", "version", "override_tokens", "model_id", "outside_plan"}
+        if self.model_fields_set & new_fields or (
+            "contents" in self.model_fields_set and self.contents is None
+        ):
+            return None
+        if any(line.model_fields_set & {"add", "line_id"} for line in self.lines or ()):
+            return None
+        payload = self.model_dump(mode="json", exclude=new_fields)
+        for line in payload["lines"] or ():
+            line.pop("line_id")
+            line.pop("add")
+        if payload["contents"] is None:
+            payload["contents"] = []
+        return payload
+
 
 class RecordRunRequest(RecordRun):
     """The same optional evidence as the result form, with the run as the subject."""
@@ -374,6 +392,7 @@ class TimesRequest(BaseModel):
 
 
 class ConfirmRequest(ResultFields, ChangeRequest):
+    name: Annotated[StorableText, Field(max_length=300)] | None = None
     version: int
     patch: bool = False
     # The same as ``result``, in the words of the printer.

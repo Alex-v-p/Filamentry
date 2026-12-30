@@ -6,11 +6,11 @@ from decimal import Decimal
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSchema, field_validator
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.core.signals import Provenance
-from filamentry.core.text import StorableText
+from filamentry.core.text import StorableText, visible_text
 from filamentry.spools.administration import (
     EntryKind,
     NewAdjustment,
@@ -107,6 +107,13 @@ class SpoolFields(BaseModel):
     price: EnteredPrice | None = None
     bought_net_g: FullWeight | None = None
     notes: SpoolNote | None = None
+
+    @field_validator("label", "material")
+    @classmethod
+    def visible_or_unknown(cls, value: str | None) -> str | None:
+        if value is not None and not visible_text(value):
+            raise ValueError("Enter visible text or leave this field blank.")
+        return value
 
     def to_description(self) -> SpoolDescription:
         return SpoolDescription(**{name: getattr(self, name) for name in SpoolFields.model_fields})

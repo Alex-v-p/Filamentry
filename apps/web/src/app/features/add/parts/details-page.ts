@@ -1,5 +1,6 @@
 /** `/add/:importId/details`: name the model with several parts and add it (D10, Q3). */
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { focusAfterRefusal } from '../fields/focus-answer';
 import { RouterLink } from '@angular/router';
 
 import { RequestKey } from '../../../core/api/idempotency';
@@ -94,7 +95,7 @@ import { injectImportDraft } from './import-draft';
       }
 
       @if (waiting()) {
-        <p class="s" role="status">{{ waiting() }}</p>
+        <p class="s" role="status" tabindex="-1" data-add-reason>{{ waiting() }}</p>
       }
 
       @if (problem()) {
@@ -104,7 +105,7 @@ import { injectImportDraft } from './import-draft';
       <div class="row wrap g8">
         <a class="btn" [routerLink]="['/add', item.id, 'parts']">Back</a>
 
-        <button appButton kind="primary" [unavailable]="!canAdd()" (click)="add()">
+        <button appButton kind="primary" [attr.aria-disabled]="!canAdd() || null" (click)="add()">
           {{ isAdding() ? 'Adding' : 'Add to library' }}
         </button>
       </div>
@@ -121,6 +122,7 @@ export class DetailsPage {
 
   protected readonly store = injectImportDraft(this.importId);
 
+  private readonly focusAnswer = focusAfterRefusal();
   protected readonly isAdding = signal(false);
 
   protected readonly planChoices = [
@@ -162,7 +164,8 @@ export class DetailsPage {
 
   protected readonly canAdd = computed(
     () =>
-      !!this.store()?.detail()?.review?.can_save && !this.store()?.hasUnsaved() && !this.isAdding(),
+      (!!this.store()?.detail()?.review?.can_save || !!this.store()?.hasUnsaved()) &&
+      !this.isAdding(),
   );
 
   protected readonly waiting = computed(() => {
@@ -172,7 +175,14 @@ export class DetailsPage {
       return '';
     }
 
-    return 'Something else has to be answered first. Go back to the file to do that.';
+    const need = review.waiting_for[0];
+    const action =
+      need === 'plate_contents'
+        ? 'Choose what is on the plate'
+        : need === 'reading'
+          ? 'Wait for the file to finish reading'
+          : 'Check ' + (need?.replaceAll('_', ' ') || 'the file details');
+    return action + ' for ' + this.store()?.detail()?.file_name + '.';
   });
 
   protected valueOf(detail: ImportDetail, field: 'name' | 'collection'): string {
@@ -182,7 +192,9 @@ export class DetailsPage {
   protected async add(): Promise<void> {
     const store = this.store();
 
-    if (!store || !this.canAdd() || !(await store.flush())) {
+    if (!store || this.isAdding()) return;
+    if (!(await store.flush()) || !this.canAdd()) {
+      this.focusAnswer();
       return;
     }
 

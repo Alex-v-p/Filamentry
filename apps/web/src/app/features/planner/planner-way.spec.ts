@@ -171,6 +171,11 @@ class PretendServer {
     const { method, url } = request.request;
     const path = url.replace(PLANNER, '');
 
+    if (method === 'POST' && url === '/api/v1/printer/attempts/draft-form') {
+      expect(request.request.body.planned_run_id).toBe('run-1');
+      return { basis: 'draft', parts: [{ copies: 4 }], lines: [{ spool: null, estimate_g: '25' }] };
+    }
+
     if (method !== 'GET') {
       this.changes.push(`${method} ${url}`);
     }

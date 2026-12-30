@@ -58,6 +58,7 @@ class PrintUse:
     waste_missing: bool = False  # the estimate probably leaves out colour-change waste
     chosen_spool_id: UUID | None = None  # the owner said which spool it was
     known_when_named: tuple[KnownContent, ...] | None = None
+    covered_by_other: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)

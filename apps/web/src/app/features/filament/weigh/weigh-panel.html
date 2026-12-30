@@ -7,7 +7,7 @@
       <button #useButton appButton kind="primary" [saving]="saving()" (click)="use(usage)">
         Use {{ usage.grams }}
       </button>
-      <button appButton [unavailable]="saving()" (click)="finished.emit()">Later</button>
+      <button appButton [unavailable]="saving()" (click)="afterOffer(usage)">Later</button>
       <button appButton [unavailable]="saving()" (click)="undoWeight(usage)">Undo weight</button>
     </div>
   </section>
@@ -23,6 +23,11 @@
       />
     </section>
 
+    @if (carry(); as previous) {
+      <button appButton type="button" (click)="carryWeight()">
+        Use {{ previous.weight }} g for {{ previous.label }}
+      </button>
+    }
     @if (note()) {
       <p class="s m">{{ note() }}</p>
     }
@@ -58,9 +63,7 @@
           <span>{{ state.weightProblem() }}</span>
         </span>
       } @else if (form.noAnswer()) {
-        <span class="s m" id="weigh-weight-hint">
-          You can change it once it’s known if this was saved
-        </span>
+        <span class="s m" id="weigh-weight-hint"> Checking whether it saved </span>
       } @else {
         <span class="s m" id="weigh-weight-hint">Spool and filament together</span>
       }
@@ -117,7 +120,7 @@
             <span class="s m" id="weigh-tare-hint">
               {{
                 (feedback.message('tare_g') ? null : state.tareProblem()) ??
-                  'Leave it open if you don’t know. The amount then stays Unknown.'
+                  'Without an empty weight, stock stays unchanged.'
               }}
             </span>
           </section>
@@ -241,7 +244,7 @@
         <app-submit-summary [feedback]="feedback" />
 
         <div class="row g8 flex-wrap">
-          @for (button of state.buttons(); track button.action) {
+          @for (button of form.noAnswer() ? [] : state.buttons(); track button.action) {
             <button
               appButton
               [kind]="button.primary ? 'primary' : 'normal'"

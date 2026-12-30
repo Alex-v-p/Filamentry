@@ -54,7 +54,8 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
         )
     ]
 
-    return [OpenUse(spool) for spool in (*certain, *possible)]
+    covered = {key for use in rows.uses_of(attempt) for key in use.covered_by_other}
+    return [OpenUse(spool) for spool in (*certain, *possible) if spool.spool_id not in covered]
 
 
 def names_its_spool(attempt: AttemptUsage, use: PrintUse) -> bool:

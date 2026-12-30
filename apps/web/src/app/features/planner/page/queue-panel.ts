@@ -1,3 +1,5 @@
+import { cardFacts } from '../../../shared/prints/result-form/card-facts';
+import { ResultReceipt } from '../../../shared/prints/result-form/result-receipt';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -7,6 +9,9 @@ import type { ForecastRow } from '../../../core/api/quick-contracts';
 import { createResource } from '../../../core/data/resource';
 import { formatDuration } from '../../../core/format/duration';
 import { SaveActions } from '../../../core/saves/save-actions';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
+import { QueueActions, waitingWords } from '../add-models/queue-actions';
+import type { QueueItem } from '../../../core/api/quick-contracts';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import type {
   ResultAction,
@@ -35,13 +40,22 @@ interface Card {
   plateId?: string;
   name?: string;
   attempt: string | null;
+  snapshot?: Pick<ResultFormInput, 'basis' | 'displayed' | 'version'>;
   spools: string[];
   pieces: number | null;
 }
 
 @Component({
   selector: 'app-queue-panel',
-  imports: [Button, DemoMark, RouterLink, SubmitFeedbackDirective, SubmitSummary],
+  imports: [
+    ResultReceipt,
+    Button,
+    QueueActions,
+    DemoMark,
+    RouterLink,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+  ],
   templateUrl: './queue-panel.html',
 })
 export class QueuePanel {
@@ -66,8 +80,12 @@ export class QueuePanel {
   }
   protected readonly plateName = plateName;
 
+  private readonly messages = inject(SavedMessages);
   protected readonly forecast = createResource({
-    params: () => this.plan.updatedAt() ?? undefined,
+    params: () =>
+      this.plan.updatedAt() == null
+        ? undefined
+        : [this.plan.updatedAt(), this.messages.revision(), this.messages.lastSaved()?.version],
     load: () => this.api.get('/api/v1/planner/queue/forecast'),
     keepPrevious: true,
   });
@@ -79,7 +97,9 @@ export class QueuePanel {
         .data()
         ?.rows.some((row) => row.reasons.some((reason) => reason.includes('fit check')));
 
-      return open || waiting ? (this.plan.updatedAt() ?? undefined) : undefined;
+      return open || waiting
+        ? [this.plan.updatedAt(), this.messages.revision(), this.messages.lastSaved()?.version]
+        : undefined;
     },
     load: () => this.api.get('/api/v1/planner/fit'),
   });
@@ -105,6 +125,19 @@ export class QueuePanel {
       this.api.get('/api/v1/planner/plates/{run_id}/spools', { path: { run_id: run } }),
   });
 
+  private readonly selectedFacts = cardFacts(() => {
+    const run = this.selectedId();
+    const queue = this.forecast.data();
+    const row = queue?.rows.find((one) => one.run_id === run);
+    return run && row && !row.reasons.includes('Waiting for this copy to be saved.')
+      ? { run, attempt: row.attempt_id, revision: queue?.basis }
+      : undefined;
+  });
+  private readonly nextFacts = cardFacts(() => {
+    const queue = this.forecast.data();
+    const run = queue?.next_run_id;
+    return run && run !== this.selectedId() ? { run, revision: queue.basis } : undefined;
+  });
   protected readonly cards = computed(() => {
     const names = new Map<string, Pick<Card, 'title' | 'demo' | 'plateId' | 'name'>>();
     for (const project of this.list.data()?.items ?? []) {
@@ -127,6 +160,9 @@ export class QueuePanel {
       const known = row.run_id ? names.get(row.run_id) : undefined;
       const choices = row.run_id === this.selectedId() ? this.choices.data() : undefined;
       const plate = one?.plate ?? choices?.plates.find((p) => p.run_id === row.run_id);
+      const snapshot = [this.selectedFacts.data(), this.nextFacts.data()].find(
+        (one) => one?.run === row.run_id && (one?.attempt ?? null) === (row.attempt_id ?? null),
+      );
       const spools = choices?.groups.flatMap((group) => {
         const picked =
           group.choices.find((s) => s.is_chosen) ?? group.choices.find((s) => s.is_planned);
@@ -134,15 +170,18 @@ export class QueuePanel {
       });
       return {
         row,
+        snapshot,
         title: known?.title || (plate ? plateName(plate) : (row.plate_name ?? 'Queued work')),
         demo: row.is_demo ?? plate?.is_demo ?? known?.demo ?? false,
         plateId: row.plate_id ?? plate?.plate_id ?? known?.plateId,
         name: plate?.name ?? known?.name,
         attempt: row.attempt_id === undefined ? (one?.attempt_id ?? null) : row.attempt_id,
-        spools: spools?.length
-          ? spools
-          : (one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? []),
-        pieces: one?.pieces ?? null,
+        spools: snapshot
+          ? snapshot.displayed.spools.filter(Boolean)
+          : spools?.length
+            ? spools
+            : (one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? []),
+        pieces: snapshot?.displayed.pieces ?? (row as ForecastRow).pieces ?? one?.pieces ?? null,
       };
     });
   });
@@ -178,12 +217,27 @@ export class QueuePanel {
         groups.set(reason, (groups.get(reason) ?? 0) + 1);
       }
     }
-    return [...groups].map(([reason, count]) => `${count} × ${reason}`).join(' · ');
+    return [...groups].map(([reason, count]) => waitingWords(count, reason)).join(' · ');
   });
 
+  protected readonly item = computed(() =>
+    (this.forecast.data() as { items?: QueueItem[] } | undefined)?.items?.find(
+      (item) => item.item_id === this.current()?.row.item_id,
+    ),
+  );
+  protected readonly alsoPrinting = computed(() =>
+    this.cards().filter(
+      (card) =>
+        card !== this.current() &&
+        (card.row.state === 'running' || card.row.run_id === this.forecast.data()?.next_run_id),
+    ),
+  );
   protected readonly others = computed(() =>
     this.cards().filter(
-      (card) => card !== this.current() && ['ready', 'waiting'].includes(card.row.state),
+      (card) =>
+        card !== this.current() &&
+        !this.alsoPrinting().includes(card) &&
+        ['ready', 'waiting'].includes(card.row.state),
     ),
   );
 
@@ -229,6 +283,16 @@ export class QueuePanel {
           about: { plannedRunId: card.row.run_id!, plateId: card.plateId, name: card.name },
         };
 
+    if (card.snapshot) {
+      input.basis = card.snapshot.basis;
+      input.version = card.snapshot.version;
+      input.displayed = card.snapshot.displayed;
+    } else
+      input.displayed = {
+        spools: card.spools,
+        grams: card.attempt ? undefined : card.row.estimate_g,
+        pieces: card.pieces,
+      };
     const result =
       action === 'change'
         ? await this.forms.open(input, origin)

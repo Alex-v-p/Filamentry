@@ -205,7 +205,8 @@ describe('saving in the weigh panel', () => {
       expect(page.weight.readOnly).toBe(true);
       expect(page.element.textContent).not.toContain('isn’t saved');
 
-      await page.press('Save weight');
+      expect(page.element.textContent).not.toContain('Save weight');
+      await page.press('Check again');
 
       const second = page.save();
 
@@ -246,6 +247,12 @@ describe('saving in the weigh panel', () => {
       await page.weigh('240');
       page.enter('250', emptyWeight()!);
       await page.settle(600);
+    });
+
+    it('keeps both readings when reselecting the same spool', async () => {
+      await page.pick('spool-b', 'Black B');
+      expect(emptyWeight()!.value).toBe('250');
+      expect(page.weight.value).toBe('240');
     });
 
     it('sends the one that was typed', async () => {

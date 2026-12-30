@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import plan
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import EstimateState
 from filamentry.printer import waiting
@@ -74,7 +75,17 @@ class DraftLine:
 
 def draft_lines(session: Session, attempt: Attempt, *, is_draft: bool = False) -> list[DraftLine]:
     """The saved lines first, then every other spool of the print. Never empty."""
-    return _open_form(session, attempt, is_draft=is_draft)[0]
+    lines = _open_form(session, attempt, is_draft=is_draft)[0]
+    claims = Counter(line.estimate.need.channel for line in lines if line.estimate)
+    return [
+        replace(line, estimate=None, grams=None, provenance=None, empty_because=EmptyBecause.NONE)
+        if line.estimate
+        and claims[line.estimate.need.channel] > 1
+        and not line.is_measured
+        and (not line.saved or line.saved.grams is None)
+        else line
+        for line in lines
+    ]
 
 
 def places_of_form(session: Session, attempt: Attempt, *, is_draft: bool = False) -> FormPlaces:
@@ -151,7 +162,10 @@ def _open_form(
         for one in others
     ]
 
-    if not saved and lines and not names_a_slot and all(line.stock is None for line in lines):
+    if not saved and (
+        (is_draft and attempt.planned_run_id)
+        or (lines and not names_a_slot and all(line.stock is None for line in lines))
+    ):
         # Nobody knows a slot: the plan and the plate can still say which spools it must be.
         planned = _planned_spools(session, attempt) if is_draft else {}
         found = _loaded_for_plate(session, attempt, planned)
@@ -305,7 +319,7 @@ def _planned_spools(session: Session, attempt: Attempt) -> dict[int, UUID]:
         one.line.channel: one.line.spool_id
         for one in spools.reservations_for_runs(session, [run_id])[run_id]
         if one.state in _RESERVED and one.line.channel is not None
-    }
+    } | plan().chosen_spools(session, run_id)
 
 
 def _loaded_for_plate(
@@ -349,7 +363,17 @@ def _loaded_for_plate(
             line = DraftLine(only, loaded.get(only.spool_id), empty_because=EmptyBecause.NONE)
             lines.append(_with_estimate(attempt, line))
         else:
-            lines.append(DraftLine(None, None, empty_because=EmptyBecause.NONE))
+            good = estimate.is_current and outcome_of(attempt) is AttemptState.SUCCEEDED
+            lines.append(
+                DraftLine(
+                    None,
+                    None,
+                    estimate=estimate,
+                    grams=estimate.need.grams if good else None,
+                    provenance=estimate.provenance if good else None,
+                    empty_because=EmptyBecause.NONE,
+                )
+            )
 
     return lines
 

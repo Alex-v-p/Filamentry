@@ -326,6 +326,7 @@ class AttemptSummary:
     contents_known: bool = False
     # Confirmed spool identities for a print logged by hand, even if some grams are unknown.
     used_spool_ids: frozenset[UUID] = frozenset()
+    start_grams: Decimal | None = None
 
 
 # --- What happened during a print -----------------------------------------------------------------

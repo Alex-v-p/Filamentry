@@ -465,6 +465,20 @@ it('offers Done and Failed in one tap on a manual print even without a monitor',
   expect(active.textContent).toContain('≈4 g');
   expect(active.textContent).toContain('Done');
   expect(active.textContent).toContain('Failed');
+
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  try {
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    TestBed.tick();
+    http.expectOne('/api/v1/printer/attempts?state=running').flush({ items: [] });
+    TestBed.tick();
+    expect(active.textContent).not.toContain('Printing since');
+  } finally {
+    visibility.mockRestore();
+  }
 });
 
 describe('the previous print on a phone', () => {

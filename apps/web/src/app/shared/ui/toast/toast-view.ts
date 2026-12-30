@@ -32,6 +32,11 @@ const ICONS: Record<ToastTone, IconName> = {
 
         <span class="min-w-0 break-words">{{ toast.text }}</span>
 
+        @if (toast.secondary; as secondary) {
+          <button type="button" class="min-h-11" (click)="secondary.run()">
+            {{ secondary.label }}
+          </button>
+        }
         @if (toast.action; as action) {
           <button
             type="button"

@@ -36,6 +36,16 @@ export class ModelActions {
   private readonly startedHere = signal<{ model: string; id: string; revision: number } | null>(
     null,
   );
+  readonly activePrints = computed(() => {
+    const running =
+      (
+        this.store.data() as
+          | { active_manual?: import('../../../shared/prints/result-form/api-types').AttemptView[] }
+          | undefined
+      )?.active_manual ?? [];
+    const local = this.active();
+    return local ? [local, ...running.filter((one) => one.id !== local.id)] : running;
+  });
   readonly active = computed(() => {
     const started = this.startedHere();
     const print = this.messages.lastSaved();

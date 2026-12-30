@@ -80,6 +80,10 @@ export class TagPicker {
   protected write(event: Event): void {
     event.preventDefault();
 
+    this.commit();
+  }
+
+  commit(): void {
     const tag = this.typed().trim();
 
     if (tag) {

@@ -11,6 +11,8 @@ import type {
 } from './result-form-types';
 
 export interface QuickResultPort {
+  warning?(input: ResultFormInput): ResultFormInput['warned'];
+  reason?(input: ResultFormInput): string | undefined;
   commit(
     input: ResultFormInput,
     action: ResultAction,
@@ -49,7 +51,12 @@ export class PrintResultForms {
       return withUndo(outcome);
     }
 
-    const repair: ResultSheetInput = { ...input, initialAction: action };
+    const repair: ResultSheetInput = {
+      ...input,
+      initialAction: action,
+      warned: this.port.warning?.(input),
+      repairReason: this.port.reason?.(input),
+    };
     return withUndo(await this.open(repair, origin));
   }
 }

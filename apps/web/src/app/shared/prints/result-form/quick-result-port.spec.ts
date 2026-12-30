@@ -1,3 +1,5 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { facts as formFacts, PRINT } from './result-form-testing';
 import { TestBed } from '@angular/core/testing';
 
 import { quickFixtures } from '../../../core/api/quick-fixtures';
@@ -94,4 +96,89 @@ it('a repaired quick choice and the expanded sheet send the same request and ret
 
   expect(await result).toEqual(outcomes[0]);
   expect(outcomes[0].undo).toEqual({ kind: 'printer', id: 'undo' });
+});
+
+it('never saves a replacement spool behind a card showing the old one', async () => {
+  const forms = TestBed.inject(PrintResultForms);
+  const open = vi.spyOn(forms, 'open').mockResolvedValue({ kind: 'later' });
+  const result = forms.commit(
+    { ...confirm, displayed: { spools: ['Other spool'] } },
+    'good',
+    document.body,
+  );
+  await settle();
+  const http = TestBed.inject(HttpTestingController);
+  http.expectOne(PRINT + '/form').flush(formFacts());
+  http.expectOne(PRINT).flush(attempt);
+  await settle();
+  http.expectNone((request) => request.method === 'POST');
+  expect(open).toHaveBeenCalledOnce();
+  await result;
+});
+
+it('shows a failed planned attempt with usage and immediate corrections', async () => {
+  const { SavedMessages } = await import('./saved-messages');
+  const { ResultReceipt } = await import('./result-receipt');
+  const { attempt, effect } = await import('./result-form-testing');
+  TestBed.inject(SavedMessages).saved({
+    use: 'confirm',
+    view: {
+      ...attempt,
+      owner_result: 'failed',
+      usage_lines: [],
+      planned_run_id: 'run',
+      contents: [],
+      undo_id: 'undo',
+    },
+    effect: effect(),
+    name: 'Clip',
+    isPhone: true,
+  });
+  const fixture = TestBed.createComponent(ResultReceipt);
+  fixture.detectChanges();
+  const text = fixture.nativeElement.textContent;
+  await settle();
+  const queue = TestBed.inject(HttpTestingController).expectOne('/api/v1/planner/queue/forecast');
+  queue.flush({
+    items: [{ item_id: 'item', version: 4 }],
+    rows: [{ item_id: 'item', run_id: 'next', retry_for: 'print', state: 'waiting', reasons: [] }],
+  });
+  await settle();
+  fixture.detectChanges();
+  const remove = [...fixture.nativeElement.querySelectorAll('button')].find((button) =>
+    button.textContent.includes('Remove retry'),
+  );
+  expect(remove).toBeDefined();
+  remove.click();
+  await settle();
+  expect(
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/planner/queue/item').request.body,
+  ).toEqual({ operation: 'remove_retry', failed_print_id: 'print', version: 4 });
+  for (const word of [
+    'Failed',
+    'Retry waiting',
+    'Enter grams',
+    'Some pieces worked',
+    'Undo',
+    '183 g',
+    '179 g',
+  ])
+    expect(text).toContain(word);
+});
+
+it('coalesces only the same action on the same displayed draft', async () => {
+  const port = TestBed.inject(QUICK_RESULT_PORT);
+  const input = { ...confirm, basis: 'one' };
+  const first = port.commit(input, 'good', document.body);
+  expect(port.commit({ ...input }, 'good', document.body)).toBe(first);
+  const changed = { ...input, basis: 'two' };
+  const second = port.commit(changed, 'good', document.body);
+  expect(second).not.toBe(first);
+  expect(await second).toBe('repair');
+  expect(port.reason?.(changed)).toContain('already saving');
+  const http = TestBed.inject(HttpTestingController);
+  http.expectOne(PRINT + '/form').flush(formFacts());
+  http.expectOne(PRINT).flush(attempt);
+  expect(await first).toBe('repair');
+  http.expectNone((request) => request.method === 'POST');
 });

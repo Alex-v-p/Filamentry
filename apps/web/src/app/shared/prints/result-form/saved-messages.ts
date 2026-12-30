@@ -18,12 +18,14 @@ export class SavedMessages {
   /** Rises when an Undo or a merge changed prints: an open page reads them again. */
   readonly revision = signal(0);
 
+  readonly receipt = signal<SavedMessageInput | null>(null);
   private readonly savedPrint = signal<AttemptView | null>(null);
 
   readonly lastSaved = this.savedPrint.asReadonly();
 
   saved(input: SavedMessageInput): void {
     this.savedPrint.set(input.view);
+    this.receipt.set(input);
     this.withUndo(savedMessage(input), input.name, input.view.undo_id ?? null);
   }
 
@@ -39,7 +41,13 @@ export class SavedMessages {
       notDone: 'Couldn’t undo this.',
       send: (idempotencyKey) =>
         this.api.post('/api/v1/printer/undo', { body: { undo_id: undoId }, idempotencyKey }),
-      done: () => this.revision.update((count) => count + 1),
+      done: () => {
+        if (this.lastSaved()?.undo_id === undoId) {
+          this.receipt.set(null);
+          this.savedPrint.set(null);
+        }
+        this.revision.update((count) => count + 1);
+      },
     });
   }
 }

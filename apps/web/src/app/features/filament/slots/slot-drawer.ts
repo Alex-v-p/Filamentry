@@ -383,6 +383,9 @@ export class SlotDrawer {
     return changes.sort().at(-1) ?? null;
   }
 
+  protected readonly pendingCode = computed(
+    () => this.quickOptions().find((one) => one.spool.id === this.values().spoolId)?.spool.code,
+  );
   protected picked(choice: PickedSpool, move = false): void {
     // Also from a list that was opened before the save.
     if (this.locked()) {
@@ -529,7 +532,11 @@ export class SlotDrawer {
 
   protected review(): void {
     this.surface.close();
-    void this.surface.closed.then(() => openSlotReviews(this.surfaces));
+    const event = this.receipt()?.changed.event_id;
+    if (event)
+      void this.surface.closed.then(() =>
+        openSlotReviews(this.surfaces, undefined, undefined, event),
+      );
   }
 
   protected correctUsage(attemptId: string, event: MouseEvent): void {

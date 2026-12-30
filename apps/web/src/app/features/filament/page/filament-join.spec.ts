@@ -345,6 +345,8 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     await addFromPicker();
 
     expect(openPanes()).toHaveLength(1);
+    expect(weight().value).toBe('');
+    await press('Use 356 g for the new spool');
     expect(weight().value).toBe('356');
     expect(top().querySelector('app-spool-picker')!.textContent).toContain('Black C');
   });
@@ -377,6 +379,8 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     await save('/api/v1/spools', { id: '3', label: 'Black C', code: 'B-03' }, 1);
 
     expect(openPanes()).toHaveLength(1);
+    expect(weight().value).toBe('');
+    await press('Use 356 g for the new spool');
     expect(weight().value).toBe('356');
     expect(top().querySelector('app-spool-picker')!.textContent).toContain('Black C');
   });

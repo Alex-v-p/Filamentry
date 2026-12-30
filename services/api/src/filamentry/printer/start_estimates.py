@@ -7,6 +7,7 @@ replaces it.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -72,7 +73,21 @@ def keep(session: Session, attempt: Attempt) -> None:
 
 
 def estimates_of(attempt: Attempt) -> tuple[StartEstimate, ...]:
-    return _ESTIMATES.validate_python(attempt.start_estimates or ())
+    # MANUAL describes who entered a plate figure. Adopting it never makes it an
+    # owner's measurement of actual consumption.
+    return tuple(
+        replace(one, provenance=Provenance.PREDICTED)
+        if one.provenance is Provenance.MANUAL
+        else one
+        for one in _ESTIMATES.validate_python(attempt.start_estimates or ())
+    )
+
+
+def start_grams(attempt: Attempt) -> Decimal | None:
+    estimates = estimates_of(attempt)
+    if not estimates or not all(one.is_current and not one.waste_missing for one in estimates):
+        return None
+    return sum((one.need.grams for one in estimates if one.need.grams is not None), Decimal(0))
 
 
 def estimate_on(

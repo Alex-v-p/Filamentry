@@ -33,5 +33,5 @@ export function buttonsOf(state: WeighState): PanelButton[] {
     return [save, cancel];
   }
 
-  return [save, { action: 'next', label: 'Save and weigh next', phoneLabel: 'Save, next' }];
+  return [save, { action: 'next', label: 'Save and weigh next', phoneLabel: 'Save & weigh next' }];
 }

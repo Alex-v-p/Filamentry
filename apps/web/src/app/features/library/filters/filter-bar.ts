@@ -123,6 +123,8 @@ export class FilterBar {
     return matchSentence(answer.matches.length, unknown);
   });
 
+  protected readonly noMatches = computed(() => this.search.outcome()?.layout === 'none');
+
   protected readonly canSave = computed(() => {
     const isSavedSearch = this.address.place().kind === 'search';
 

@@ -426,6 +426,13 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
         entries = select(LedgerEntry.__table__).order_by(LedgerEntry.id)
         original = session.execute(entries).all()
         revision.module.upgrade()
+        from filamentry.spools.models import SettlementRow
+
+        session.expire_all()
+        assert all(
+            {"before_quick": True} in row.opened_lines
+            for row in session.scalars(select(SettlementRow))
+        )
         session.expire_all()
         assert spools.list_stock(session) == before
         assert session.execute(entries).all() == original
@@ -953,3 +960,48 @@ def test_separate_measured_steps_preserve_equal_amounts_and_undo_without_a_resul
     assert restored.total_g == 24 and {line.line_id for line in restored.lines} == ids
     assert printed.owner_result is None and printed.usage_confirmed
     assert (balance(session, a)[0], balance(session, b)[0]) == (90, 95)
+
+
+@pytest.mark.parametrize("channel_known", [False, True])
+def test_upgrading_a_mid_print_swap_preserves_legacy_free_and_reserved(
+    session: Session, channel_known: bool
+) -> None:
+    from alembic.config import Config
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
+
+    from filamentry.spools.print_contracts import PrintUse
+    from tests.conftest import API_ROOT
+    from tests.test_spools_shelf_support import at as clock
+    from tests.test_spools_shelf_support import (
+        confirm,
+        from_slot,
+        load,
+        over,
+        running,
+        shown,
+        spool,
+        tell,
+    )
+
+    scripts = ScriptDirectory.from_config(Config(str(API_ROOT / "alembic.ini")))
+    revision = scripts.get_revision("0014_quick_ledger")
+    assert revision is not None
+    with Operations.context(MigrationContext.configure(session.connection())):
+        revision.module.downgrade()
+        a, b = spool(session, "Black A", 100), spool(session, "Black B", 100)
+        load(session, a, 1, clock("17:30"))
+        load(session, b, 1, clock("18:20"))
+        report = over(running(from_slot(1, "24") if channel_known else PrintUse()))
+        tell(session, report)
+        if channel_known:
+            confirm(session, report, used(a, 24), used(b, None))
+        else:
+            confirm(session, report, used(a, 24, channel=None))
+        revision.module.upgrade()
+        session.expire_all()
+        assert shown(session, a) == (76, False, 0, 76, 76)
+        assert shown(session, b) == (
+            (100, True, 29, None, 0) if channel_known else (100, False, 0, 100, 100)
+        )

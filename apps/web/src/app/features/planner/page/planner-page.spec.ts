@@ -130,7 +130,11 @@ describe('PlannerPage', () => {
 
     expect(port.calls).toEqual([
       {
-        input: { use: 'log', about: { plannedRunId: run, plateId: 'p', name: 'Clip' } },
+        input: {
+          use: 'log',
+          displayed: { spools: [], grams: forecast.rows[0].estimate_g, pieces: null },
+          about: { plannedRunId: run, plateId: 'p', name: 'Clip' },
+        },
         action,
       },
     ]);
@@ -166,7 +170,16 @@ describe('PlannerPage', () => {
       expect(buttons.some((one) => one.textContent?.trim() === 'Started')).toBe(false);
       buttons.find((one) => one.textContent?.trim() === label)!.click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(port.calls).toEqual([{ input: { use: 'confirm', printId: 'started-print' }, action }]);
+      expect(port.calls).toEqual([
+        {
+          input: {
+            use: 'confirm',
+            printId: 'started-print',
+            displayed: { spools: [], pieces: null, grams: undefined },
+          },
+          action,
+        },
+      ]);
     },
   );
 

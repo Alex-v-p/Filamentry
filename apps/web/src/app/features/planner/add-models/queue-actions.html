@@ -34,7 +34,7 @@
             aria-label="Add one set"
             (click)="run('increment')"
           >
-            +
+            {{ placement() === 'edit' ? '+1 set' : '+' }}
           </button>
           <button
             appButton
@@ -42,7 +42,7 @@
             aria-label="Remove one set"
             (click)="run('decrement')"
           >
-            −
+            {{ placement() === 'edit' ? '−1 set' : '−' }}
           </button>
           <button appButton class="min-h-11" (click)="run('skip')">Skip for now</button>
         }

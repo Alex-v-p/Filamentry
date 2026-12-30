@@ -1,4 +1,5 @@
 @if (store.data(); as data) {
+  <app-result-receipt [modelId]="data.model.id" />
   <!-- On a tablet the buttons stand beside the name, else below it. -->
   <div class="flex flex-col gap-3 min-[640px]:max-lg:flex-row min-[640px]:max-lg:items-start">
     <div class="col g12 min-w-0 grow">
@@ -35,8 +36,10 @@
     </div>
 
     <div class="col g8 min-w-0 min-[640px]:max-lg:max-w-[55%]">
-      @if (actions.active(); as print) {
-        <p class="b">Printing outside the queue</p>
+      @for (print of actions.activePrints(); track print.id) {
+        <p class="b">
+          {{ print.planned_run_id ? 'Printing' : 'Printing outside the queue' }} · {{ print.label }}
+        </p>
         <app-quick-print-actions
           [input]="{ use: 'confirm', printId: print.id, version: print.version }"
           (changed)="store.reload()"

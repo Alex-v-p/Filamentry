@@ -396,6 +396,7 @@ class _Weighing:
             place_at=place_in_history(self._session, self._details.stock),
             corrects_amount=request.corrects_amount,
             note=request.note,
+            retain_uncounted=request.retain_uncounted and not request.legacy,
         )
 
     # --- Facts ---

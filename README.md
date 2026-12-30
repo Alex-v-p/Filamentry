@@ -11,9 +11,9 @@ A private, self-hosted 3D model library that also knows your filament, your prin
 Open **Library** to see the last printer report and the next plate. **Started**, **Done** and **Failed** record what you did. Filamentry never sends a command to the printer.
 
 - **Log a print** works without a model. You can leave the result or grams open and fill them in later.
-- **Print next** moves a build up the queue. **Add to queue** keeps it for later. Planner shows what is ready and what needs a slice, a fit check or filament.
+- **Print next** moves a build up the queue. **Add to queue** keeps it for later. Planner shows what is ready and what needs a slice, a fit check or filament. **Remove retry** keeps the original failure and its filament use.
 - **Add a spool** can save just a code. **Weigh** records a weight. Applying measured use and confirming a print are separate choices.
-- **Add files** saves originals while you browse. Keep the tab open until transfers finish.
+- **Add files** saves originals while you browse. Keep the tab open until transfers finish. After an interruption, **Finish received files** keeps the files already stored together for Undo.
 
 See the [guide](docs/guide.md) for corrections, late spool changes and setup.
 

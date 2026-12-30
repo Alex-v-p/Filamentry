@@ -68,7 +68,9 @@ Open Library without a filter. Check the last report time before relying on the 
 You can record a print even when the printer is offline.
 
 Choose Add files to save originals. You can browse while they upload. Keep the tab open until the
-last transfer finishes. Open transfers to check individual refusals or undo the batch. You can
+last transfer finishes. Show files lists the names and any refusals for that batch. Review later
+hides the receipt. After an interruption, choose Finish received files to keep the files that
+arrived together for Undo. Select the missing files again and replace any refused files. You can
 sort the files and describe their plates later. A ZIP is saved as one archive. Its contents are
 not added separately.
 
@@ -77,14 +79,19 @@ Planner shows which plates are ready and what each waiting plate needs. The fore
 not reserve filament. Accept a schedule to reserve it.
 
 Start the machine yourself. Tap Started on the plate and then Done or Failed when it finishes.
-A failed queued plate gets another try. For a separate copy, use Log a print on the model.
+A failed queued plate gets another try. Tap Some pieces worked to enter the good count.
+Remove retry keeps the original failure and its filament use. Undo on the print takes back
+the failure and any unstarted retry. For a separate copy, use Log a print on the model.
 That print leaves the queued copy alone. Log a print also works without a name or model.
 
 Leave grams blank if you do not know them. Zero means you used none. An estimate has an
 ≈ sign. Tap the grams on a saved print to correct them. Undo restores the previous entry.
 When an older print has missing piece counts, open the print to enter what came out.
+You can also give an unnamed print a name. If the spool is unknown, the grams stay on the
+print. Possible spools stay unavailable for new work until you identify the spool or weigh
+them after the print.
 
-Choose Add a spool and then Add spool to save just the code. Add the material, colour and
+Choose Add a spool and then Add spool to save just the code. Use Print a label to mark it. Add the material, colour and
 empty spool weight when you know them. Under Weigh, enter the scale reading including the
 spool and tap Save weight. With a known empty weight, 600 g on the scale minus 200 g empty
 leaves 400 g of filament. Applying measured use to a print leaves its result for you to confirm.

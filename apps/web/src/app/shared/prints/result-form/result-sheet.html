@@ -18,6 +18,12 @@
       (input)="mergeQuestion()?.answer(false)"
     >
       <p class="m">{{ subtitle() }}</p>
+      @if (form.input.repairReason) {
+        <p class="note warn" role="alert">{{ form.input.repairReason }}</p>
+      }
+      @if (countConflict()) {
+        <p role="alert">{{ countConflict() }}</p>
+      }
       @if (context().facts.reviews?.length) {
         <button appButton type="button" class="min-h-11 self-start" (click)="reviewSwap($event)">
           Review swaps
@@ -74,6 +80,9 @@
 
       <app-result-fields [form]="form" (weighAsked)="weighing.set($event)" (saveAsked)="save()" />
 
+      @if (requestedStart()) {
+        <p role="status">Checking the plate before recording the start…</p>
+      }
       @if (factsState() === 'failed') {
         <div class="col g8" role="alert">
           <p class="st bad"><app-icon name="warn" />The spools didn’t load</p>
@@ -104,6 +113,9 @@
   </ng-template>
 
   <ng-template #note>
+    @for (line of discrepancies(); track $index) {
+      <p class="s b" role="alert">{{ line }}</p>
+    }
     <app-submit-summary [feedback]="log" />
   </ng-template>
 
@@ -146,7 +158,7 @@
           <div surfaceMain class="col g8 w-full">
             <ng-container [ngTemplateOutlet]="confirmed" />
 
-            <button type="button" class="btn" (click)="changeAsked.emit()">
+            <button type="button" class="btn" (click)="changeAsked.emit(form.answers())">
               Change what I confirmed
             </button>
           </div>
@@ -191,7 +203,7 @@
         @if (confirmedAt() !== null) {
           <ng-container [ngTemplateOutlet]="confirmed" />
 
-          <button type="button" class="btn self-start" (click)="changeAsked.emit()">
+          <button type="button" class="btn self-start" (click)="changeAsked.emit(form.answers())">
             Change what I confirmed
           </button>
         } @else {

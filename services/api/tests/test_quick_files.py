@@ -491,3 +491,32 @@ def interrupt_after_one_file(
 
     with pytest.raises(stopped):
         watched.check(watcher.factory, UUID(folder), watcher.now, between_files=stop_after_one)
+
+
+def test_stopped_batch_can_be_finished_with_an_explicit_complete_receipt_list(
+    client: TestClient,
+) -> None:
+    drop, good, bad = uuid4(), uuid4(), uuid4()
+    assert hand_in(client, drop, good, 3, "Clip.gcode", b"G1 X1").is_success
+    assert hand_in(client, drop, bad, 3, "Empty.gcode", b"").is_success
+    url = f"{IMPORTS}/drops/{drop}"
+    receipt = client.get(url).json()
+    assert receipt["pending"] == 1
+    assert {row["name"] for row in receipt["files"]} == {"Clip.gcode", "Empty.gcode"}
+    assert finish(client, drop, [good, bad]).status_code == 409
+
+    def close(ids: list[UUID]) -> Response:
+        response: Response = client.post(
+            url + "/finish",
+            json={"item_ids": list(map(str, ids)), "finish_received": True},
+            headers=key(),
+        )
+
+        return response
+
+    assert close([good]).status_code == 409
+    result = close([good, bad]).json()
+    assert result["finished"] and result["undo"] and not result["pending"]
+    assert client.post(url + "/undo", json={"basis": result["basis"]}, headers=key()).json()[
+        "undone"
+    ]

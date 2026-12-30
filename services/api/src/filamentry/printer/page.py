@@ -162,7 +162,10 @@ def _page(
     waiting = _still_needs_you(session, headline)
     only_one = waiting[0] if len(waiting) == 1 else None
     earlier = _earlier(session)
-    shown = [one for one in (headline, only_one, *earlier) if one is not None]
+    active = service.running_manual(session)
+    shown = list(
+        dict.fromkeys(one for one in (headline, only_one, *earlier, *active) if one is not None)
+    )
     seen = {view.id: view for view in views.attempt_views(session, shown)}
 
     return PrinterPage(
@@ -179,6 +182,7 @@ def _page(
         needs_you_spools=_open_spools(session, only_one),
         next_in_plan=_next_in_plan(session) if state in _NOTHING_PRINTS else None,
         earlier=[seen[one.id] for one in earlier],
+        active_manual=[seen[one.id] for one in active],
     )
 
 

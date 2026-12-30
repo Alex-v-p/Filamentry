@@ -142,6 +142,12 @@ class PrintRows:
 
         return places_when_named(self.attempts[attempt_id], spool_id)
 
+    def before_quick(self, attempt: AttemptUsage) -> bool:
+        rows = self.settlements.get(attempt.attempt_id, [])
+        return bool(
+            rows and {"before_quick": True} in max(rows, key=lambda row: row.number).opened_lines
+        )
+
     def filaments_of(
         self,
         attempt: AttemptUsage,
@@ -196,7 +202,11 @@ class PrintRows:
             (use, certain_spools(use, stretch, slots, stock, answered=answered(use)))
             for use in uses
         ]
-        if not lines or any(use.slot_kind not in (None, SlotKind.UNKNOWN) for use in uses):
+        if (
+            not lines
+            or (answers is None and self.before_quick(attempt))
+            or any(use.slot_kind not in (None, SlotKind.UNKNOWN) for use in uses)
+        ):
             return found
 
         # A printer without a reported slot can still have an owner-confirmed spool.

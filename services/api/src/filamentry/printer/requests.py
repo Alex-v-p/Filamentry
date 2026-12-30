@@ -124,6 +124,7 @@ def confirmation_of(
         if (
             result is None
             and notes is None
+            and request.name is None
             and times is None
             and request.photo is None
             and request.elapsed_s is None
@@ -131,6 +132,7 @@ def confirmation_of(
             raise InvalidInputError("Change the result, grams or another detail first.")
 
     answer = Confirmation(
+        name=request.name,
         result=result,
         lines=lines,
         contents=contents,
@@ -205,7 +207,9 @@ def new_attempt_of(
     plate_id = request.plate_id
     if request.planned_run_id is not None and plate_id is None:
         plate_id = plan().plate_for_run(session, request.planned_run_id)
-        if plate_id is None:
+        # A named, already ended legacy log may only have a loose run reference.
+        legacy = request.status in ("finished", "failed") and visible_text(request.name)
+        if plate_id is None and not legacy:
             raise InvalidInputError("This plate is no longer in the queue.")
 
     return NewAttempt(
@@ -245,7 +249,7 @@ def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
     if len(set(ids)) != len(ids):
         raise InvalidInputError("This filament line appears twice.", code="duplicate_line")
 
-    return tuple(print_entries.entered(line.model_dump()) for line in request.lines)
+    return tuple(print_entries.entered(line.model_dump(exclude={"add"})) for line in request.lines)
 
 
 def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tuple[UsageLine, ...]:
@@ -266,7 +270,7 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
     lines = list(previous)
     edited: set[int] = set()
     for change in request.lines:
-        fields = change.model_dump(exclude_unset=True)
+        fields = change.model_dump(exclude_unset=True, exclude={"add"})
         matches = [
             i
             for i, line in enumerate(previous)
@@ -291,7 +295,19 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
             if not matches:
                 if len(lines) >= MAX_LINES:
                     raise InvalidInputError(f"Use at most {MAX_LINES} filament lines.")
-                lines.append(print_entries.entered(change.model_dump()))
+                if (
+                    change.line_id
+                    and not change.add
+                    and not all(
+                        one.line_id and any(edit.line_id == one.line_id for edit in request.lines)
+                        for one in previous
+                    )
+                ):
+                    raise InvalidInputError(
+                        "This line changed. Check the original spool before adding another.",
+                        code="duplicate_line",
+                    )
+                lines.append(print_entries.entered(change.model_dump(exclude={"add"})))
                 continue
         if len(matches) != 1 or matches[0] in edited:
             raise InvalidInputError("Choose which filament line to change.", code="duplicate_line")

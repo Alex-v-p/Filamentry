@@ -158,6 +158,13 @@ export class PrintedField {
       ),
   });
 
+  readonly pickingOnlyPlate = computed(
+    () =>
+      !!this.modelId() &&
+      !this.chosen()?.plateId &&
+      !this.chosen()?.revisionId &&
+      this.choices.status() === 'loading',
+  );
   protected type(event: Event): void {
     if (this.locked()) {
       return;

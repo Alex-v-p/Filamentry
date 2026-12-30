@@ -51,7 +51,7 @@ import { ResultController, createResultController } from './result-controller';
 import { ResultFields } from './result-fields';
 import type { ResultFormHost, ResultFormOutcome, ResultSheetInput } from './result-form-types';
 import { Merged, SamePrintQuestion } from './same-print-question';
-import { effectSentences } from './words';
+import { effectSentences, overSentence } from './words';
 
 interface MergeQuestion {
   sentence: string;
@@ -106,7 +106,8 @@ export class ResultSheet implements OnInit {
   readonly draftChanged = output<LogAttemptRequest>();
 
   /** "Change what I confirmed". */
-  readonly changeAsked = output<void>();
+  readonly changeAsked = output<import('./answers').Answers>();
+  readonly previousAnswers = input<import('./answers').Answers>();
 
   private readonly api = inject(ApiClient);
 
@@ -130,13 +131,20 @@ export class ResultSheet implements OnInit {
   private readonly weighPanel = viewChild(WeighPanel);
 
   // Switching to Started asks for a fresh draft. Submit once that draft arrives.
-  private readonly requestedStart = signal<string | null>(null);
+  protected readonly countConflict = signal('');
+  private readonly fields = viewChild(ResultFields);
+  protected readonly requestedStart = signal<string | null>(null);
 
   protected readonly controller = signal<ResultController | null>(null);
 
   protected readonly log = new SubmitFeedback({
     issues: () => this.logIssues(),
+    validate: () =>
+      this.countConflict() ? [{ field: 'result', message: this.countConflict() }] : [],
     rows: () => ({
+      contents: this.controller()!
+        .state()
+        .parts.map((part) => part.line.revision_id),
       lines: this.controller()!
         .state()
         .lines.map((line) => line.state.lineId ?? line.state.key),
@@ -152,7 +160,10 @@ export class ResultSheet implements OnInit {
     },
     finish: () => this.outcome.emit({ kind: 'cancelled' }),
     submit: async (tokens) => {
-      await this.controller()!.save(tokens);
+      const controller = this.controller()!;
+      if (controller.state().result === 'running' && !(await this.canRecordStart(controller)))
+        return;
+      await controller.save(tokens);
     },
   });
 
@@ -170,7 +181,17 @@ export class ResultSheet implements OnInit {
       add('name', problems.name);
       add('kept', problems.kept);
       add('result', problems.result);
-      add('contents', problems.parts);
+      if (problems.parts) {
+        for (const { line, good } of controller.state().parts) {
+          if (good !== null && (!Number.isInteger(good) || good < 0 || good > line.copies)) {
+            add(
+              'contents.' + line.revision_id + '.good',
+              'Enter 0 to ' + line.copies + ' good pieces, or leave it blank.',
+            );
+          }
+        }
+      }
+
       for (const which of ['started', 'ended'] as const) {
         add(which + '_at.day', problems[which]?.day);
         add(which + '_at.time', problems[which]?.time);
@@ -190,8 +211,8 @@ export class ResultSheet implements OnInit {
       issues.push({
         message:
           this.factsState() === 'loading'
-            ? 'The spool details are still loading.'
-            : 'The spool details didn’t load.',
+            ? 'The plate and spool details are still loading.'
+            : (this.factsProblem() ?? 'The print details didn’t load.'),
         retry: () => this.reload.emit(),
       });
     }
@@ -218,9 +239,11 @@ export class ResultSheet implements OnInit {
       saved: (outcome) => this.outcome.emit(outcome),
     });
 
+    const previous = this.previousAnswers();
+    if (previous) controller.answer(() => previous);
     const { initialAction, focus } = controller.input as ResultSheetInput;
-    if (initialAction && !controller.form.changed()) {
-      controller.chooseResult(initialAction === 'started' ? 'running' : initialAction);
+    if (initialAction && !previous && !controller.form.changed()) {
+      controller.restoreShortcut(initialAction === 'started' ? 'running' : initialAction);
     }
 
     this.controller.set(controller);
@@ -246,12 +269,20 @@ export class ResultSheet implements OnInit {
         return;
       }
 
-      if (requested !== JSON.stringify(controller.answers()) || this.factsState() === 'failed') {
+      if (
+        this.factsState() === 'failed' ||
+        (requested !== JSON.stringify(controller.answers()) &&
+          controller.state().result !== 'running')
+      ) {
         this.requestedStart.set(null);
         return;
       }
+      if (this.fields()?.printed()?.pickingOnlyPlate()) return;
       const draft = draftRequest(controller.input, controller.answers());
-      if (JSON.stringify(this.context().draft) === JSON.stringify(draft)) {
+      if (
+        this.factsState() === 'current' &&
+        JSON.stringify(this.context().draft) === JSON.stringify(draft)
+      ) {
         this.requestedStart.set(null);
         untracked(() => void this.log.submit());
       }
@@ -311,7 +342,7 @@ export class ResultSheet implements OnInit {
     const controller = this.controller()!;
 
     if (controller.input.use === 'log') {
-      return 'Leave anything you don’t know blank.';
+      return 'Blank means unknown. Change any estimate before saving.';
     }
 
     const attempt = this.context().attempt;
@@ -354,6 +385,14 @@ export class ResultSheet implements OnInit {
   });
 
   /** The spool that would end up below empty, once the main button was pressed. */
+  protected readonly discrepancies = computed(() =>
+    this.overSpool()
+      ? (this.controller()!
+          .preview.effect()
+          ?.spools.filter((s) => s.over_by_g != null)
+          .map(overSentence) ?? [])
+      : [],
+  );
   protected readonly overSpool = computed(() => {
     const controller = this.controller()!;
 
@@ -433,6 +472,27 @@ export class ResultSheet implements OnInit {
       return;
     }
     if (choice === 'running' && !(await this.canRecordStart(controller))) {
+      return;
+    }
+    this.countConflict.set('');
+    if (choice !== 'running' && controller.allProblems().parts) {
+      await this.log.submit();
+      return;
+    }
+    const conflicts = controller.state().parts.some(({ line, good }) => {
+      const answer = controller.answers().parts[line.revision_id];
+      return (
+        answer &&
+        answer.good !== undefined &&
+        choice !== 'partly_good' &&
+        good !== (choice === 'good' ? line.copies : choice === 'unknown' ? null : 0)
+      );
+    });
+    if (conflicts && choice !== 'running') {
+      this.countConflict.set(
+        'This result would replace your piece counts. Check the counts or save as partly good.',
+      );
+      await this.log.submit();
       return;
     }
     controller.chooseResult(choice);
@@ -524,6 +584,7 @@ export class ResultSheet implements OnInit {
   }
 
   protected async save(): Promise<void> {
+    this.countConflict.set('');
     const controller = this.controller()!;
     if (controller.state().result === 'running' && !(await this.canRecordStart(controller))) {
       return;
@@ -655,7 +716,9 @@ export class ResultSheet implements OnInit {
   }
 
   /** Back from the scale, saved or not: the form is as it was, with what the weighing says. */
-  protected closeWeighing(isSaved: boolean): void {
+  protected async closeWeighing(isSaved: boolean): Promise<void> {
+    if (!isSaved && this.weighPanel()?.unsaved() && !(await this.unsavedChanges.confirmLeaving()))
+      return;
     this.weighing.set(undefined);
 
     if (isSaved) {

@@ -53,11 +53,13 @@ export interface AddSpoolData {
 }
 
 export interface AddedSpool {
+  spool?: SpoolView;
   spoolId: string;
 }
 
 /** A drawer that waits below for the spool it asked for (D4, "Added from a picker"). */
 export interface SpoolAsker {
+  includeSpool?: boolean;
   /** Its own for every drawer that asks. */
   key: string;
 
@@ -89,7 +91,7 @@ export interface SpoolAsker {
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <p class="s m">We’ll give it a name and a unique code when you save.</p>
+        <p class="s m">A code is assigned on save. Name is optional.</p>
 
         <button
           type="button"
@@ -101,6 +103,11 @@ export interface SpoolAsker {
           Black PLA
         </button>
 
+        @if (form.values().howMuch !== 'weigh' && (form.values().gross || form.values().tare)) {
+          <p role="alert">
+            This choice leaves out the scale reading and empty weight. Choose Weigh to keep them.
+          </p>
+        }
         <app-how-much-fields
           [howMuch]="form.fields.howMuch"
           [gross]="form.fields.gross"
@@ -160,22 +167,31 @@ export interface SpoolAsker {
         </div>
       </form>
 
-      <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      @if (!form.noAnswer()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      } @else {
+        <p surfaceNote role="status">No answer yet. It may have worked.</p>
+      }
+      @if (form.noAnswer()) {
+        <button surfaceMain appButton type="button" (click)="form.save()">Check again</button>
+      }
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}
       </button>
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Adding"
-        [saving]="form.saving()"
-        (click)="form.noAnswer() ? form.save() : editor.save()"
-      >
-        Add spool
-      </button>
+      @if (!form.noAnswer()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          busyText="Adding"
+          [saving]="form.saving()"
+          (click)="form.noAnswer() ? form.save() : editor.save()"
+        >
+          Add spool
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -233,7 +249,11 @@ export class AddSpoolDrawer {
       const isForThisAsker = this.form.values().askedBy === this.askedBy;
 
       this.announce(spool);
-      this.surface.close(isForThisAsker ? { spoolId: spool.id } : undefined);
+      this.surface.close(
+        isForThisAsker
+          ? { spoolId: spool.id, ...(this.surface.data.asker?.includeSpool ? { spool } : {}) }
+          : undefined,
+      );
 
       if (isOwnPage) {
         focusNewRow(this.document, filamentLinks.spool(spool.id));
@@ -326,7 +346,10 @@ export class AddSpoolDrawer {
     this.changes.added.set(spool);
     const code = spool.code === spool.label ? '' : `, code ${spool.code}`;
     this.changes.changed();
-    this.changes.announce(`${spool.label} added${code}`, spool.event_id);
+    this.changes.announce(`${spool.label} added${code}`, spool.event_id, () => {
+      const link = filamentLinks.labels([spool.id]);
+      void this.router.navigate([link.path], { queryParams: link.query });
+    });
   }
 }
 

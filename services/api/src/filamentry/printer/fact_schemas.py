@@ -7,7 +7,7 @@ address, access code or serial number.
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.core.plan_schemas import PlannedPrintOut, PlansOfPrintOut
 from filamentry.core.quantities import Grams, Seconds, SignedGrams, UtcInstant
@@ -80,6 +80,7 @@ class PrinterPage(BaseModel):
     # "Next in your plan": only while nothing prints. Null as well without an accepted plan.
     next_in_plan: PlannedPrintOut | None
     earlier: list[AttemptView]
+    active_manual: list[AttemptView] = Field(default_factory=list)
 
 
 # --- One print over time --------------------------------------------------------------------------

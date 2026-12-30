@@ -518,3 +518,149 @@ def test_two_blank_colours_keep_their_ids_through_a_manual_start(workshop: Works
         second: None,
     }
     assert workshop.net("Black A") == 183
+
+
+def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop) -> None:
+    from filamentry.printer.models import Attempt
+
+    saved = workshop.log(lines=[workshop.line("Black A", "24")])
+    with workshop.factory.begin() as session:
+        record = session.get_one(Attempt, UUID(saved["id"]))
+        record.usage_lines = [
+            {k: v for k, v in row.items() if k != "line_id"} for row in record.usage_lines
+        ]
+    facts = workshop.form(saved["id"])
+    [line] = facts["saved"]["lines"]
+    assert line["line_id"] and facts["lines"][0]["line_id"] == line["line_id"]
+    result = workshop.confirm(
+        saved["id"], patch=True, lines=[workshop.line("Black C", "24", line_id=line["line_id"])]
+    )
+    assert len(result["usage_lines"]) == 1
+    assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 152)
+
+
+def test_running_line_keeps_its_identity_when_the_spool_changes(workshop: Workshop) -> None:
+    identity = str(uuid4())
+    start = workshop.log(
+        None, status="started", lines=[workshop.line("Black A", None, line_id=identity)]
+    )
+    assert workshop.form(start["id"])["lines"][0]["line_id"] == identity
+    finished = workshop.confirm(
+        start["id"],
+        patch=True,
+        lines=[workshop.line("Black C", "24", channel=None, line_id=identity)],
+    )
+    assert len(finished["usage_lines"]) == 1
+    assert not workshop.is_held_whole("Black A")
+    assert workshop.net("Black C") == 152
+
+
+def test_two_black_spools_may_not_both_claim_one_estimate(workshop: Workshop) -> None:
+    workshop.model("Label")
+    plate = workshop.two_colour_plate("Label", "01")
+    start = workshop.log(
+        None,
+        status="started",
+        plate_id=str(plate),
+        lines=[workshop.line("Black A", None), workshop.line("Black C", None, channel=2)],
+    )
+    form = workshop.form(start["id"])
+    assert not any(line["estimate_g"] for line in form["lines"] if line["spool"])
+    before = workshop.everything()
+    refused = workshop.send(
+        start["id"],
+        "confirm",
+        result="good",
+        patch=True,
+        lines=[
+            {"line_id": line["line_id"], "grams": "2.1", "provenance": "predicted"}
+            for line in form["lines"]
+            if line["spool"]
+        ],
+    )
+    assert refused.status_code == 422
+    assert workshop.everything() == before
+
+
+def test_owner_plate_estimate_is_not_actual_usage_after_failure(workshop: Workshop) -> None:
+    workshop.model("Rim")
+    plate = workshop.plate("Rim", "01", "24", duration_s=600)
+    start = workshop.log(
+        None, status="started", plate_id=str(plate), lines=[workshop.line("Black A", None)]
+    )
+    good = workshop.confirm(start["id"], patch=True)
+    assert workshop.net("Black A") == 159
+    assert good["usage_lines"][0]["provenance"] == "predicted"
+    failed = workshop.confirm(start["id"], "failed", patch=True)
+    assert failed["usage_lines"][0]["grams"] is None
+    assert workshop.net("Black A") == 183
+    assert workshop.free("Black A").new_plates_g == 0
+    assert workshop.undo(failed["undo_id"]).is_success
+    assert workshop.net("Black A") == 159
+
+
+def test_unallocated_use_is_not_free_stock(workshop: Workshop) -> None:
+    workshop.log(lines=[workshop.line(None, "24", channel=None)])
+    for name in ("Black A", "Black C"):
+        assert workshop.free(name).free_g is None
+        assert workshop.free(name).new_plates_g == 0
+
+
+def test_competing_report_only_holds_additional_spools(workshop: Workshop) -> None:
+    observed = workshop.observed("Test clip", started="19:00", ended="19:30")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "6")])
+    before = workshop.free("Black A").new_plates_g
+    logged = workshop.log(
+        name="Test clip",
+        started_at="19:00",
+        ended_at="19:35",
+        lines=[workshop.line("Black A", "6"), workshop.line("Black C", None, channel=2)],
+    )
+    assert logged["waiting_because"] == "same_print"
+    assert workshop.free("Black A").new_plates_g == before
+    assert workshop.is_held_whole("Black C")
+
+
+def test_two_deliberate_channels_survive_start_and_done_without_a_form(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    start = workshop.log(
+        None,
+        status="started",
+        lines=[
+            workshop.line("Black A", None, channel=1, line_id=first),
+            workshop.line("Black A", None, channel=2, line_id=second),
+        ],
+    )
+    lines = workshop.form(start["id"])["saved"]["lines"]
+    assert {(line["line_id"], line["channel"]) for line in lines} == {(first, 1), (second, 2)}
+    finished = workshop.confirm(start["id"], patch=True)
+    assert {line["line_id"] for line in finished["usage_lines"]} == {first, second}
+    assert workshop.is_held_whole("Black A")
+
+
+def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
+    workshop: Workshop,
+) -> None:
+    from filamentry.core.idempotency import IdempotencyRecord, fingerprint
+    from filamentry.printer.schemas import LogAttemptRequest
+    from tests.test_printer_results_support import ATTEMPTS, key
+
+    headers = key()
+    body = {"name": "Clip", "result": "good", "lines": [workshop.line("Black A", "24")]}
+    first = workshop.client.post(ATTEMPTS, json=body, headers=headers)
+    assert first.status_code == 201
+    with workshop.factory.begin() as session:
+        record = session.get_one(
+            IdempotencyRecord, ("printer.log_attempt", headers["Idempotency-Key"])
+        )
+        original = LogAttemptRequest.model_validate(body).before_quick()
+        assert original is not None
+        record.fingerprint = fingerprint(original)
+    replay = workshop.client.post(ATTEMPTS, json=body, headers=headers)
+    assert replay.status_code == 201 and replay.json() == first.json()
+    for change in ({"outside_plan": True}, {"lines": [workshop.line("Black A", "25")]}):
+        assert (
+            workshop.client.post(ATTEMPTS, json={**body, **change}, headers=headers).status_code
+            == 409
+        )
+    assert workshop.net("Black A") == 159

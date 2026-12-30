@@ -48,7 +48,7 @@ function fitSentences(plan: PlanEffect, spools: readonly string[]): string[] {
     (one) => `${plannedName(one)} has no filament reserved any more.`,
   );
 
-  return ['Your plan no longer fits.', ...short, ...without, 'Make a new plan after you save.'];
+  return ['Schedule needs updating.', ...short, ...without];
 }
 
 function pieceSentences(plan: PlanEffect): string[] {
@@ -108,7 +108,7 @@ export function planMessage(effect: ResultEffect | null): string | null {
 
   const spools = effect!.spools.map((one) => one.spool.label);
 
-  return plan.still_fits ? stillFits(plan, spools) : 'Your plan no longer fits, make a new plan';
+  return plan.still_fits ? stillFits(plan, spools) : 'Schedule needs updating';
 }
 
 /** "2 parts are still to do", after a partly good plate of a build (Q24.20). */

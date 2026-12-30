@@ -143,7 +143,10 @@
 
       <app-submit-summary [feedback]="feedback" />
 
-      <div class="row g8 wrap">
+      <div class="row g8 wrap sticky bottom-0 z-10 bg-surface py-2">
+        @if (count()) {
+          <b>{{ count() }} selected</b>
+        }
         <a class="btn" [routerLink]="planLink">Cancel</a>
 
         @if (unanswered()) {

@@ -49,7 +49,7 @@ from filamentry.planner.plan_contracts import (
 from filamentry.planner.plan_models import DraftChangeRow, ReminderRow
 from filamentry.planner.schemas_follow import PanelCode, PanelView
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import AttemptState, SourceKind
+from filamentry.printer.contracts import AttemptState, OwnerResult, SourceKind
 
 # The change of the clock is told in the week before it.
 _DAYS_BEFORE_CLOCK_CHANGE = 7
@@ -294,7 +294,7 @@ class _Panels:
                 [*self._suggest_link(one), *self._about_outside(one)],
                 attempt_id=one.attempt_id,
                 ends_now_at=self._forecast.last_print_ends_at,
-                facts=self._unknown_slot(one),
+                facts={**self._unknown_slot(one), "unrelated": not self._suggest_link(one)},
             )
 
         return None
@@ -664,8 +664,8 @@ class _Panels:
         if answer is None and not is_connected(self._now):
             return _panel(
                 PanelCode.DID_IT_START,
-                f"Did {name} start {day_and_time(late.planned_at)}?",
-                ["Until you answer, the times follow that it didn't."],
+                f"No start recorded for {name} at {day_and_time(late.planned_at)}.",
+                ["The schedule assumes it has not started yet."],
                 **shown,
             )
 
@@ -932,9 +932,14 @@ def needs_second_try(one: StartedRun) -> bool:
     """The owner said how it went, and a piece of the plate is missing."""
     attempt = one.attempt
 
-    if not attempt.usage_confirmed or attempt.state in (
-        AttemptState.RUNNING,
-        AttemptState.ENDED_UNKNOWN,
+    if (
+        attempt.owner_result in (None, OwnerResult.UNKNOWN)
+        or not attempt.usage_confirmed
+        or attempt.state
+        in (
+            AttemptState.RUNNING,
+            AttemptState.ENDED_UNKNOWN,
+        )
     ):
         return False
 

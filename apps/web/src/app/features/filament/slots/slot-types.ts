@@ -17,6 +17,9 @@ export type LateSwapResult = Schemas['LateSwapResult'];
 
 export type ReviewAnswer = Schemas['ReviewAnswer'];
 
-export type SlotReview = Schemas['SlotReviewOut'];
+export type SlotReview = Schemas['SlotReviewOut'] & {
+  slot_event_id?: string;
+  started_at?: string | null;
+};
 
 export type SlotContent = Schemas['SlotContent'];

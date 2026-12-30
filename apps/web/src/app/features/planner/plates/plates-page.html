@@ -26,9 +26,10 @@
           <b class="grow" aria-live="polite">{{ chosenCount() }} chosen</b>
 
           @if (canChooseSpool()) {
-            <button appButton [unavailable]="chosenCount() === 0" (click)="chooseSpool($event)">
-              Choose spool
-            </button>
+            @if (needsChoice() && !chosenCount()) {
+              <p role="alert">Choose at least one plate.</p>
+            }
+            <button appButton (click)="chooseSpool($event)">Choose spool</button>
           }
 
           @if (canLeaveOut()) {

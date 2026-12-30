@@ -1,8 +1,11 @@
+import { cardFacts } from '../../shared/prints/result-form/card-facts';
+import { ResultReceipt } from '../../shared/prints/result-form/result-receipt';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { timeout } from 'rxjs';
 
+import type { ForecastRow } from '../../core/api/quick-contracts';
 import { ApiClient } from '../../core/api/api-client';
 import { keepFresh } from '../../core/data/freshness';
 import { createResource } from '../../core/data/resource';
@@ -13,6 +16,7 @@ import { SaveActions } from '../../core/saves/save-actions';
 import { Connection } from '../../core/shell/connection';
 import { plannedName } from '../../shared/prints/result-form/planned-words';
 import { PrintResultForms } from '../../shared/prints/result-form/print-result-forms';
+import { QuickPrintActions } from '../../shared/prints/result-form/quick-print-actions';
 import { QuickResultCard } from '../../shared/prints/result-form/quick-result-port';
 import type {
   ResultAction,
@@ -45,11 +49,13 @@ const READ_TIMEOUT_MS = 10_000;
 @Component({
   selector: 'app-library-start',
   imports: [
+    ResultReceipt,
     AddFilesButton,
     Button,
     DemoMark,
     Icon,
     NgTemplateOutlet,
+    QuickPrintActions,
     QuickResultCard,
     RouterLink,
     UploadTransfers,
@@ -96,7 +102,7 @@ export class LibraryStart {
     params: () => true,
     load: () =>
       this.api
-        .get('/api/v1/alerts', { query: { to_look_at: true, limit: 1 } })
+        .get('/api/v1/alerts', { query: { to_look_at: true, limit: 20 } })
         .pipe(timeout(READ_TIMEOUT_MS)),
   });
 
@@ -119,7 +125,14 @@ export class LibraryStart {
   });
 
   protected readonly alert = computed(() =>
-    this.offline() || this.attention.problem() ? null : this.attention.data()?.items[0],
+    this.offline() || this.attention.problem()
+      ? null
+      : this.attention
+          .data()
+          ?.items.find(
+            (alert) =>
+              alert.severity !== 'info' && !['folders', 'filament', 'hours'].includes(alert.kind),
+          ),
   );
 
   protected readonly resultInput = computed<ResultFormInput | undefined>(() => {
@@ -134,7 +147,7 @@ export class LibraryStart {
     params: () => {
       const input = this.resultInput();
 
-      return input?.use === 'confirm' && !this.alert() ? input.printId : undefined;
+      return input?.use === 'confirm' ? input.printId : undefined;
     },
     load: (attempt_id) =>
       this.api
@@ -142,13 +155,25 @@ export class LibraryStart {
         .pipe(timeout(READ_TIMEOUT_MS)),
   });
 
-  protected readonly manualPrint = computed(() => {
+  protected readonly manualPrints = computed(() => {
     const recorded = this.recorded.data();
     const waiting = this.printer.data()?.needs_you_print;
     const candidates = [recorded?.id === this.lastSave()?.printId ? recorded : null, waiting];
 
-    return candidates.find((print) => print?.origin === 'manual' && print.state === 'running');
+    const active =
+      (this.printer.data() as { active_manual?: Print[] } | undefined)?.active_manual ?? [];
+    return [
+      ...new Map(
+        [...candidates, ...active]
+          .filter(
+            (print): print is Print =>
+              !!print && print.origin === 'manual' && print.state === 'running',
+          )
+          .map((print) => [print.id, print]),
+      ).values(),
+    ];
   });
+  protected readonly manualPrint = computed(() => this.manualPrints()[0]);
 
   protected readonly receipt = computed(() => {
     const saved = this.lastSave();
@@ -191,6 +216,12 @@ export class LibraryStart {
         .pipe(timeout(READ_TIMEOUT_MS)),
   });
 
+  private readonly plateFacts = cardFacts(() => {
+    const run = this.nextRunId();
+    return run && this.manualPrint()?.planned_run_id !== run
+      ? { run, revision: this.forecast.data()?.basis }
+      : undefined;
+  });
   protected readonly next = computed(() => {
     const runId = this.nextRunId();
 
@@ -206,7 +237,11 @@ export class LibraryStart {
     const labels = plate
       ? plate.lines.flatMap((line) => (line.spool_label ? [line.spool_label] : []))
       : detail?.spools.filter((line) => line.is_planned).map((line) => line.spool.label);
-    const spools = [...new Set(labels)];
+    const snapshot = this.plateFacts.data();
+    const seen = snapshot?.run === runId ? snapshot : null;
+    const spools = seen ? seen.displayed.spools.filter(Boolean) : [...new Set(labels)];
+    const amount = seen ? seen.displayed.grams : row?.estimate_g;
+    const pieces = (row as ForecastRow | undefined)?.pieces;
     const duration = formatDuration(row?.duration_s ?? detail?.duration_s);
 
     return {
@@ -219,8 +254,14 @@ export class LibraryStart {
           : (row?.plate_name ?? 'Next plate'),
       copy: row?.copy_number ?? plate?.copy_number ?? detail?.plate.copy_number,
       demo: row?.is_demo ?? plate?.is_demo ?? detail?.plate.is_demo ?? false,
+      basis: seen?.basis,
+      displayed: seen?.displayed ?? {
+        spools,
+        grams: row?.estimate_g,
+        ...(pieces == null ? {} : { pieces }),
+      },
       material: spools.length > 0 ? spools.join(', ') : 'Spool unknown',
-      estimate: row?.estimate_g != null ? `≈${grams(row.estimate_g)}` : 'Grams unknown',
+      estimate: amount != null ? `≈${grams(amount)}` : 'Grams unknown',
       duration: duration ? `≈${duration}` : 'Time unknown',
     };
   });
@@ -291,22 +332,26 @@ export class LibraryStart {
   protected async record(
     action: ResultAction,
     origin: HTMLElement,
-    subject: { runId: string; plateId?: string } | Print,
+    subject: {
+      runId: string;
+      plateId?: string;
+      basis?: string;
+      displayed?: ResultFormInput['displayed'];
+    },
   ): Promise<void> {
     if (this.marking()) {
       return;
     }
 
-    const input: ResultFormInput =
-      'runId' in subject
-        ? {
-            use: 'log',
-            about: {
-              plannedRunId: subject.runId,
-              ...(subject.plateId ? { plateId: subject.plateId } : {}),
-            },
-          }
-        : { use: 'confirm', printId: subject.id, version: subject.version };
+    const input: ResultFormInput = {
+      use: 'log',
+      displayed: subject.displayed,
+      ...(subject.basis ? { basis: subject.basis } : {}),
+      about: {
+        plannedRunId: subject.runId,
+        ...(subject.plateId ? { plateId: subject.plateId } : {}),
+      },
+    };
 
     this.marking.set(action);
     keepFocusNear(origin, '[data-library-log]');

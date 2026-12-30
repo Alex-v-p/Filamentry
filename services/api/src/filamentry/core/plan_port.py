@@ -221,6 +221,8 @@ class PlanPort(Protocol):
         """Include unscheduled copies so a draft and a recorded action use the same plate."""
         ...
 
+    def chosen_spools(self, session: Session, run_id: UUID) -> dict[int, UUID]: ...
+
     def planned_runs(self, session: Session, run_ids: Collection[UUID]) -> dict[UUID, PlannedPrint]:
         """Those with a place in the accepted plan, started ones too."""
         ...
@@ -278,6 +280,9 @@ class NoPlan:
 
     def plate_for_run(self, session: Session, run_id: UUID) -> UUID | None:
         return None
+
+    def chosen_spools(self, session: Session, run_id: UUID) -> dict[int, UUID]:
+        return {}
 
     def planned_runs(self, session: Session, run_ids: Collection[UUID]) -> dict[UUID, PlannedPrint]:
         return {}

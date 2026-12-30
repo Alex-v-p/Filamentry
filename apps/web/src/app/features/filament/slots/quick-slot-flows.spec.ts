@@ -234,7 +234,18 @@ describe('quick slot placement', () => {
     http.expectOne(reviewsUrl).flush([
       {
         ...clip,
+        review_id: 'old',
+        slot_event_id: 'old-swap',
+        name: 'Old print',
+        attempt_id: 'old',
+        to_spool_id: replacement.id,
+        to_spool: replacement,
+        provenance: 'slicer',
+      },
+      {
+        ...clip,
         review_id: 'review',
+        slot_event_id: 'placed',
         from_spool_id: black.id,
         to_spool_id: replacement.id,
         to_spool: replacement,
@@ -242,6 +253,8 @@ describe('quick slot placement', () => {
       },
     ]);
     await render();
+    expect(surfaces.current!.element.textContent).not.toContain('Old print');
+    expect(surfaces.current!.element.textContent).toContain('Channel 2');
     expect(surfaces.current!.element.textContent).toContain('≈24 g');
 
     await tap('Move to Black B');

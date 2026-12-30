@@ -193,7 +193,8 @@ describe('"Add a spool"', () => {
       );
     }
 
-    const again = await addSpool();
+    await press('Check again');
+    const again = http.expectOne((request) => request.url === SPOOLS && request.method === 'POST');
 
     const key = first.request.headers.get('Idempotency-Key');
     expect(key).toBeTruthy();

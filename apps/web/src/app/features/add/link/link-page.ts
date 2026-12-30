@@ -1,5 +1,5 @@
 /** Save a link (B35, B36). The address is never opened, checked or fetched. */
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { of } from 'rxjs';
 
@@ -105,6 +105,7 @@ export class LinkPage {
     () => this.values().name.trim() || nameFromLink(normaliseLink(this.values().link)),
   );
 
+  private readonly picker = viewChild(TagPicker);
   private nextAction: 'save' | 'another' | 'separate' = 'save';
 
   protected readonly feedback = new SubmitFeedback({
@@ -164,9 +165,11 @@ export class LinkPage {
     event?.preventDefault();
     this.nextAction = action;
     void this.feedback.submit();
+    this.nextAction = 'save';
   }
 
   private async send(action: 'save' | 'another' | 'separate'): Promise<void> {
+    this.picker()?.commit();
     const values = this.values();
     const link = normaliseLink(values.link);
     const licence = values.licence === OTHER ? values.otherLicence : values.licence;

@@ -8,6 +8,19 @@
   />
 }
 
+@if (form().input.use === 'change' && form().context().attempt?.origin === 'manual') {
+  <label class="field" appSubmitField="name"
+    >Print name
+    <input
+      class="input"
+      type="text"
+      maxlength="300"
+      [readOnly]="isLocked()"
+      [value]="form().answers().printed?.name ?? form().context().attempt?.label ?? ''"
+      (input)="choosePrinted({ name: $any($event.target).value, detail: '' })"
+    />
+  </label>
+}
 <div class="field">
   <span class="lab">{{ state().shown.spoolOnly ? 'Spool in use' : 'Filament used' }}</span>
 
@@ -43,9 +56,27 @@
           (removed)="removeLine(entry.state.key)"
           (entered)="goOn($event, list)"
         />
+        @if (entry.state.isAdded) {
+          <label class="field"
+            >Channel (optional)
+            <input
+              type="number"
+              min="1"
+              max="64"
+              [value]="entry.state.channel ?? ''"
+              [readOnly]="isLocked()"
+              (input)="channel(entry, $any($event.target).value)"
+            />
+          </label>
+        }
       </li>
     }
   </ul>
+  @if (removed(); as line) {
+    <button class="btn" type="button" (click)="restore(line)">
+      Restore {{ line.spool?.label ?? 'unknown spool' }} {{ line.amount?.grams }}
+    </button>
+  }
 
   @if (leftOver().length) {
     <div class="col g8" appSubmitField="kept" submitTarget="button">
@@ -148,7 +179,7 @@
           (click)="isLocked() || weigh()"
         >
           <app-icon name="scale" />
-          Weigh a spool instead
+          Weigh a spool
         </button>
       }
     </div>

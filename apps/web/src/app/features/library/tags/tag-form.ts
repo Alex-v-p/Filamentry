@@ -124,6 +124,10 @@ const MOST_NAMES = 5;
         </div>
       </form>
 
+      @if (editor.submission.errors().length && form.values().word.trim()) {
+        <p surfaceNote class="s err-t">The typed tag isn’t saved. You can still change it.</p>
+      }
+
       <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">

@@ -50,10 +50,27 @@ export function confirmRequest(
     delete request.lines;
   }
 
+  if (
+    request.lines &&
+    attempt.usage_confirmed &&
+    result === attempt.owner_result &&
+    !answers.started &&
+    !answers.ended &&
+    state.lines.every(({ state }) => !!state.lineId)
+  ) {
+    request.lines = request.lines.filter((_, index) => {
+      const row = state.lines[index];
+      return !row.source || !!answers.lines[row.state.key];
+    });
+    if (!request.lines.length) delete request.lines;
+  }
+
   if (!Object.keys(answers.parts).length && attempt.owner_result === result) {
     delete request.contents;
   }
 
+  if (context.input.use === 'change' && attempt.origin === 'manual' && answers.printed)
+    Object.assign(request, { name: answers.printed.name.trim() });
   // Left out means unchanged.
   if (answers.note !== undefined) {
     request.notes = answers.note;

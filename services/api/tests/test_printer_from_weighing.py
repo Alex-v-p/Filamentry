@@ -95,6 +95,10 @@ def test_weighing_and_undo_preserve_the_report_without_confirming_parts(
     say_yes(scene, "Black B", 315, plate_06)
     assert (part.good, part.failed, plate_06.owner_result) == (None, None, None)
     assert plate_06.usage_confirmed and plate_06.state == AttemptState.FAILED
+    from filamentry.planner.follow.rows import is_confirmed
+
+    [summary] = printer.attempts_for_runs(scene.session, [scene.runs["Plate 06"]])
+    assert not is_confirmed(summary)
     reason = why_it_needs_a_number(scene.session, plate_06, [], StillThere(scene.session))
     assert reason == NeedsNumber.RESULT_NOT_KNOWN
 

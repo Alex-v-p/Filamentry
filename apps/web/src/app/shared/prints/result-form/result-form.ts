@@ -42,7 +42,8 @@ interface Loaded {
           (outcome)="outcome.emit($event)"
           (reload)="resource.reload()"
           (draftChanged)="draft.set($event)"
-          (changeAsked)="isChanging.set(true)"
+          [previousAnswers]="previous()"
+          (changeAsked)="previous.set($event); isChanging.set(true)"
         />
       }
     } @else if (host() === 'drawer') {
@@ -56,10 +57,14 @@ interface Loaded {
     <ng-template #waiting>
       @if (resource.problem()?.status === 404) {
         <p class="b">This print isn’t here</p>
-        <p class="s m">The link is wrong.</p>
+        <p class="s m">
+          {{ resource.problem()?.detail || 'Check the plate or print and try again.' }}
+        </p>
+        <button type="button" class="btn" (click)="resource.reload()">Try again</button>
       } @else if (resource.status() === 'failed') {
         <div class="col g8" role="alert">
           <p class="st bad"><app-icon name="warn" />Your prints didn’t load</p>
+          <p>{{ resource.problem()?.detail }}</p>
 
           <button type="button" class="btn sm self-start" (click)="resource.reload()">
             Try again
@@ -88,6 +93,10 @@ export class PrintResultForm {
   private readonly api = inject(ApiClient);
 
   /** "Change what I confirmed" was pressed. */
+  protected readonly previous = linkedSignal<import('./answers').Answers | undefined>(() => {
+    this.input();
+    return undefined;
+  });
   protected readonly isChanging = linkedSignal(() => {
     this.input();
 

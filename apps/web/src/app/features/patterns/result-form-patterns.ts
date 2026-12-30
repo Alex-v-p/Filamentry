@@ -69,7 +69,7 @@ const DISK_FULL = new ApiProblem({
     </section>
   `,
 })
-class ResultFormScene implements OnInit {
+export class ResultFormScene implements OnInit {
   readonly scene = input.required<PatternScene>();
 
   private readonly api = inject(SceneApi);

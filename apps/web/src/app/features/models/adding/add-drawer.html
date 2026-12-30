@@ -11,6 +11,7 @@
         Choose files
 
         <input
+          #chooser
           type="file"
           class="sr"
           multiple
@@ -199,7 +200,7 @@
       <app-note kind="bad" [heading]="store.problem()" />
     }
 
-    <p class="s m" role="status">{{ waitingWords() }}</p>
+    <p class="s m" role="status" id="add-file-reason">{{ waitingWords() }}</p>
   </div>
 
   <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
@@ -210,7 +211,7 @@
     kind="primary"
     busyText="Adding"
     [saving]="store.isSaving()"
-    [unavailable]="!canAdd()"
+    [attr.aria-describedby]="!canAdd() ? 'add-file-reason' : null"
     (click)="add()"
   >
     {{ addWords() }}

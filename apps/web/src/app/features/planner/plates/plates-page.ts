@@ -180,9 +180,18 @@ export class PlatesPage {
     this.ticked.set(null);
   }
 
+  protected readonly needsChoice = signal(false);
   protected chooseSpool(event: Event): void {
     const rows = this.chosenRows();
 
+    if (!rows.length) {
+      this.needsChoice.set(true);
+      (event.currentTarget as HTMLElement).ownerDocument
+        .querySelector<HTMLElement>(
+          'app-planner-plates-page input[type=checkbox],app-planner-plates-page [role=checkbox]',
+        )
+        ?.focus();
+    }
     if (rows.length > 0) {
       void this.plateMenus.chooseSpool(rows, event.currentTarget as HTMLElement);
     }

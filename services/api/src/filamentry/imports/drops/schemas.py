@@ -20,6 +20,7 @@ class UploadOut(ImportRowOut, UploadReceipt):
 
 
 class FinishDrop(QuickWrite):
+    finish_received: bool = Field(default_factory=bool)
     item_ids: list[UUID] = Field(min_length=1)
 
 
@@ -27,7 +28,13 @@ class UndoDrop(QuickWrite):
     basis: str = Field()
 
 
+class ReceivedFile(UploadReceipt):
+    item_id: UUID
+    name: str
+
+
 class DropOut(QuickResult):
+    files: list[ReceivedFile] = Field(default_factory=list)
     saved: int
     refused: int
     pending: int

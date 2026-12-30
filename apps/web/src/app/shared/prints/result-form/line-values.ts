@@ -235,7 +235,7 @@ export function addedLineState(
     server: {
       spool: added.spool,
       line_id: added.id,
-      channel: null,
+      channel: added.channel ?? null,
       shape_not_checked: false,
       waste_missing: false,
     },
@@ -440,6 +440,7 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
     part_after_unknown: false,
   };
 
+  if (!source) Object.assign(line, { add: true });
   if (state.lineId) {
     line.line_id = state.lineId;
   }
@@ -495,7 +496,7 @@ function provenanceOf(state: LineState, source: LineSource | null): Provenance {
 
   if (state.isSlicerValue) {
     return (
-      source?.saved?.provenance ??
+      (source?.saved?.grams ? source.saved.provenance : null) ??
       source?.server.provenance ??
       source?.estimateProvenance ??
       'slicer'

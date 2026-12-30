@@ -2,6 +2,7 @@ import { Component, computed, inject, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { formatTime } from '../../../core/format/instant';
 import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
@@ -56,6 +57,10 @@ export class ManualPrints {
   protected readonly manual = computed(
     () => this.running.data()?.items.filter((one) => one.origin === 'manual') ?? [],
   );
+
+  constructor() {
+    keepFresh(this.running, { everyMs: null });
+  }
 
   protected refresh(): void {
     this.running.reload();

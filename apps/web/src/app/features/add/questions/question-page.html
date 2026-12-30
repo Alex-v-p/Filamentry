@@ -38,7 +38,12 @@
     }
 
     @if (store()!.notSaved(); as problem) {
-      <app-note kind="bad" heading="Your last change isn’t saved" [body]="problem.detail" />
+      <app-note
+        kind="bad"
+        tabindex="-1"
+        heading="Your last change isn’t saved"
+        [body]="problem.detail"
+      />
     }
 
     @if (addProblem(); as problem) {
@@ -54,7 +59,7 @@
     }
 
     @if (waitingFor()) {
-      <p class="s">{{ waitingFor() }}</p>
+      <p class="s" tabindex="-1" role="status" data-add-reason>{{ waitingFor() }}</p>
     }
 
     @if (placeQuestion(); as question) {

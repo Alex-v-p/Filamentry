@@ -31,7 +31,9 @@ def finish_drop(
         key=key,
         request=body,
         result_type=DropOut,
-        operation=lambda: service.finish(session, drop_id, body.item_ids),
+        operation=lambda: service.finish(
+            session, drop_id, body.item_ids, finish_received=body.finish_received
+        ),
     )
 
 

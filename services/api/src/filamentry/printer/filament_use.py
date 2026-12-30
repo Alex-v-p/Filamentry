@@ -9,7 +9,7 @@ status can be lost without a change of the print itself.
 
 import logging
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -78,6 +78,17 @@ def report(session: Session, attempt: Attempt) -> bool:
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     merged = merged_records.merged_into(session, attempt.id)
 
+    uses = () if is_removed else uses_of(session, attempt, job)
+    if attempt.waiting_because == "same_print":
+        covered = {
+            UUID(line["spool_id"])
+            for other in same_print.open_questions(session, attempt)
+            if other.usage_confirmed
+            for line in other.usage_lines
+            if line.get("spool_id")
+        }
+        if covered:
+            uses = tuple(replace(use, covered_by_other=tuple(sorted(covered))) for use in uses)
     is_new = spools.report_print(
         session,
         PrintReport(
@@ -90,7 +101,7 @@ def report(session: Session, attempt: Attempt) -> bool:
             has_ended=not is_running,
             running_seen_at=_seen_running_at(attempt, job) if is_running else attempt.ended_after,
             result=outcome if outcome in _RESULTS else None,
-            uses=() if is_removed else uses_of(session, attempt, job),
+            uses=uses,
             removed=is_removed,
             same_print_open=not is_removed and _is_never_confirmed_by_a_weighing(session, attempt),
             # In every report: one without them takes the answers about those records away.

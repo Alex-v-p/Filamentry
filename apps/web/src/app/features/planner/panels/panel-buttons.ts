@@ -84,12 +84,21 @@ export function panelButtons(panel: PanelView): PanelButton[] {
           ]
         : [];
     case 'print_outside':
-      return outside;
+      return panel.facts['unrelated']
+        ? outside.filter((action) => action.command?.kind !== 'leave_outside')
+        : outside;
     case 'print_outside_linked':
       return attemptId
         ? [
             { text: 'Open the print', link: printerLinks.print(attemptId) },
-            { text: 'Leave it out of the plan', command: { kind: 'leave_outside', attemptId } },
+            ...(panel.facts['unrelated']
+              ? []
+              : [
+                  {
+                    text: 'Leave it out of the plan',
+                    command: { kind: 'leave_outside' as const, attemptId },
+                  },
+                ]),
           ]
         : [];
     case 'away':
@@ -148,18 +157,7 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     }
     case 'visit_missed':
       return plate && panel.planned_at
-        ? [
-            newPlan('visit_missed', 'See if another order is faster'),
-            {
-              text: 'Got it',
-              command: {
-                kind: 'missed',
-                runId: plate.run_id,
-                plannedAt: panel.planned_at,
-                answer: 'seen',
-              },
-            },
-          ]
+        ? [newPlan('visit_missed', 'See if another order is faster')]
         : [];
     case 'did_it_start':
       return plate && panel.planned_at
@@ -168,15 +166,6 @@ export function panelButtons(panel: PanelView): PanelButton[] {
               text: 'Started',
               command: { kind: 'mark_started', runId: plate.run_id },
               primary: true,
-            },
-            {
-              text: 'I didn’t start it',
-              command: {
-                kind: 'missed',
-                runId: plate.run_id,
-                plannedAt: panel.planned_at,
-                answer: 'not_started',
-              },
             },
           ]
         : [];

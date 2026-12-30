@@ -26,6 +26,7 @@ def answers_of(session: Session, attempt: Attempt) -> Answers:
     return Answers(
         state=outcome_of(attempt),
         notes=attempt.notes,
+        label=attempt.label,
         elapsed_s=attempt.elapsed_s,
         contents_known=attempt.contents_known,
         parts={
@@ -48,6 +49,8 @@ def answer_changes(before: Answers, after: Answers) -> dict[str, Any]:
     if before.state != after.state:
         changes["state"] = change(before.state.value, after.state.value)
 
+    if before.label != after.label:
+        changes["name"] = change(before.label, after.label)
     if before.notes != after.notes:
         changes["notes"] = change(before.notes, after.notes)
 

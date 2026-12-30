@@ -38,12 +38,17 @@ def _find(session: Session, body: QueueCreate) -> tuple[QueueRow | None, Project
         .execution_options(populate_existing=True)
     ).all()
     for wish in candidates:
+        if set(wish.plate_ids or ()) != set(map(str, body.plate_ids or ())):
+            continue
         if (wish.part_id, wish.plate_id, wish.revision_id) == (
             body.part_id,
             body.plate_id,
             body.revision_id,
         ):
             return wish, session.get(ProjectRow, wish.id, populate_existing=True)
+
+    if body.plate_ids:
+        return None, None
 
     # A default entry and a shortcut can describe the same work in either order.
     # A single plate of a larger set or a different pinned revision stays separate.
@@ -57,7 +62,7 @@ def _find(session: Session, body: QueueCreate) -> tuple[QueueRow | None, Project
         plates = imports.plates_for_model(session, body.model_id)
         choose(session, target, library.parts_of(session, body.model_id), plates)
         for wish in candidates:
-            if not target.revisions or target.revisions != wish.revisions:
+            if wish.plate_ids or not target.revisions or target.revisions != wish.revisions:
                 continue
             if wish.plate_id != target.plate_id and (
                 len(plates) != 1 or plates[0].plate_id != (wish.plate_id or target.plate_id)
@@ -103,6 +108,12 @@ def _find(session: Session, body: QueueCreate) -> tuple[QueueRow | None, Project
 
 
 def add(session: Session, body: QueueCreate) -> QueueItem:
+    if body.plate_ids is not None and (
+        not body.plate_ids or body.plate_id or len(body.plate_ids) != len(set(body.plate_ids))
+    ):
+        from filamentry.core.errors import InvalidInputError
+
+        raise InvalidInputError("Choose each plate once.")
     check_quantity(body.sets)
     projects.lock_model(session, body.model_id)
     wish, project = _find(session, body)
@@ -134,6 +145,7 @@ def add(session: Session, body: QueueCreate) -> QueueItem:
         part_id=body.part_id,
         revision_id=body.revision_id,
         plate_id=body.plate_id,
+        plate_ids=list(map(str, body.plate_ids)) if body.plate_ids else None,
         sets=body.sets,
         promoted_at=utc_now() if body.priority == "next" else None,
         missing=[],
@@ -189,6 +201,29 @@ def change(session: Session, item_id: UUID, body: QueuePatch) -> QueueItem:
             wish.promoted_at = utc_now()
         if not project or wish.missing or wish.reason:
             project = materialize(session, wish, project)
+    elif operation == "remove_retry":
+        from filamentry.planner.problem.build import ask, planner_now
+
+        question = ask(session, planner_now(session), for_queue=True)
+        book_runs = question.book.runs
+        retry = next(
+            (
+                run
+                for run in book_runs.values()
+                if run.project_id == item_id
+                and run.is_open
+                and run.retry_of_id
+                and (previous := book_runs.get(run.retry_of_id))
+                and previous.attempt
+                and previous.attempt.attempt_id == body.failed_print_id
+            ),
+            None,
+        )
+        if not retry:
+            raise ConflictError("This retry has changed. Check the queue.")
+        if question.accepted and any(row.run_id == retry.run_id for row in question.accepted.runs):
+            raise ConflictError("This retry is scheduled. Change the schedule first.")
+        wish.dismissed_retries = [*(wish.dismissed_retries or []), str(body.failed_print_id)]
     elif operation == "skip":
         wish.skipped = True
     elif operation == "remove":

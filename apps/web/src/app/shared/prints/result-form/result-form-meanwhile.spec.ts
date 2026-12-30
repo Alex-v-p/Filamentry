@@ -215,7 +215,7 @@ it('comes back from weighing with every field as it was', async () => {
   note.value = 'It came loose';
   note.dispatchEvent(new Event('input'));
   await settle();
-  await press('Weigh a spool instead');
+  await press('Weigh a spool');
   fixture.debugElement.query(By.directive(WeighPanel)).componentInstance.finished.emit();
   await settle();
   await answerFacts(facts({ can_weigh: true, basis: 'weighed' }));
@@ -510,7 +510,9 @@ it('offers no second confirmation of a print that is confirmed already', async (
 
   expect(button('Primary action')).toBeUndefined();
 
+  await type('12.7');
   await press('Change what I confirmed');
+  expect(gramsField().value).toBe('12.7');
   expect(button('Save change')).toBeDefined();
 });
 

@@ -162,6 +162,9 @@ describe('ReviewPage', () => {
 
     expect(button('Add to library').getAttribute('aria-disabled')).toBe('true');
 
+    await press('Add to library');
+    http.expectNone(`${FILE}/add`);
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('input[type="radio"]'));
     (fixture.nativeElement.querySelector('input[type="radio"]') as HTMLInputElement).click();
     await settle();
 

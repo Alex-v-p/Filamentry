@@ -105,6 +105,7 @@ def log_attempt(
     reference = run_once(
         session,
         scope="printer.log_attempt",
+        previous_payload=request.before_quick,
         key=key,
         request=request,
         result_type=AttemptReference,

@@ -230,6 +230,10 @@ describe('the results of a search', () => {
     await list([], 'none');
 
     expect(button('Save this search')).toBeUndefined();
+    const save = button('Save for future matches');
+    expect(save).toBeDefined();
+    save!.click();
+    await vi.waitFor(() => expect(document.querySelector('app-name-dialog')).not.toBeNull());
   });
 
   it('tells the server which search led to the opened model', async () => {

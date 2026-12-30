@@ -4,7 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.library.schemas_page import (
@@ -13,6 +13,7 @@ from filamentry.library.schemas_page import (
     LibraryModelPage,
     RevisionCard,
 )
+from filamentry.printer.schemas import AttemptView
 
 
 class PageAction(StrEnum):
@@ -57,6 +58,7 @@ class PageRevision(RevisionCard):
 
 
 class ModelPage(LibraryModelPage):
+    active_manual: list[AttemptView] = Field(default_factory=list)
     revisions: list[PageRevision]
     # The figures and the plates of the shown revision. Null until ``imports`` answers them in one
     # call; then their place on the page stays closed.

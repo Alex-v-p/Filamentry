@@ -180,6 +180,7 @@ def run_once[T: BaseModel](
     result_type: type[T],
     operation: Callable[[], T],
     partial: bool = False,
+    previous_payload: Callable[[], dict[str, Any] | None] | None = None,
 ) -> T:
     """Runs ``operation`` once per key inside the caller's transaction.
 
@@ -197,7 +198,11 @@ def run_once[T: BaseModel](
     saved = _saved(session, key)
 
     if saved is not None:
-        if (saved.scope, saved.fingerprint) != (scope, request_fingerprint):
+        matches = saved.fingerprint == request_fingerprint
+        if saved.scope == scope and not matches and previous_payload is not None:
+            old = previous_payload()
+            matches = old is not None and saved.fingerprint == fingerprint(old)
+        if saved.scope != scope or not matches:
             raise ConflictError(
                 "This request key was already used for a different change.", code=KEY_REUSED
             )

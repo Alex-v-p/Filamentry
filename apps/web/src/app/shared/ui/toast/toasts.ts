@@ -101,6 +101,7 @@ export class Toasts {
         tone,
         text,
         action: options.action,
+        secondary: options.secondary,
         place: placeOf(options.about),
         subject: options.subject,
       },

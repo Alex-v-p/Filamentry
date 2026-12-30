@@ -1,3 +1,4 @@
+import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import { TestBed } from '@angular/core/testing';
 
 import { FitQuestion } from './fit-question';
@@ -18,6 +19,7 @@ import {
   previews,
   saves,
   setUpResultForm,
+  spoolRequests,
   settle,
   type,
   typeIn,
@@ -258,4 +260,42 @@ it('refuses a photo over 25 MB without sending it', async () => {
   expect(picker.accept).toBe('image/jpeg,image/png');
   expect(element.textContent).toContain('The limit is 25 MB.');
   http.expectNone('/api/v1/printer/uploads/print-photos');
+});
+
+it('offers the override beside the exact discrepancy already seen on the card', async () => {
+  const warning = effect('57');
+  const repair = {
+    ...confirm,
+    initialAction: 'good' as const,
+    warned: { basis: 'seen', spools: warning.spools },
+  };
+  await open(repair);
+  await settle(AFTER_TYPING_MS);
+  await answerPreviews({ ...warning, overdraw_tokens: ['fresh'] });
+  expect(element.textContent).toContain('183 g left');
+  await press('Do it anyway');
+  expect(saves()[0].request.body.override_tokens).toEqual(['fresh']);
+});
+
+it('can register a real spool from an empty pick list and return to the print', async () => {
+  await open(
+    { use: 'log' },
+    facts({
+      said: 'by_hand',
+      is_demo: false,
+      lines: [{ ...facts().lines[0], spool: null, suggested_g: null, estimate_g: null }],
+    }),
+  );
+  spoolRequests.forEach((r) => r.flush({ items: [] }));
+  await settle();
+  await press('Choose');
+  const surface = TestBed.inject(FakeSurfaces);
+  const add = [...surface.current!.element.querySelectorAll<HTMLElement>('[role=option]')].find(
+    (o) => o.textContent?.includes('Add a spool'),
+  );
+  expect(add).toBeDefined();
+  add!.click();
+  await vi.dynamicImportSettled();
+  await settle();
+  expect(surface.current!.element.textContent).toContain('Add spool');
 });

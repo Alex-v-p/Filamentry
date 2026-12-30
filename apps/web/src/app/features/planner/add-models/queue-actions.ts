@@ -49,6 +49,7 @@ export class QueueActions {
       target?.part_id,
       target?.revision_id,
       target?.plate_id,
+      target?.plate_ids,
     ]);
   });
   protected readonly result = linkedSignal<Target, QueueItem | undefined>({
@@ -147,7 +148,7 @@ export class QueueActions {
         reasons.set(why, (reasons.get(why) ?? 0) + 1);
       }
       for (const [why, number] of reasons) {
-        facts.push(`${number} ${why}`);
+        facts.push(waitingWords(number, why));
       }
     }
     return facts.join(' · ');
@@ -285,4 +286,15 @@ export class QueueActions {
     this.changes.changed();
     this.changed.emit(saved && 'item_id' in saved ? saved : undefined);
   }
+}
+
+export function waitingWords(count: number, reason: string): string {
+  const plural = count > 1;
+  if (/needs? (a new slice|slicing)/i.test(reason))
+    return plural ? count + ' need slicing' : '1 · ' + reason;
+  if (/fit check|waits? for fit/i.test(reason))
+    return count + (plural ? ' wait' : ' waits') + ' for fit';
+  if (/not enough|needs? filament/i.test(reason))
+    return count + (plural ? ' need' : ' needs') + ' filament';
+  return count + ' · ' + reason;
 }

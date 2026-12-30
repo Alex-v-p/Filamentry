@@ -107,7 +107,7 @@ export function effectSentences(effect: ResultEffect, isResultUnknown: boolean):
 
 /** "That's 57 g more than Black A should hold." */
 export function overSentence(effect: SpoolEffect): string {
-  return `That’s ${grams(effect.over_by_g)} more than ${effect.spool.label} should hold.`;
+  return `${effect.spool.label} · ${grams(effect.before_g)} left. You entered ${grams(effect.over_by_g)} more.`;
 }
 
 export interface SavedMessageInput {

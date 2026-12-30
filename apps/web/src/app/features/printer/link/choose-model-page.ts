@@ -1,5 +1,13 @@
 /** "Which model is this?" (J7): candidates with their facts, a search, and nothing until the button. */
-import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  DestroyRef,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -39,6 +47,9 @@ const MODELS_SHOWN = 8;
         <div class="col g24 max-w-2xl">
           <p class="m">{{ name() }}</p>
 
+          @if (needsModel() && !chosen()) {
+            <p role="alert">Choose a model to link this print to.</p>
+          }
           <fieldset class="col g12">
             <legend class="sr">Models</legend>
 
@@ -139,7 +150,7 @@ const MODELS_SHOWN = 8;
             <button
               type="button"
               class="btn pri"
-              [attr.aria-disabled]="!chosen() || isOff() || null"
+              [attr.aria-disabled]="isOff() || null"
               (click)="link()"
             >
               {{ chosen() ? 'Link to ' + chosen()!.model_name : 'Link' }}
@@ -285,9 +296,17 @@ export class ChooseModelPage {
     this.text.set('');
   }
 
+  protected readonly needsModel = signal(false);
+  private readonly host = inject(ElementRef<HTMLElement>);
   protected link(): void {
     const chosen = this.chosen();
 
+    if (!chosen) {
+      this.needsModel.set(true);
+      (this.host.nativeElement as HTMLElement)
+        .querySelector<HTMLElement>('input:not([type=radio]),[role=combobox]')
+        ?.focus();
+    }
     if (chosen) {
       void this.save(this.plateId(), chosen);
     }

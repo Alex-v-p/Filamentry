@@ -182,7 +182,17 @@ describe('the slot drawer', () => {
     http.expectOne(REVIEWS).flush([
       {
         ...TEST_CLIP,
+        review_id: 'old',
+        slot_event_id: 'unrelated',
+        from_spool_id: blackA.id,
+        to_spool_id: toSpool.id,
+        to_spool: toSpool,
+        provenance: 'manual',
+      },
+      {
+        ...TEST_CLIP,
         review_id: 'review-1',
+        slot_event_id: 'event-1',
         from_spool_id: blackA.id,
         to_spool_id: toSpool.id,
         to_spool: toSpool,
@@ -190,6 +200,8 @@ describe('the slot drawer', () => {
       },
     ]);
     await settle();
+    expect(current().textContent).not.toContain('Move all');
+    expect(current().textContent?.match(/Test clip/g)).toHaveLength(1);
   }
 
   const saves = (): TestRequest[] =>

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
@@ -10,7 +11,7 @@ import { openFileDialog } from './file-dialogs';
 const FILE_URL = '/api/v1/imports/models/m1/files/f1';
 
 async function openFile(move = false) {
-  const opened = await openStore(pageOf());
+  const opened = await openStore(pageOf(), undefined, [provideRouter([])]);
   const file = { id: 'f1', name: 'sleeve.3mf', revision_id: 'a' } as FileRow;
   const revisions = move ? [{ id: 'b', label: 'b' }] : [];
 

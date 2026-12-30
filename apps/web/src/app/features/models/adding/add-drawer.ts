@@ -2,7 +2,16 @@
  * Add files, Add a revision and Attach sliced file (M13, M27, M42.5): one form around the files.
  * Reading, comparing and the questions are D3's; this form says where the files go and waits.
  */
-import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  viewChild,
+  DestroyRef,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -237,6 +246,7 @@ class AddDrawer {
     return [...arrived, ...sending];
   });
 
+  private readonly files = viewChild<ElementRef<HTMLInputElement>>('chooser');
   protected readonly waitingWords = computed(() => {
     if (this.store.queue.isSending()) {
       return 'Uploading';
@@ -248,7 +258,11 @@ class AddDrawer {
 
     const code = this.draft()?.waiting_for[0];
 
-    return code ? (WAITING[code] ?? '') : '';
+    return code
+      ? (WAITING[code] ?? 'Check the file choices.')
+      : this.draft()?.can_save
+        ? ''
+        : 'Choose a file to add.';
   });
 
   protected readonly canAdd = computed(
@@ -436,6 +450,7 @@ class AddDrawer {
 
   protected async add(): Promise<void> {
     if (!this.canAdd()) {
+      this.files()?.nativeElement.focus();
       return;
     }
 

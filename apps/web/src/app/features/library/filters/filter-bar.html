@@ -9,7 +9,7 @@
 
   @if (canSave()) {
     <button #saveButton type="button" class="btn sm min-h-11" (click)="saveFeedback.submit()">
-      Save this search
+      {{ noMatches() ? 'Save for future matches' : 'Save this search' }}
     </button>
     <app-submit-summary [feedback]="saveFeedback" />
   }

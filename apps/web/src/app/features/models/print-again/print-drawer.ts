@@ -364,17 +364,18 @@ export class PrintDrawer {
   protected readonly quickWish = computed(() => {
     const answer = this.answer();
     const plates = answer?.plates.filter((plate) => plate.is_ticked) ?? [];
-    if (
-      !answer ||
-      !plates.length ||
-      (plates.length > 1 && plates.length !== answer.plates.length)
-    ) {
+    if (!answer || !plates.length) {
       return null;
     }
+    const subset = plates.length > 1 && plates.length !== answer.plates.length;
+    const ids = plates.map((plate) => plate.plate_id).filter((id) => id !== null);
+    // A row that has not been saved yet cannot identify a subset. Never expand it to all plates.
+    if (subset && ids.length !== plates.length) return null;
     return {
       model_id: this.modelId,
       revision_id: answer.revision.revision_id,
       plate_id: plates.length === 1 ? plates[0].plate_id : null,
+      ...(subset ? { plate_ids: ids } : {}),
       sets: this.choices().copies,
     };
   });

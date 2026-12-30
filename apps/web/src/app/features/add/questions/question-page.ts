@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { focusAfterRefusal } from '../fields/focus-answer';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
@@ -113,6 +114,7 @@ export class QuestionPage {
 
   private readonly discardKey = new RequestKey();
 
+  private readonly focusAnswer = focusAfterRefusal();
   protected readonly isAdding = signal(false);
 
   protected readonly addProblem = signal<ApiProblem | null>(null);
@@ -308,9 +310,8 @@ export class QuestionPage {
   });
 
   protected readonly canAdd = computed(() => {
-    if (this.isAdding() || this.stored()?.hasUnsaved()) {
-      return false;
-    }
+    if (this.isAdding()) return false;
+    if (this.stored()?.hasUnsaved()) return true;
 
     const review = this.review();
 
@@ -435,7 +436,9 @@ export class QuestionPage {
   protected async add(): Promise<void> {
     const store = this.store();
 
-    if (!store || !this.canAdd()) {
+    if (!store || this.isAdding()) return;
+    if (!(await store.flush()) || !this.canAdd()) {
+      this.focusAnswer();
       return;
     }
 

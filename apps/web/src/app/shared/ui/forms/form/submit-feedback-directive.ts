@@ -10,6 +10,15 @@ export function submitsOnEnter(event: KeyboardEvent): boolean {
   }
 
   const target = event.target;
+  if (
+    target instanceof HTMLInputElement &&
+    (target.matches('[role=combobox], [role=searchbox], input[type=search]') ||
+      (target.form &&
+        target.form !== event.currentTarget &&
+        event.currentTarget instanceof Element &&
+        event.currentTarget.contains(target.form)))
+  )
+    return false;
   return (
     (target instanceof HTMLInputElement && !OTHER_KEYS.has(target.type)) ||
     (target instanceof HTMLTextAreaElement && (event.ctrlKey || event.metaKey))
@@ -36,6 +45,7 @@ export class SubmitFeedbackDirective {
   }
 
   protected submit(event: Event): void {
+    if (event.type === 'submit' && event.target !== event.currentTarget) return;
     const feedback = this.feedback();
     if (feedback && !event.defaultPrevented) {
       event.preventDefault();

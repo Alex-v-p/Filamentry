@@ -210,13 +210,16 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 44px;
-    padding: 0 18px;
+    height: auto;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 6px 18px;
     border-radius: var(--r-m);
     border: 1px solid var(--line-strong);
     background: var(--surface);
     font-weight: 600;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
   .btn.is-hover {

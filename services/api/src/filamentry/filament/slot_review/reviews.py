@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEntry, ActivityFilter, ActivityResult
 from filamentry.core.errors import NotFoundError
+from filamentry.core.quantities import UtcInstant
 from filamentry.core.quick_contracts import StockReview
 from filamentry.core.signals import Provenance
 from filamentry.filament.reading import spool_refs
@@ -24,6 +25,8 @@ KEPT = "slot.review_kept"
 
 
 class SlotReviewOut(StockReview):
+    slot_event_id: UUID
+    started_at: UtcInstant | None
     name: str | None
     from_spool: SpoolRefOut | None
     to_spool: SpoolRefOut | None
@@ -162,6 +165,8 @@ def pending_reviews(session: Session, *, attempt_id: UUID | None = None) -> list
         found.append(
             SlotReviewOut(
                 review_id=row.id,
+                slot_event_id=row.slot_event_id,
+                started_at=names[row.attempt_id].started_at,
                 attempt_id=row.attempt_id,
                 settlement_number=number,
                 from_spool_id=row.from_spool_id,

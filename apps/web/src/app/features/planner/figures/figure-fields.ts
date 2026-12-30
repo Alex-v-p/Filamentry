@@ -100,6 +100,19 @@ export class FigureFields {
     return issues;
   });
 
+  useEstimate(
+    values: readonly (string | null | undefined)[],
+    seconds: number | null | undefined,
+  ): void {
+    this.lines().forEach((line, i) => {
+      if (!this.grams()[line.channel] && values[i]) this.setGrams(line.channel, values[i]!);
+    });
+    if (seconds && !this.hours() && !this.minutes()) {
+      const minutes = Math.ceil(seconds / 60);
+      this.hours.set(String(Math.floor(minutes / 60)));
+      this.minutes.set(String(minutes % 60));
+    }
+  }
   protected setGrams(channel: number, value: string): void {
     this.grams.update((grams) => ({ ...grams, [channel]: value }));
   }

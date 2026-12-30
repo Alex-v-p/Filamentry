@@ -92,14 +92,17 @@
                       </div>
                     </div>
 
-                    <div class="col g8 max-w-[420px]" appSubmitField="ready">
+                    <div
+                      class="col g8 max-w-[420px]"
+                      [appSubmitField]="'ready.' + one.plate.run_id"
+                    >
                       <p class="b">New version ready by (optional)</p>
 
-                      <app-date-time-fields [field]="ready" />
+                      <app-date-time-fields [field]="ready()[one.plate.run_id]" />
                     </div>
                   }
 
-                  <label class="col g8 max-w-[520px]">
+                  <label class="col g8 max-w-[520px]" [appSubmitField]="'note.' + one.plate.run_id">
                     <span class="b">Note (optional)</span>
 
                     <textarea
@@ -171,9 +174,7 @@
                 }
               }
 
-              <p class="m">
-                Nothing changes until you accept. Your answer about the fit is saved either way.
-              </p>
+              <p class="m">Fit answers save now. Schedule changes need approval.</p>
             </section>
           }
 
@@ -188,18 +189,29 @@
           <div class="row g12 wrap mt-6">
             @if (allFit()) {
               <button appButton kind="primary" [saving]="saving()" (click)="submit()">
-                {{ openPlates().length === 1 ? 'Save, it fits' : 'Save, both fit' }}
+                {{
+                  openPlates().length === 1
+                    ? 'Save, it fits'
+                    : 'Save, all ' + openPlates().length + ' fit'
+                }}
               </button>
             } @else if (showsMoves()) {
               @if (moves().kind === 'changed') {
                 <button appButton kind="primary" (click)="calculateAgain()">Calculate again</button>
-              } @else {
+              } @else if (canAccept()) {
                 <button appButton kind="primary" [saving]="saving()" (click)="submit(true)">
                   Accept new plan
                 </button>
               }
 
-              <button appButton [saving]="saving()" (click)="submit()">Save the answer only</button>
+              <button
+                appButton
+                [kind]="canAccept() ? 'normal' : 'primary'"
+                [saving]="saving()"
+                (click)="submit()"
+              >
+                Save the answer only
+              </button>
             } @else if (hasSeveralMisfits()) {
               <button appButton kind="primary" [saving]="saving()" (click)="submit()">
                 Save the answer only

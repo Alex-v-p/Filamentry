@@ -66,6 +66,8 @@ def prints_on_spool(
             on_spool = _confirmed(rows, attempt, lines, reserved, spare_of_print)
         elif found := uses.get(attempt.attempt_id):
             on_spool = _not_confirmed(attempt, found, reserved, spare_of_print)
+            if attempt.is_settled and not on_spool.is_certain and not rows.before_quick(attempt):
+                on_spool = replace(on_spool, unallocated=True)
         else:
             continue
 
@@ -97,7 +99,12 @@ def _confirmed(
         for line, spool in zip(lines, starts, strict=True)
         for use in _eligible_estimates(rows, attempt, line, spool, filaments)
     )
-    estimates = _estimates_for(dict.fromkeys(eligible), channels, reserved, spare)
+    estimates = _estimates_for(
+        rows.uses_of(attempt) if rows.before_quick(attempt) else dict.fromkeys(eligible),
+        channels,
+        reserved,
+        spare,
+    )
     used = tuple(
         stretch
         for line, spool in zip(lines, starts, strict=True)

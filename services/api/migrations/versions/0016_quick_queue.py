@@ -18,6 +18,8 @@ def upgrade() -> None:
         sa.Column("part_id", sa.Uuid()),
         sa.Column("revision_id", sa.Uuid()),
         sa.Column("plate_id", sa.Uuid()),
+        sa.Column("dismissed_retries", postgresql.JSONB()),
+        sa.Column("plate_ids", postgresql.JSONB()),
         sa.Column("sets", sa.BigInteger(), nullable=False),
         sa.Column("promoted_at", sa.DateTime(timezone=True)),
         sa.Column("skipped", sa.Boolean(), nullable=False),

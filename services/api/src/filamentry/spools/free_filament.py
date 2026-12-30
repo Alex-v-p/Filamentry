@@ -279,6 +279,9 @@ def _free_unknown_until(
     if HoldPhase.RUNNING in phases:
         return FreeUnknownUntil.PRINT_ENDS
 
+    if any(judged.on_spool.unallocated and not judged.is_in_anchor for judged in prints):
+        return FreeUnknownUntil.WEIGHED
+
     if any(judged.grams_unknown or judged.unsplit_g > 0 for judged in prints):
         return FreeUnknownUntil.WEIGHED
 

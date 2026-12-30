@@ -73,11 +73,12 @@ export class ResultQuestion {
 
   protected readonly names = NAMES;
 
-  protected readonly outcomes = computed<Choice[]>(() =>
-    this.hasSeveral()
-      ? ['good', 'partly_good', 'failed', 'cancelled']
-      : ['good', 'failed', 'cancelled'],
-  );
+  protected readonly outcomes = computed<Choice[]>(() => [
+    'good',
+    'partly_good',
+    'failed',
+    'cancelled',
+  ]);
 
   protected readonly others = computed<Choice[]>(() =>
     this.isLog() ? ['unknown', 'running'] : ['unknown'],

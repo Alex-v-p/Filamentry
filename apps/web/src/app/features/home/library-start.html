@@ -11,6 +11,7 @@
   }
 
   @if (receipt(); as print) {
+    <app-result-receipt [printId]="print.id" [supplement]="true" />
     <article class="panel row g8 wrap px-3 py-2.5">
       <div class="grow min-w-0">
         <p class="b [overflow-wrap:anywhere]">{{ printName(print) }}</p>
@@ -58,13 +59,13 @@
     </article>
   }
 
-  @if (manualPrint(); as print) {
+  @for (print of manualPrints(); track print.id) {
     <article class="panel col g8 px-3 py-2.5">
       <div class="row g8 wrap">
         <p class="b grow [overflow-wrap:anywhere]">
-          Print recorded as started
+          Printing
           @if (formatTime(print.started_at); as time) {
-            · {{ time }}
+            since {{ time }}
           }
         </p>
 
@@ -74,44 +75,18 @@
       <p class="s m [overflow-wrap:anywhere]">{{ printName(print) }}</p>
 
       <div class="row g8 wrap">
-        <button
-          appButton
-          class="min-h-11"
-          [saving]="marking() === 'good'"
+        <app-quick-print-actions
+          [input]="{ use: 'confirm', printId: print.id, version: print.version }"
           [unavailable]="offline() || marking() !== null"
-          [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-          (click)="record('good', $any($event.currentTarget), print)"
-        >
-          Done
-        </button>
-
-        <button
-          appButton
-          class="min-h-11"
-          [saving]="marking() === 'failed'"
-          [unavailable]="offline() || marking() !== null"
-          [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-          (click)="record('failed', $any($event.currentTarget), print)"
-        >
-          Failed
-        </button>
-
-        <button
-          appButton
-          class="min-h-11"
-          [unavailable]="offline()"
-          reasonId="library-quick-offline"
-          (click)="openResult({ use: 'change', printId: print.id }, $any($event.currentTarget))"
-        >
-          Change
-        </button>
-
+          (completed)="completed($event)"
+        />
         @if (lastSavedPrintId() === print.id) {
           <ng-container [ngTemplateOutlet]="undo" />
         }
       </div>
     </article>
-  } @else if (!alert() && situation(); as status) {
+  }
+  @if (situation(); as status) {
     <article class="panel row g12 wrap px-3 py-2.5">
       <div class="grow min-w-0">
         <p class="b [overflow-wrap:anywhere]">{{ status.title }}</p>
@@ -212,7 +187,23 @@
         </div>
 
         <p class="s m basis-full">
-          Record what happened at the printer. Done means all pieces are good.
+          @if (plate.displayed.pieces) {
+            Done · {{ plate.displayed.pieces }} good · {{ plate.estimate }}
+          } @else {
+            Done means all pieces are good.
+          }
+          Failed · grams unknown.
+          <button
+            class="btn quiet"
+            (click)="
+              openResult(
+                { use: 'log', about: { plannedRunId: plate.runId, plateId: plate.plateId } },
+                $any($event.currentTarget)
+              )
+            "
+          >
+            Change
+          </button>
         </p>
       }
     </article>

@@ -47,7 +47,19 @@ def current_runs(session: Session, ids: Collection[UUID]) -> dict[UUID, list[UUI
         .order_by(ProjectPlateRow.position, RunRow.plate_id, RunRow.copy_number, RunRow.try_number)
     )
     copies: dict[UUID, dict[tuple[UUID, int], UUID]] = defaultdict(dict)
-    for row in rows:
+    stored_rows = list(rows)
+    # The book also accounts for fit verdicts and independently started retries.
+    # An unstarted replacement is no longer wanted after Undo or a correction.
+    if any(row.retry_of_id for row in stored_rows):
+        from filamentry.planner.problem.build import ask, planner_now
+
+        book = ask(session, planner_now(session), for_queue=True).book
+        stored_rows = [
+            row
+            for row in stored_rows
+            if not row.retry_of_id or row.id in book.runs or row.retry_of_id not in book.runs
+        ]
+    for row in stored_rows:
         if row.project_id:
             copies[row.project_id][row.plate_id, row.copy_number] = row.id
 

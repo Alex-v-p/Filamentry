@@ -495,6 +495,8 @@ class BookReader:
             pieces.count(run)
 
         for plate, run in lasts:
+            if self._retry_removed(run):
+                continue
             if not self._went_wrong(run) or not pieces.are_missing(
                 run, is_misfit=self._is_misfit(run.run_id)
             ):
@@ -525,12 +527,22 @@ class BookReader:
     def _unsettled(self) -> set[UUID]:
         return {one.attempt_id for one in printer.unsettled_prints(self._session)}
 
+    def _retry_removed(self, run: RunInBook) -> bool:
+        wish = self._queue.get(run.project_id) if run.project_id else None
+        return bool(
+            wish and run.attempt and str(run.attempt.attempt_id) in (wish.dismissed_retries or ())
+        )
+
     def _still_wanted(self, tries: list[RunInBook]) -> list[RunInBook]:
         """Without a second try whose first one turned out to be good after all."""
         return tries[:1] + [
             run
             for before, run in pairwise(tries)
-            if not run.is_open or before.stage is Stage.NOT_GOOD or self._is_misfit(before.run_id)
+            if not run.is_open
+            or (
+                not self._retry_removed(before)
+                and (before.stage is Stage.NOT_GOOD or self._is_misfit(before.run_id))
+            )
         ]
 
     def _is_of_this_source(self, run: RunInBook) -> bool:
@@ -637,6 +649,8 @@ class BookReader:
             return Stage.PRINTING
 
         # A printer report alone is not the owner's verdict. Grams can come later.
+        if attempt.owner_result in (None, OwnerResult.UNKNOWN):
+            return Stage.TO_CONFIRM
         if not attempt.usage_confirmed and attempt.state is AttemptState.FAILED:
             recorded = attempts.get_attempt(self._session, attempt.attempt_id)
             if recorded.owner_result == OwnerResult.FAILED:
@@ -956,7 +970,7 @@ class _Pieces:
 
         for piece in run.attempt.contents:
             # Not counted yet after a good print: nobody said that one failed.
-            is_good = run.attempt.state is AttemptState.SUCCEEDED
+            is_good = run.attempt.owner_result == OwnerResult.GOOD
             good = piece.good if piece.good is not None else piece.copies if is_good else 0
             given_away = self._given_away[run.attempt.attempt_id, piece.revision_id]
             self._add(piece.revision_id, good - given_away)

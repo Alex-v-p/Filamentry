@@ -271,7 +271,21 @@ export function createResultController({
       : confirmRequest(context(), state(), answers()),
   );
   const requestKey = computed(() => JSON.stringify(request()));
-  const isOverShown = computed(() => overShownFor()?.key === requestKey());
+  const shortcutRequest = signal<string | null>(null);
+  function restoreShortcut(choice: Choice): void {
+    chooseResult(choice);
+    shortcutRequest.set(requestKey());
+  }
+  const carried = computed(() => {
+    const warned = input.warned;
+    return (
+      warned &&
+      context().facts.basis === warned.basis &&
+      shortcutRequest() === requestKey() &&
+      JSON.stringify(warned.spools) === JSON.stringify(preview.effect()?.spools)
+    );
+  });
+  const isOverShown = computed(() => overShownFor()?.key === requestKey() || !!carried());
 
   const preview = createEffectPreview({
     body: computed(() => {
@@ -413,7 +427,9 @@ export function createResultController({
     const goods = goodsForResult(
       result,
       parts.map((part) => ({ id: part.line.revision_id, copies: part.line.copies })),
-      result === 'partly_good' && state().result !== 'partly_good'
+      result === 'partly_good' &&
+        state().result !== 'partly_good' &&
+        !Object.keys(answers().parts).length
         ? {}
         : Object.fromEntries(parts.map((part) => [part.line.revision_id, part.good])),
     );
@@ -424,7 +440,9 @@ export function createResultController({
       parts: Object.fromEntries(
         Object.entries(goods).map(([id, good]) => [
           id,
-          { ...current.parts[id], good, typed: undefined },
+          current.parts[id]?.typed !== undefined
+            ? current.parts[id]
+            : { ...current.parts[id], good, typed: undefined },
         ]),
       ),
     }));
@@ -523,7 +541,12 @@ export function createResultController({
     }
 
     const shown = overShownFor();
-    const consent = shown?.key === asked ? [...tokens, ...shown.tokens] : tokens;
+    const consent =
+      shown?.key === asked
+        ? [...tokens, ...shown.tokens]
+        : carried()
+          ? [...tokens, ...(effect?.overdraw_tokens ?? [])]
+          : tokens;
     return (await form.save(consent)) === 'saved' ? 'saved' : 'stopped';
   }
 
@@ -548,6 +571,7 @@ export function createResultController({
     answers,
     state,
     problems,
+    allProblems,
     preview,
     unsaved,
     attempts: attempts.asReadonly(),
@@ -557,6 +581,7 @@ export function createResultController({
     photo,
     answer,
     chooseResult,
+    restoreShortcut,
     keepApart,
     save,
   };

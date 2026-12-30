@@ -1,6 +1,6 @@
 import { Component, input, output } from '@angular/core';
 
-import { ErrorText } from '../../ui/forms';
+import { ErrorText, SubmitFieldDirective } from '../../ui/forms';
 import { Icon } from '../../ui/icon/icon';
 import type { FitResult } from './api-types';
 import { FitQuestion } from './fit-question';
@@ -22,7 +22,7 @@ export interface PartGood {
 /** "What came out?": Good or Failed per part, or the number that is good. */
 @Component({
   selector: 'app-parts-question',
-  imports: [ErrorText, FitQuestion, Icon],
+  imports: [SubmitFieldDirective, ErrorText, FitQuestion, Icon],
   host: { class: 'col g8' },
   template: `
     <p class="lab">What came out?</p>
@@ -67,7 +67,11 @@ export interface PartGood {
           </div>
 
           @if (part.line.copies > 1) {
-            <div class="row sp">
+            <div
+              class="row sp"
+              [appSubmitField]="'contents.' + part.line.revision_id + '.good'"
+              submitTarget="input"
+            >
               <span class="lab">How many are good?</span>
 
               <div class="row g8" role="group" [attr.aria-label]="'Good pieces of ' + nameOf(part)">
@@ -162,7 +166,7 @@ export class PartsQuestion {
   }
 
   protected step(part: PartState, by: number): void {
-    const next = (part.good ?? (by > 0 ? -1 : 1)) + by;
+    const next = (part.good ?? (by > 0 ? 0 : 1)) + by;
 
     this.answer(part, Math.min(part.line.copies, Math.max(0, next)));
   }

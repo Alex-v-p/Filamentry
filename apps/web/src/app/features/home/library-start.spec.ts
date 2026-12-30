@@ -46,6 +46,41 @@ async function show() {
 }
 
 describe('the Library start section', () => {
+  it('keeps both active prints visible when another result and alert are waiting', async () => {
+    const { fixture, http, page } = await show();
+    const print = { ...makeQuickFixtures().print, origin: 'manual', state: 'running', version: 3 };
+    http.expectOne(PRINTER).flush({
+      ...DATA.printer,
+      active_manual: [
+        { ...print, label: 'Running clip' },
+        { ...print, id: 'second', label: 'Running cover' },
+      ],
+    });
+    http
+      .expectOne((request) => request.url === ALERTS)
+      .flush({ items: [{ id: 'one', title: 'Review stock' }] });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Running clip');
+    expect(page.textContent).toContain('Running cover');
+    expect(page.textContent).toContain('Review stock');
+  });
+
+  it('shows the printer warning even when a folder alert was newer', async () => {
+    const { fixture, http, page } = await show();
+    http.expectOne(PRINTER).flush(DATA.printer);
+    http
+      .expectOne((request) => request.url === ALERTS)
+      .flush({
+        items: [
+          { id: 'one', title: 'Folder unavailable', kind: 'folders', severity: 'warning' },
+          { id: 'two', title: 'Printer paused', kind: 'needs_attention', severity: 'warning' },
+        ],
+      });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Printer paused');
+    expect(page.textContent).not.toContain('Folder unavailable');
+  });
+
   it('opens the shared log in one tap while the printer answer is blocked', async () => {
     const { button, forms, http } = await show();
 
@@ -71,6 +106,29 @@ describe('the Library start section', () => {
     expect(upload.add).toHaveBeenCalledExactlyOnceWith([file]);
   });
 
+  it('binds Done to the displayed draft and the chosen spool even if its label is reused', async () => {
+    const { button, fixture, forms, http, page } = await show();
+    forms.commit.mockResolvedValue({ kind: 'later' });
+    http.expectOne(FORECAST).flush(DATA.forecast);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const draft = http.expectOne('/api/v1/printer/attempts/draft-form');
+    expect(draft.request.body.planned_run_id).toBe(DATA.forecast.next_run_id);
+    draft.flush({
+      basis: 'shown',
+      parts: [{ copies: 4 }],
+      lines: [{ spool: { spool_id: 'b', label: 'Black B' }, estimate_g: '24' }],
+    });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Black B');
+    expect(page.textContent).toContain('4 good');
+    button('Done').click();
+    expect(forms.commit.mock.calls[0][0]).toMatchObject({
+      basis: 'shown',
+      displayed: { ids: ['b'], spools: ['Black B'], pieces: 4 },
+    });
+  });
+
   it('shows the next estimate in zero taps and records the start in one', async () => {
     const { button, fixture, forms, http, page } = await show();
     forms.commit.mockResolvedValue({ kind: 'later' });
@@ -84,7 +142,11 @@ describe('the Library start section', () => {
     const start = button('Started');
     start.click();
     expect(forms.commit).toHaveBeenCalledExactlyOnceWith(
-      { use: 'log', about: { plannedRunId: DATA.forecast.next_run_id } },
+      {
+        use: 'log',
+        displayed: { spools: [], grams: DATA.forecast.rows[0].estimate_g },
+        about: { plannedRunId: DATA.forecast.next_run_id },
+      },
       'started',
       start,
     );
@@ -103,7 +165,11 @@ describe('the Library start section', () => {
     record.click();
 
     expect(forms.commit).toHaveBeenCalledExactlyOnceWith(
-      { use: 'log', about: { plannedRunId: DATA.forecast.next_run_id } },
+      {
+        use: 'log',
+        displayed: { spools: [], grams: DATA.forecast.rows[0].estimate_g },
+        about: { plannedRunId: DATA.forecast.next_run_id },
+      },
       action,
       record,
     );

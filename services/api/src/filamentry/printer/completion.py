@@ -157,8 +157,10 @@ def _suggested_usage(
         elif (
             line.grams is None
             and result is OwnerResult.GOOD
-            and stock is not None
-            and stock.material is not None
+            and (
+                (stock is not None and stock.material is not None)
+                or (draft.estimate and draft.stock is None)
+            )
             and not draft.was_changed
             and estimate is not None
             and claims[estimate.need.channel] == 1
@@ -179,7 +181,7 @@ def _suggested_usage(
 
         # The sheet can ask for more than one unknown spool. One completely blank answer
         # covers them until the owner actually enters separate pending lines.
-        if line.spool_id is None and line.grams is None and line in lines:
+        if line.line_id is None and line.spool_id is None and line.grams is None and line in lines:
             continue
         lines.append(line)
 
@@ -292,6 +294,14 @@ def _confirm(
             for line in form.lines or ()
             if (line.spool_id, line.channel) in keys or line.line_id in ids
         )
+    if attempt.usage_confirmed:
+        # A blank echoed from a slot question is still unanswered. Only a new
+        # choice can claim it independently of the swap which introduced it.
+        named_without_grams.difference_update(
+            (place.spool_id, place.channel)
+            for place in places.in_print
+            if place.spool_id is not None and place.slot_kind is not None
+        )
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
@@ -334,6 +344,14 @@ def _confirm(
         if form.lines and not has_earlier_lines:
             note_replaced(session, attempt, places.replaced(form.lines))
             note_named(session, attempt, places.named_first(form.lines))
+
+    if form.name is not None:
+        from filamentry.core.text import visible_text
+
+        name = visible_text(form.name)
+        if not results.is_by_hand(attempt) or not name:
+            raise InvalidInputError("Enter a name for a print you logged.")
+        attempt.label = name
 
     if form.notes is not None:
         # Only spaces is no note.

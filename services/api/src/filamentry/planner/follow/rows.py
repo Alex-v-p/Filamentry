@@ -33,7 +33,13 @@ from filamentry.planner.schemas_plan import (
     PlannedLineView,
     TimesView,
 )
-from filamentry.printer.contracts import AttemptOrigin, AttemptState, AttemptSummary, SourceKind
+from filamentry.printer.contracts import (
+    AttemptOrigin,
+    AttemptState,
+    AttemptSummary,
+    OwnerResult,
+    SourceKind,
+)
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import OWN_SLOTS, SlotKind
 
@@ -323,9 +329,14 @@ def print_of_row(one: StartedRun) -> PrintOfRow:
 
 def is_confirmed(attempt: AttemptSummary) -> bool:
     """The owner said how it went. "Don't know yet" is no answer."""
-    return attempt.usage_confirmed and attempt.state not in (
-        AttemptState.RUNNING,
-        AttemptState.ENDED_UNKNOWN,
+    return (
+        attempt.owner_result not in (None, OwnerResult.UNKNOWN)
+        and attempt.usage_confirmed
+        and attempt.state
+        not in (
+            AttemptState.RUNNING,
+            AttemptState.ENDED_UNKNOWN,
+        )
     )
 
 

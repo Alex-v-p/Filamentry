@@ -78,7 +78,12 @@ export interface OtherFilamentData {
         } @else if (isAgreed()) {
           <p class="s m">
             @if (own(); as old) {
-              For {{ data.before }} it was {{ text(old) }}. That isn’t used.
+              For {{ data.before }} it was {{ text(old) }}.
+              @if (old.verdict.state === 'current') {
+                <button type="button" class="btn" (click)="estimate(old)">
+                  Use these figures as an estimate
+                </button>
+              }
             }
             Enter the figures for {{ wanted }}.
           </p>
@@ -96,7 +101,7 @@ export interface OtherFilamentData {
             </a>
           }
         } @else {
-          <p>It needs new grams and a new print time.</p>
+          <p>Enter grams or print time, or use the current figures as an estimate.</p>
         }
       } @else if (sets.status() === 'failed') {
         <p role="alert">The figures didn’t load.</p>
@@ -185,6 +190,16 @@ export class OtherFilamentDialog {
 
   protected readonly text = figuresText;
 
+  protected estimate(old: FigureSet): void {
+    this.fields()?.useEstimate(
+      this.data.lines.map(
+        (line) =>
+          old.channels.find((one) => one.channel === line.channel)?.grams ??
+          (this.data.lines.length === 1 ? old.total_grams : null),
+      ),
+      old.duration_s,
+    );
+  }
   protected agree(found: FigureSet): void {
     this.data.agreed(found.summary.estimate_id);
     this.surface.close();

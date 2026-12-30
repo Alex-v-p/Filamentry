@@ -4,9 +4,9 @@
 
 - Library shows the last printer report, the next plate and shortcuts for prints, spools and files.
 - Log a print without a model. Leave the result, pieces or grams open for later.
-- Started, Done and Failed record one print. A failed queued plate gets one retry.
+- Started, Done and Failed record one print. Remove a retry without erasing the failure.
 - Log a separate print on a model without using its queued copy.
-- Confirm a printer report, correct saved grams or undo a correction from the print.
+- Correct a print’s grams or move them to another spool in one change. Undo restores both balances.
 - Print next reuses matching work. Add to queue keeps builds with missing figures.
 - Change sets, skip or resume a build, and undo queue edits.
 - Planner shows ready plates, missing slices, fit checks and stock shortages before scheduling.
@@ -15,7 +15,7 @@
 - Add a spool with no details and get a unique code. Full uses the capacity you enter.
 - Weigh a spool without confirming a print. Apply measured use separately and undo either step.
 - Record a late spool change now and review each affected print later. Moving grams offers Undo.
-- Add files keeps transferring while you browse. See each refusal or undo the batch.
+- Add files keeps transferring while you browse. Finish interrupted batches or undo them.
 - Watch the entire model folder, including files at the top level.
 - Save explains missing details beside each field and at the button. Tap a reason to go there.
 - Unchanged edits close without saving again.

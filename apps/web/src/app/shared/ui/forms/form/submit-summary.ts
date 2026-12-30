@@ -1,9 +1,11 @@
 import { Component, computed, input, linkedSignal } from '@angular/core';
 
+import { RouterLink } from '@angular/router';
 import { SubmitFeedback } from './submit-feedback';
 
 @Component({
   selector: 'app-submit-summary',
+  imports: [RouterLink],
   host: { class: 'block min-w-0 w-full' },
   template: `
     <span class="sr" aria-live="polite" aria-atomic="true">{{ feedback().announcement() }}</span>
@@ -20,7 +22,9 @@ import { SubmitFeedback } from './submit-feedback';
         @if (feedback().errors().length) {
           <div class="note bad">
             <div class="col min-w-0 grow">
-              <p class="b">{{ hasFields() ? 'To save this, still needed' : 'Couldn’t save' }}</p>
+              <p class="b">
+                {{ hasFields() ? 'To save, complete these fields' : 'Couldn’t save' }}
+              </p>
 
               @for (issue of shown(); track $index) {
                 @if (feedback().canFocus(issue)) {
@@ -36,10 +40,12 @@ import { SubmitFeedback } from './submit-feedback';
 
                   @switch (issue.action) {
                     @case ('Free up space') {
-                      <a class="link flex min-h-11 items-center" href="/storage">Free up space</a>
+                      <a class="link flex min-h-11 items-center" routerLink="/storage"
+                        >Free up space</a
+                      >
                     }
                     @case ('Sign in') {
-                      <a class="link flex min-h-11 items-center" href="/sign-in">Sign in</a>
+                      <a class="link flex min-h-11 items-center" routerLink="/sign-in">Sign in</a>
                     }
                     @default {
                       @if (issue.action === 'Review changes' && feedback().canReview) {
@@ -50,6 +56,8 @@ import { SubmitFeedback } from './submit-feedback';
                         >
                           Review changes
                         </button>
+                      } @else if (issue.field && !issue.retry) {
+                        <p class="s wrap-anywhere">Check {{ issue.field.replaceAll('_', ' ') }}.</p>
                       } @else {
                         <button
                           type="button"

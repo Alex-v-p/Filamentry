@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { QuickUploads, type FileReceipt } from '../../core/uploads/quick-uploads';
@@ -13,6 +13,22 @@ const PAGE_SIZE = 50;
 })
 export class UploadTransfers {
   protected readonly uploads = inject(QuickUploads);
+  protected readonly dismissed = signal<string[]>([]);
+  protected readonly history = signal(false);
+  protected readonly visible = computed(() => {
+    const list = this.uploads.drops();
+    const active = list.filter((drop) => !drop.write?.result?.finished || drop.write.saving);
+    const complete = list.filter(
+      (drop) => !active.includes(drop) && !this.dismissed().includes(drop.id),
+    );
+    return this.history()
+      ? list
+      : [...active, ...complete.filter((drop) => !drop.write?.result?.undone).slice(0, 1)];
+  });
+  protected dismiss(id: string): void {
+    this.dismissed.update((list) => [...list, id]);
+    this.history.set(false);
+  }
   protected readonly shown = signal<ReadonlyMap<string, number>>(new Map());
 
   protected show(id: string): void {

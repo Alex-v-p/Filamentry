@@ -1,4 +1,5 @@
 import { Component, signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 
 import { ApiProblem } from '../../../../core/api/problem';
@@ -60,6 +61,7 @@ class Host {
 }
 
 async function setup() {
+  TestBed.configureTestingModule({ providers: [provideRouter([])] });
   const fixture = TestBed.createComponent(Host);
   const page = fixture.nativeElement as HTMLElement;
   await fixture.whenStable();
@@ -230,6 +232,10 @@ it.each([
 
   expect(summary.textContent).toContain('The change was refused.');
   expect(summary.querySelector('a,button')!.textContent).toContain(label);
+  if (status === 401 || status === 507)
+    expect(summary.querySelector('a')?.getAttribute('href')).toBe(
+      status === 401 ? '/sign-in' : '/storage',
+    );
 });
 
 it('1 tap checks an unresolved key without making another write', async () => {
@@ -243,4 +249,20 @@ it('1 tap checks an unresolved key without making another write', async () => {
   expect(checkAgain).toHaveBeenCalledTimes(1);
   expect(send).not.toHaveBeenCalled();
   expect(feedback.announcement()).toContain('No answer');
+});
+
+it('names an unmapped field without resending the same invalid answer', async () => {
+  const { host, fixture, save, summary } = await setup();
+  host.chosen.set(true);
+  host.send.mockRejectedValueOnce(
+    ApiProblem.fromBody({
+      code: 'invalid_input',
+      errors: [{ field: 'empty_weight', message: 'Enter a positive number.' }],
+    }),
+  );
+  save.click();
+  await fixture.whenStable();
+  expect(summary.textContent).toContain('Check empty weight');
+  expect(summary.textContent).not.toContain('Try again');
+  expect(host.send).toHaveBeenCalledTimes(1);
 });

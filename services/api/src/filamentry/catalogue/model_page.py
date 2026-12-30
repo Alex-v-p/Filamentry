@@ -38,6 +38,7 @@ from filamentry.library.schemas_page import (
 from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.planner import service as planner
 from filamentry.printer import service as printer
+from filamentry.printer import views
 from filamentry.printer.contracts import PrintEnd
 
 
@@ -51,6 +52,11 @@ def model_page(session: Session, model_id: UUID, rev: str | None = None) -> Mode
 
     return ModelPage(
         **found.model_dump(exclude={"revisions", "material"}),
+        active_manual=[
+            view
+            for view in views.attempt_views(session, printer.running_manual(session))
+            if view.model_id == model_id
+        ],
         revisions=cards,
         material=_from_slicer(plates, shown) or found.material or _as_typed(session, plates, shown),
         can={

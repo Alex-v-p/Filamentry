@@ -8,6 +8,9 @@ import type { ResultAction, UndoRef } from '../../../core/api/quick-contracts';
 export type { ResultAction, ResultFormFacts, UndoRef } from '../../../core/api/quick-contracts';
 
 interface ResultOptions {
+  repairReason?: string;
+  warned?: { basis: string; spools: import('./api-types').SpoolEffect[] };
+  displayed?: { spools?: string[]; grams?: string | null; pieces?: number | null; ids?: string[] };
   outsidePlan?: boolean;
   basis?: string;
   version?: number;

@@ -40,8 +40,9 @@ export class SpoolChanges {
   }
 
   /** "Saved", with Undo when the save named its entry of Activity. */
-  announce(text: string, eventId: string | null | undefined): void {
+  announce(text: string, eventId: string | null | undefined, printLabel?: () => void): void {
     this.toasts.success(text, {
+      secondary: printLabel ? { label: 'Print a label', run: printLabel } : undefined,
       action: eventId
         ? { label: 'Undo', run: () => void this.saveActions.run(this.undo(eventId, text)) }
         : undefined,

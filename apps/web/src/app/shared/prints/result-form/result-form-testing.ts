@@ -167,7 +167,7 @@ export async function open(
   spoolRequests = http.match('/api/v1/filament');
 }
 
-let spoolRequests: TestRequest[] = [];
+export let spoolRequests: TestRequest[] = [];
 
 /** Chooses a spool in the list that the button opens. */
 export async function chooseSpool(opener: HTMLElement, chosen: SpoolRef): Promise<void> {

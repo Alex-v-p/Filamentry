@@ -71,7 +71,7 @@ export class NextInPlan {
 
     return latest === null || this.isBedInUse()
       ? 'You can start it from OrcaSlicer when the bed is clear.'
-      : `Start it from OrcaSlicer by ${this.clock(latest)} and nothing else moves.`;
+      : `Start by ${this.clock(latest)} to keep the current schedule.`;
   });
 
   private clock(at: string | null): string {

@@ -7,48 +7,61 @@ import { formState } from './form-state';
 import { PrintResultForms } from './print-result-forms';
 import { draftRequest } from './request';
 import { startingAnswers } from './result-controller';
-import type { ResultAction, ResultFormInput } from './result-form-types';
+import type { ResultAction, ResultFormInput, ResultFormOutcome } from './result-form-types';
 
 @Component({
   selector: 'app-quick-print-actions',
   imports: [Button],
   host: { class: 'row g8 wrap' },
   template: `
-    @if (summary(); as words) {
-      <p class="s basis-full">Done · {{ words }}</p>
+    @if (busy()) {
+      <p role="status">Saving result…</p>
     }
-    @if (input().use === 'log') {
+    <fieldset class="row wrap g8 min-w-0" [disabled]="busy() !== null || unavailable()">
+      @if (summary(); as words) {
+        <p class="s basis-full">Done · {{ words }}</p>
+        @if (failedUsage(); as usage) {
+          <p class="s basis-full">Failed · {{ usage }}</p>
+        }
+      }
+      @if (input().use === 'log') {
+        <button
+          appButton
+          class="min-h-11"
+          [saving]="busy() === 'started'"
+          (click)="save('started', $event)"
+        >
+          Started
+        </button>
+      }
       <button
         appButton
         class="min-h-11"
-        [saving]="busy() === 'started'"
-        (click)="save('started', $event)"
+        [saving]="busy() === 'good'"
+        (click)="save('good', $event)"
       >
-        Started
+        {{ reported() ? 'Confirm good' : 'Done' }}
       </button>
-    }
-    <button appButton class="min-h-11" [saving]="busy() === 'good'" (click)="save('good', $event)">
-      {{ reported() ? 'Confirm good' : 'Done' }}
-    </button>
-    <button
-      appButton
-      class="min-h-11"
-      [saving]="busy() === 'failed'"
-      (click)="save('failed', $event)"
-    >
-      {{ reported() ? 'Confirm failed' : 'Failed' }}
-    </button>
-    @if (reported()) {
       <button
         appButton
         class="min-h-11"
-        [saving]="busy() === 'unknown'"
-        (click)="save('unknown', $event)"
+        [saving]="busy() === 'failed'"
+        (click)="save('failed', $event)"
       >
-        Save with result open
+        {{ reported() ? 'Confirm failed' : 'Failed' }}
       </button>
-    }
-    <button appButton class="min-h-11" (click)="save('change', $event)">Change</button>
+      @if (reported()) {
+        <button
+          appButton
+          class="min-h-11"
+          [saving]="busy() === 'unknown'"
+          (click)="save('unknown', $event)"
+        >
+          Save with result open
+        </button>
+      }
+      <button appButton class="min-h-11" (click)="save('change', $event)">Change</button>
+    </fieldset>
   `,
 })
 export class QuickPrintActions {
@@ -56,6 +69,8 @@ export class QuickPrintActions {
   readonly reported = input(false);
   readonly preview = input<string>();
   readonly changed = output<void>();
+  readonly completed = output<ResultFormOutcome>();
+  readonly unavailable = input(false);
 
   private readonly forms = inject(PrintResultForms);
   private readonly api = inject(ApiClient);
@@ -101,17 +116,37 @@ export class QuickPrintActions {
     return [...pieces, ...use].join(' · ');
   });
 
+  protected readonly failedUsage = computed(() => {
+    const facts = this.facts.data();
+    const input = this.input();
+    if (!facts || this.reported()) return '';
+    const { lines } = formState(
+      { input, facts: { ...facts, proposal: null }, attempt: null },
+      { ...startingAnswers(input), result: 'failed' },
+    );
+    return lines
+      .map(
+        ({ state }) =>
+          (state.grams ? state.grams + ' g' : 'grams unknown') +
+          ' · ' +
+          (state.spool?.label ?? 'Unknown spool'),
+      )
+      .join(' · ');
+  });
+
   protected readonly busy = signal<ResultAction | 'change' | null>(null);
 
   protected async save(action: ResultAction | 'change', event: Event): Promise<void> {
-    if (this.busy()) {
+    if (this.busy() || this.unavailable()) {
       return;
     }
 
     const origin = event.currentTarget as HTMLElement;
     const input = this.input();
     const facts = this.facts.data();
-    const seen = facts ? { ...input, basis: facts.basis } : input;
+    const seen = facts
+      ? { ...input, basis: facts.basis, version: input.version ?? facts.version ?? undefined }
+      : input;
     this.busy.set(action);
     try {
       const result =
@@ -119,6 +154,7 @@ export class QuickPrintActions {
           ? await this.forms.open(this.input(), origin)
           : await this.forms.commit(seen, action, origin);
       if (result.kind !== 'cancelled') {
+        this.completed.emit(result);
         this.changed.emit();
       }
     } finally {
