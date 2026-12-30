@@ -60,9 +60,10 @@ async function changeDraft(now: ResultFormFacts, time = '18:00'): Promise<void> 
   await typeIn(at, time);
   at.dispatchEvent(new Event('blur'));
   await settle();
-  http.match('/api/v1/printer/attempts/preview')
-    .filter(request => !request.cancelled)
-    .forEach(request => request.flush(effect()));
+  http
+    .match('/api/v1/printer/attempts/preview')
+    .filter((request) => !request.cancelled)
+    .forEach((request) => request.flush(effect()));
   await answerFacts(now);
 }
 
@@ -213,7 +214,9 @@ it('refuses to drop 9 g on a new two-colour plate until explicitly discarded', a
   await type('9');
   await changeDraft(withLines(line(spool, 1), line(white, 2)));
   await settle(600);
-  expect(http.match('/api/v1/printer/attempts/preview').filter(request => !request.cancelled)).toHaveLength(0);
+  expect(
+    http.match('/api/v1/printer/attempts/preview').filter((request) => !request.cancelled),
+  ).toHaveLength(0);
   await press('Save as good');
   http.expectNone('/api/v1/printer/attempts');
   expect(element.querySelector('app-submit-summary')!.textContent).toContain('earlier grams');

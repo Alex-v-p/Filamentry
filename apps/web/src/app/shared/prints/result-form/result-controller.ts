@@ -403,7 +403,7 @@ export function createResultController({
   function chooseResult(result: Choice): void {
     if (result === 'running') {
       // More can hide the answers temporarily. Keep them until a start is actually saved.
-      answer(current => ({...current, result}));
+      answer((current) => ({ ...current, result }));
       return;
     }
     const parts = state().parts;

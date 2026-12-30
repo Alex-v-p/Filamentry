@@ -83,8 +83,9 @@ function rowOf(print: Waiting): Row {
   const origins = new Set<string>();
   const amounts = print.lines.map((line, index) => {
     const state = lineState(
-      {key: String(index), server:line, saved:null, savedAt:null, estimateProvenance:null},
-      {}, 'good',
+      { key: String(index), server: line, saved: null, savedAt: null, estimateProvenance: null },
+      {},
+      'good',
     );
     if (state.note && state.grams) {
       origins.add(state.note);
@@ -96,7 +97,9 @@ function rowOf(print: Waiting): Row {
 
   return {
     id: attempt.id,
-    quick: quick ? { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis } : null,
+    quick: quick
+      ? { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis }
+      : null,
     name: attemptName(attempt),
     parts: attempt.contents
       .map((content) => content.part_name)

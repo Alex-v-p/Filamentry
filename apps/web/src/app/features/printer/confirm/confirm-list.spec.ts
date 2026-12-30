@@ -130,11 +130,15 @@ describe('prints to confirm', () => {
 
 it('shows what Confirm good will use even when a part rules out bulk acceptance', async () => {
   const { element } = await show({
-    ...LIST, with_estimate: [],
-    needs_number: [{
-      ...WAITING, reason: 'part_not_recognised',
-      lines: [{...WAITING.lines[0], suggested_g: null, estimate_g: '24'}],
-    }],
+    ...LIST,
+    with_estimate: [],
+    needs_number: [
+      {
+        ...WAITING,
+        reason: 'part_not_recognised',
+        lines: [{ ...WAITING.lines[0], suggested_g: null, estimate_g: '24' }],
+      },
+    ],
   });
   const row = element.querySelector('[data-row]')!;
   expect(row.textContent).toContain('≈24 g');

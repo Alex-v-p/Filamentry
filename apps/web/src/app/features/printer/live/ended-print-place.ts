@@ -9,7 +9,12 @@ import type { PrintData } from './page-types';
   imports: [PrintResultForm],
   template: `
     @for (id of [print().id]; track id) {
-      <app-print-result-form host="panel" [input]="subject()" (editing)="editing.emit()" (outcome)="changed.emit($event)" />
+      <app-print-result-form
+        host="panel"
+        [input]="subject()"
+        (editing)="editing.emit()"
+        (outcome)="changed.emit($event)"
+      />
     }
   `,
 })

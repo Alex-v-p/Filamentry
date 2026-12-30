@@ -417,9 +417,7 @@ def test_complete_identified_patch_changes_only_one_allocation(workshop: Worksho
 def test_usage_patch_keeps_the_failure_reported_during_printing(workshop: Workshop) -> None:
     printed = workshop.observed("Pin", 1, started="18:00")
     workshop.confirm(printed, "failed", patch=True, lines=[workshop.line("Black A", "8")])
-    changed = workshop.send(
-        printed, "confirm", patch=True, lines=[workshop.line("Black A", "5")]
-    )
+    changed = workshop.send(printed, "confirm", patch=True, lines=[workshop.line("Black A", "5")])
     assert changed.is_success, changed.text
     proposal = workshop.form(printed)["proposal"]
     assert proposal["result"] == "failed"
@@ -430,7 +428,8 @@ def test_usage_patch_keeps_the_failure_reported_during_printing(workshop: Worksh
 
 @pytest.mark.parametrize("include_white", [False, True])
 def test_failure_reopens_only_inherited_estimates_and_undo_restores_them(
-    workshop: Workshop, include_white: bool,
+    workshop: Workshop,
+    include_white: bool,
 ) -> None:
     workshop.model("Label")
     plate = workshop.two_colour_plate("Label", "01")
@@ -448,7 +447,10 @@ def test_failure_reopens_only_inherited_estimates_and_undo_restores_them(
 
     if include_white:
         failed = workshop.confirm(
-            printed, "failed", patch=True, corrects=saved["settlement_number"],
+            printed,
+            "failed",
+            patch=True,
+            corrects=saved["settlement_number"],
             lines=[workshop.line("White", "4", channel=2)],
         )
     else:

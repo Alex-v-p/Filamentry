@@ -50,7 +50,8 @@ export function problemsOf(
   }
 
   if (state.leftOver.length) {
-    problems.kept = 'Re-enter the earlier grams on the right line or change back. Discard any amount you no longer need.';
+    problems.kept =
+      'Re-enter the earlier grams on the right line or change back. Discard any amount you no longer need.';
   }
 
   const counts = state.parts.map((part) => ({

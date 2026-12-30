@@ -147,31 +147,42 @@ export class PrinterPage {
   protected readonly editing = signal<PrintData | null>(null);
   protected readonly messages = inject(SavedMessages);
   private readonly forms = inject(PrintForms);
-  private readonly savedHere = signal<{id:string; revision:number} | null>(null);
+  private readonly savedHere = signal<{ id: string; revision: number } | null>(null);
   protected readonly saved = computed(() => {
     const receipt = this.savedHere();
     const print = this.messages.lastSaved();
-    if (!receipt || !print || print.id !== receipt.id || receipt.revision !== this.messages.revision()) {
+    if (
+      !receipt ||
+      !print ||
+      print.id !== receipt.id ||
+      receipt.revision !== this.messages.revision()
+    ) {
       return null;
     }
     return {
-      print, name: printName(print),
-      amounts: print.usage_lines.map(line => line.grams == null ? 'Grams unknown' :
-        (['manual','measured'].includes(line.provenance) ? '' : '≈') + printGramsText(line.grams) + ' g'),
+      print,
+      name: printName(print),
+      amounts: print.usage_lines.map((line) =>
+        line.grams == null
+          ? 'Grams unknown'
+          : (['manual', 'measured'].includes(line.provenance) ? '' : '≈') +
+            printGramsText(line.grams) +
+            ' g',
+      ),
     };
   });
 
   protected finished(outcome: ResultFormOutcome): void {
     this.editing.set(null);
     if (outcome.kind === 'saved') {
-      this.savedHere.set({id:outcome.printId,revision:this.messages.revision()});
+      this.savedHere.set({ id: outcome.printId, revision: this.messages.revision() });
     }
     this.data.reload();
   }
 
-  protected changeGrams(printId:string, index:number, event:Event): void {
-    const focus = {focus:'grams' as const, focusLine:index};
-    void this.forms.open({use:'change',printId,...focus},event.currentTarget as HTMLElement);
+  protected changeGrams(printId: string, index: number, event: Event): void {
+    const focus = { focus: 'grams' as const, focusLine: index };
+    void this.forms.open({ use: 'change', printId, ...focus }, event.currentTarget as HTMLElement);
   }
 
   /** A new headline never replaces the owner's unfinished answers. */

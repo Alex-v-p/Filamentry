@@ -160,11 +160,16 @@ it('asks before Started drops typed grams and keeps them on Keep editing', async
   expect(gramsField().value).toBe('9');
   await press('Started');
   const again = TestBed.inject(FakeSurfaces).current!;
-  [...again.element.querySelectorAll('button')].find(b => b.textContent.includes('Discard'))!.click();
+  [...again.element.querySelectorAll('button')]
+    .find((b) => b.textContent.includes('Discard'))!
+    .click();
   await settle();
   http.expectOne(DRAFT_FORM).flush(facts());
   await settle();
-  previews(log + '/preview').forEach(request => request.flush(effect()));
+  previews(log + '/preview').forEach((request) => request.flush(effect()));
   await settle();
-  expect(http.expectOne(log).request.body).toMatchObject({status: 'started', lines: [{grams: null}]});
+  expect(http.expectOne(log).request.body).toMatchObject({
+    status: 'started',
+    lines: [{ grams: null }],
+  });
 });

@@ -209,8 +209,8 @@ it('1 confirmation + 1 retry of the photo + 1 save never duplicates the print', 
 });
 
 it('asks before recording a start without the uploaded photo', async () => {
-  await open({use:'log', about:{modelId:'clip'}});
-  (await choosePhoto()).flush({id:'photo'});
+  await open({ use: 'log', about: { modelId: 'clip' } });
+  (await choosePhoto()).flush({ id: 'photo' });
   await settle();
   await press('Started');
   const dialog = TestBed.inject(FakeSurfaces).current!;
@@ -223,21 +223,23 @@ it('asks before recording a start without the uploaded photo', async () => {
 });
 
 it('can discard an unfinished upload without waiting for it or attaching it later', async () => {
-  await open({use:'log', about:{modelId:'clip'}});
+  await open({ use: 'log', about: { modelId: 'clip' } });
   const upload = await choosePhoto();
   await press('Started');
   const dialog = TestBed.inject(FakeSurfaces).current!;
   expect(dialog.element.textContent).toContain('photo');
-  [...dialog.element.querySelectorAll('button')].find(b => b.textContent.includes('Discard'))!.click();
+  [...dialog.element.querySelectorAll('button')]
+    .find((b) => b.textContent.includes('Discard'))!
+    .click();
   await settle();
   http.expectOne(DRAFT_FORM).flush(facts());
   await settle();
-  previews('/api/v1/printer/attempts/preview').forEach(request => request.flush(effect()));
+  previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
   await settle();
   const start = http.expectOne('/api/v1/printer/attempts');
   expect(start.request.body.status).toBe('started');
   expect(start.request.body.photo).toBeUndefined();
-  upload.flush({id:'late'});
+  upload.flush({ id: 'late' });
   await settle();
-  http.expectOne({method:'DELETE',url:PHOTOS+'/late'}).flush(null);
+  http.expectOne({ method: 'DELETE', url: PHOTOS + '/late' }).flush(null);
 });

@@ -212,8 +212,10 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
 
     full = all({"spool_id", "channel", "grams"} <= line.model_fields_set for line in request.lines)
     # Older forms have no identities. Only a complete set covers all of those rows.
-    if full and len(request.lines) >= len(previous) and not any(
-        getattr(line, "line_id", None) for line in previous
+    if (
+        full
+        and len(request.lines) >= len(previous)
+        and not any(getattr(line, "line_id", None) for line in previous)
     ):
         return _lines(request) or ()
 

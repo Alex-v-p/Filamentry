@@ -219,8 +219,14 @@ export class ResultSheet implements OnInit {
     this.controller.set(controller);
     if (this.host() === 'panel') {
       effect(() => {
-        if (controller.form.changed() || controller.isBusy() || controller.form.noAnswer() ||
-            controller.photo.isUploading() || controller.photo.failed() || this.weighing() !== undefined) {
+        if (
+          controller.form.changed() ||
+          controller.isBusy() ||
+          controller.form.noAnswer() ||
+          controller.photo.isUploading() ||
+          controller.photo.failed() ||
+          this.weighing() !== undefined
+        ) {
           untracked(() => this.editing.emit());
         }
       });
@@ -457,9 +463,12 @@ export class ResultSheet implements OnInit {
   private async canRecordStart(controller: ResultController): Promise<boolean> {
     const answers = controller.answers();
     const dropped: string[] = [];
-    if (answers.kept?.length || [...Object.values(answers.lines), ...answers.added].some(
-      line => line.amount?.grams?.trim() || line.weighed,
-    )) {
+    if (
+      answers.kept?.length ||
+      [...Object.values(answers.lines), ...answers.added].some(
+        (line) => line.amount?.grams?.trim() || line.weighed,
+      )
+    ) {
       dropped.push('grams');
     }
     if (answers.photo || controller.photo.isUploading() || controller.photo.failed()) {
@@ -468,7 +477,11 @@ export class ResultSheet implements OnInit {
     if (answers.ended?.day || answers.ended?.time || answers.ended?.isUnreadable) {
       dropped.push('end time');
     }
-    if (Object.values(answers.parts).some(part => part.typed !== undefined || part.fit !== undefined || part.good != null)) {
+    if (
+      Object.values(answers.parts).some(
+        (part) => part.typed !== undefined || part.fit !== undefined || part.good != null,
+      )
+    ) {
       dropped.push('piece counts or fit');
     }
     if (!dropped.length) {
@@ -487,11 +500,18 @@ export class ResultSheet implements OnInit {
     }
     controller.photo.remove();
     controller.photo.clearFailure();
-    controller.answer(current => ({
-      ...current, ended: undefined, parts: {}, kept: [],
-      lines: Object.fromEntries(Object.entries(current.lines).map(([key, line]) =>
-        [key, {...line, amount: undefined, weighed: undefined}])),
-      added: current.added.map(line => ({...line, amount: undefined, weighed: undefined})),
+    controller.answer((current) => ({
+      ...current,
+      ended: undefined,
+      parts: {},
+      kept: [],
+      lines: Object.fromEntries(
+        Object.entries(current.lines).map(([key, line]) => [
+          key,
+          { ...line, amount: undefined, weighed: undefined },
+        ]),
+      ),
+      added: current.added.map((line) => ({ ...line, amount: undefined, weighed: undefined })),
     }));
     return true;
   }

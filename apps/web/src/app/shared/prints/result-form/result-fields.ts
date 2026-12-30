@@ -296,7 +296,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected discardEarlier(index: number): void {
-    this.form().answer(current => ({
+    this.form().answer((current) => ({
       ...current,
       kept: current.kept?.filter((_, i) => i !== index),
     }));
