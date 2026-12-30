@@ -60,6 +60,13 @@ def as_things_are_now(
     gone = _gone_things(session, registry, entries)
     questions = _questions(session, registry, entries)
     first_actions = _first_actions(session, rows)
+    print_undos = (
+        registry.print_undos(
+            session, [entry.id for entry in entries if entry.target_type == "attempt"]
+        )
+        if registry.print_undos
+        else {}
+    )
     now = []
 
     for entry, first_action in zip(entries, first_actions, strict=True):
@@ -73,6 +80,9 @@ def as_things_are_now(
         now.append(
             replace(
                 _without_dead_links(entry, gone),
+                facts={**entry.facts, "print_undo_id": str(print_undos[entry.id])}
+                if entry.id in print_undos and not lost
+                else entry.facts,
                 result=_result(entry, waiting),
                 is_waiting=entry.is_waiting if waiting is None else waiting is Waiting.OPEN,
                 undo=_undo(

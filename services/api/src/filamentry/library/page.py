@@ -345,6 +345,7 @@ def _parts_block(session: Session, model_id: UUID, parts: Sequence[PartStanding]
 
 def _part_row(part: PartStanding, *, has_unknown_prints: bool) -> PartRow:
     prints = [record for item in part.revisions for record in item.counted_prints]
+    latest = max(prints, key=lambda row: (row.finished_at or row.created_at, row.id), default=None)
     good = [record.copies_good for record in prints]
     known = [count for count in good if count is not None]
 
@@ -359,6 +360,7 @@ def _part_row(part: PartStanding, *, has_unknown_prints: bool) -> PartRow:
         owner_chose=part.chosen is not None,
         status=status_of(part.best) if part.best else RevisionStatus.NOT_CHECKED,
         good_pieces=sum(known) if len(known) == len(good) else None,
+        last_result=None if latest is None else ("good" if _is_good(latest) else latest.outcome),
         failed_prints=sum(
             record.outcome == PrintOutcome.FAILED and not _is_good(record) for record in prints
         ),

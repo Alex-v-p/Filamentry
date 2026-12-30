@@ -8,10 +8,12 @@ import {
   computed,
   effect,
   inject,
+  signal,
   untracked,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+import { SavedMessages } from '../../shared/prints/result-form/saved-messages';
 import { ApiClient } from '../../core/api/api-client';
 import { createResource } from '../../core/data/resource';
 import { urlFilters } from '../../core/data/url-filters';
@@ -123,8 +125,13 @@ const COUNT_WORDS = { one: 'entry', many: 'entries' };
 
       <ng-template appLoadContent>
         @if (feed.days().length) {
+          @if (hasSignIns() && !narrowed()) {
+            <button type="button" class="btn quiet" (click)="showSignIns.set(!showSignIns())">
+              {{ showSignIns() ? 'Hide sign-ins' : 'Show sign-ins' }}
+            </button>
+          }
           <div class="col g24">
-            @for (day of feed.days(); track day.day) {
+            @for (day of visibleDays(); track day.day) {
               <section class="col g8">
                 <h2 class="t2">{{ heading(day.day) }}</h2>
 
@@ -249,6 +256,28 @@ export class ActivityPage {
 
   protected readonly narrowed = computed(() => isFiltered(this.view()));
 
+  private readonly prints = inject(SavedMessages);
+  protected readonly showSignIns = signal(false);
+  protected readonly hasSignIns = computed(() =>
+    this.feed
+      .days()
+      .some((day) =>
+        day.groups.some((group) => group.steps.every((step) => step.action === 'auth.signed_in')),
+      ),
+  );
+  protected readonly visibleDays = computed(() =>
+    this.showSignIns() || this.narrowed()
+      ? this.feed.days()
+      : this.feed
+          .days()
+          .map((day) => ({
+            ...day,
+            groups: day.groups.filter(
+              (group) => !group.steps.every((step) => step.action === 'auth.signed_in'),
+            ),
+          }))
+          .filter((day) => day.groups.length),
+  );
   private readonly itemInList = computed(() => {
     const id = this.view().item;
     const items = this.feed
@@ -514,6 +543,12 @@ export class ActivityPage {
   }
 
   protected undo({ entry, button }: UndoAsked): void {
+    if (typeof entry.facts['print_undo_id'] === 'string') {
+      void this.prints
+        .undo(entry.target_label ?? 'this print', entry.facts['print_undo_id'])
+        .then(() => this.readStates());
+      return;
+    }
     this.askedUndo = entry.id;
 
     // A tag that AI added by itself is taken back at once (D9, board F12.20).

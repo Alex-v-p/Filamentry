@@ -122,9 +122,20 @@ export interface UndoAsked {
         >
           {{ isOpen() ? 'Hide steps' : 'Show steps' }}
         </button>
-      } @else if (answer(); as answer) {
+      }
+      @if (printStep(); as step) {
+        <button
+          appButton
+          small
+          [unavailable]="connection.isOffline()"
+          [reasonId]="offlineReason"
+          (click)="askUndo($event, step)"
+        >
+          Undo
+        </button>
+      } @else if (!hasSteps() && answer(); as answer) {
         <a class="btn sm" [routerLink]="answer.link">{{ answer.words }}</a>
-      } @else if (first().undo.availability === 'possible') {
+      } @else if (!hasSteps() && first().undo.availability === 'possible') {
         <button
           appButton
           small
@@ -196,8 +207,11 @@ export class ActivityRow {
     return undoneAtText(instant, localDay(new Date().toISOString())!);
   }
 
-  protected askUndo(event: Event): void {
-    this.undo.emit({ entry: this.first(), button: event.currentTarget as HTMLElement });
+  protected readonly printStep = computed(() =>
+    this.group().steps.find((step) => typeof step.facts['print_undo_id'] === 'string'),
+  );
+  protected askUndo(event: Event, entry: Entry = this.first()): void {
+    this.undo.emit({ entry, button: event.currentTarget as HTMLElement });
   }
 
   /** A group stands at the time of its last step. */

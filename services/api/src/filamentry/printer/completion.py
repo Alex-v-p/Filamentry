@@ -771,13 +771,14 @@ def _settle(
     line_origins.check(session, attempt, lines)
     # Without a form it is an earlier answer, and the slots can say something else by now.
     settle = spools.settle_again if form_showed is None else spools.settle_attempt
+    times = filament_use.settlement_times(attempt, lines)
     settled = settle(
         session,
         actor,
         Settlement(
             attempt_id=attempt.id,
             planned_run_id=attempt.planned_run_id,
-            times=filament_use.times_of(attempt),
+            times=times,
             lines=start_estimates.with_estimates(session, attempt, lines),
             request_key=f"{attempt.id}:{request_key}",
             corrects=form.corrects,

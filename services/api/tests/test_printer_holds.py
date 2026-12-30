@@ -527,7 +527,7 @@ def test_a_demo_print_never_holds_a_spool_of_the_owner(bench: Bench) -> None:
     assert "Own black" not in bench.held()
 
 
-def test_a_print_logged_by_hand_without_a_printer_may_have_used_any_own_spool(
+def test_a_print_logged_by_hand_without_a_printer_holds_no_own_spool(
     bench: Bench,
 ) -> None:
     bench.session.delete(bench.label)
@@ -541,7 +541,8 @@ def test_a_print_logged_by_hand_without_a_printer_may_have_used_any_own_spool(
 
     [unsettled] = printer.unsettled_prints(bench.session)
 
-    assert [one.spool_id for one in unsettled.filaments[0].spools] == [own]
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert own and unsettled.filaments == ()
     # It was logged with a result, so it had ended by then.
     assert unsettled.ended_by == logged.created_at
 

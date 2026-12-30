@@ -209,6 +209,7 @@ class SuggestedLineView(BaseModel):
 
 
 class AttemptView(QuickResult):
+    plan_changed_at_start: bool = Field(default_factory=bool)
     # Keep these additions optional for existing readers and their fixtures.
     issues: list[Issue] = Field(default_factory=list)
     outside_plan: bool = Field(default_factory=bool)
@@ -461,6 +462,7 @@ class AttemptReference(BaseModel):
 
     id: UUID
     undo_id: UUID | None = None
+    plan_changed_at_start: bool = False
 
 
 class DemoState(BaseModel):

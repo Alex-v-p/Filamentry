@@ -199,4 +199,8 @@ def record(
         form = confirmation_of(session, attempt, body)
         done = print_acts.save_result(session, actor, attempt.id, version, form, key)
 
-    return AttemptReference(id=done.attempt.id, undo_id=done.undo_id)
+    return AttemptReference(
+        id=done.attempt.id,
+        undo_id=done.undo_id,
+        plan_changed_at_start=done.attempt.plan_changed_at_start,
+    )

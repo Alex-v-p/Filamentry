@@ -65,6 +65,9 @@ export interface LineState {
 
   timedAnswer: 'yes' | 'no' | null;
 
+  countedAfter?: string;
+  canKeepSavedTotal?: boolean;
+  retainedTotal?: string | null;
   asksWeighing: boolean;
 
   /** About the spool that is on the line now, also one that the owner chose. */
@@ -136,6 +139,8 @@ export function lineState(
   timedAnswer: 'yes' | 'no' | null = null,
 ): LineState {
   const { server, saved } = source;
+  const countedAfter = question?.counted_after && !timedAnswer ? question.weighed_at : undefined;
+  if (countedAfter) question = null;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
   const isOtherSpool = !isSpoolOf(server, answer);
 
@@ -160,7 +165,7 @@ export function lineState(
   const isAskedAgain = savedWeighed !== 'no' && (answered === 'yes' || answered === 'unknown');
   const isStaleSaved = isOldAnswer && !isAskedAgain;
   const savedForWhole =
-    timedAnswer === 'no' && !isOtherSpool && savedWeighed !== 'no' && saved?.grams != null;
+    isAfterOnly && !isOtherSpool && savedWeighed !== 'no' && saved?.grams != null;
   // "At least 6 g" after a weighing that isn't asked about any more says nothing about the whole.
   const isOnlyAfterSaved =
     savedAnswer(saved) === 'no' &&
@@ -207,6 +212,14 @@ export function lineState(
     isSlicerValue: !isUnknown && !isTyped && filled.isSlicerValue,
     weighed,
     timedAnswer,
+    countedAfter,
+    canKeepSavedTotal: !!savedForWhole && !leftOutTyped,
+    retainedTotal:
+      isAfterOnly && !isUnknown
+        ? answer.amount?.after === null && typed !== undefined
+          ? parsePrintGrams(typed).value
+          : (answer.amount?.whole ?? saved?.grams ?? null)
+        : null,
     asksWeighing: !!question,
     question,
     isAfterOnly,
@@ -458,10 +471,12 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
   } else if (state.weighed === 'no') {
     // "Don't know yet" for what came after is the same as "I don't know".
     if (typed === null) {
+      line.grams = state.retainedTotal ?? null;
       line.part_after_unknown = true;
     } else {
       line.after_weigh_in_g = typed;
-      line.grams = wholePrint(state.question?.first_part_g ?? null, typed);
+      line.grams =
+        wholePrint(state.question?.first_part_g ?? null, typed) ?? state.retainedTotal ?? null;
       line.provenance = 'manual';
     }
   }

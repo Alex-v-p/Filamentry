@@ -250,6 +250,7 @@ class PartRow(BaseModel):
     owner_chose: bool
     status: RevisionStatus
     good_pieces: int | None  # null: not known of every print
+    last_result: str | None = None
     failed_prints: int
     has_unknown_prints: bool  # it may have been on a plate of which the parts aren't known
     filaments: list[Filament] | None  # the owner's defaults

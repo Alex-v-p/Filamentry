@@ -87,9 +87,17 @@ That print leaves the queued copy alone. Log a print also works without a name o
 Leave grams blank if you do not know them. Zero means you used none. An estimate has an
 ≈ sign. Tap the grams on a saved print to correct them. Undo restores the previous entry.
 When an older print has missing piece counts, open the print to enter what came out.
-You can also give an unnamed print a name. If the spool is unknown, the grams stay on the
-print. Possible spools stay unavailable for new work until you identify the spool or weigh
-them after the print.
+You can also give an unnamed print a name. Activity offers Undo on the latest log or
+correction. Choose Show sign-ins to include sign-ins in the list.
+
+Log a print suggests the reserved spool first, then a matching loaded spool, the last
+matching spool used for this model or the only matching spool. Check the name and estimate
+before saving. If you leave the spool unknown, stock stays unchanged. Open Filament and
+tap Choose to assign the grams later. A printer report can still hold spools in its slots.
+
+A print you log now counts after the last weighing. Tap Change beside the weighing time
+to enter an earlier print time. If you weighed during the print, enter only the grams used
+afterward. Leaving that field blank keeps the whole amount you already recorded.
 
 Choose Add a spool and then Add spool to save just the code. Use Print a label to mark it. Add the material, colour and
 empty spool weight when you know them. Under Weigh, enter the scale reading including the

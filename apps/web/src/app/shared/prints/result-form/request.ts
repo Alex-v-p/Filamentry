@@ -150,6 +150,16 @@ export function logRequest(
 
   if (isStillPrinting) {
     request.status = 'started';
+    const seen = context.startAsShown;
+    if (request.planned_run_id && seen?.ids?.length) {
+      request.lines = seen.ids.map((id, index) => ({
+        spool_id: id || null,
+        channel: seen.channels?.[index] ?? null,
+        grams: null,
+        provenance: 'manual',
+        part_after_unknown: false,
+      }));
+    }
   } else {
     request.result = state.result === 'running' ? null : (state.result ?? 'unknown');
 

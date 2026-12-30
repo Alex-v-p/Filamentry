@@ -107,6 +107,8 @@ class ItemKind:
 
 class UndoRegistry:
     def __init__(self) -> None:
+        # Print changes already have a durable, separately guarded Undo endpoint.
+        self.print_undos: Callable[[Session, Collection[UUID]], Mapping[UUID, UUID]] | None = None
         self._handlers: dict[str, UndoHandler] = {}
         self._still_waiting: dict[str, StillWaiting] = {}
         self._items: dict[str, ItemKind] = {}

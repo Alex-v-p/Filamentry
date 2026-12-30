@@ -74,6 +74,8 @@ def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintU
     else:
         in_slot = _filaments_loaded(session, attempt, slots)
         reported = _uses_of_slots(slots, plate, in_slot)
+        if is_by_hand(attempt):
+            return tuple(replace(use, unassigned_manual=True) for use in reported)
 
     told = {(use.slot_kind, use.channel) for use in reported}
     added = tuple(use for use in named if (use.slot_kind, use.channel) not in told)

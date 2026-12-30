@@ -19,14 +19,7 @@ import { SUBMIT_HOST } from '../../ui/forms/form/submit-feedback';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
-import type {
-  AddedLine,
-  AmountAnswer,
-  Choice,
-  LineAnswer,
-  PrintedThing,
-  WeighedAnswer,
-} from './answers';
+import type { AddedLine, Choice, LineAnswer, PrintedThing, WeighedAnswer } from './answers';
 import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
@@ -223,6 +216,10 @@ export class ResultFields implements FormChecks {
     this.changeAmount(entry, { isUnknown });
   }
 
+  protected focusTime(more: HTMLDetailsElement): void {
+    more.querySelector<HTMLInputElement>('app-times-fields input')?.focus();
+  }
+
   /** Typed grams of the whole print fill the field for "Yes" and "I don't know" only. */
   protected chooseWeighed(entry: LineEntry, answer: WeighedAnswer): void {
     const { state } = entry;
@@ -231,17 +228,20 @@ export class ResultFields implements FormChecks {
       return;
     }
 
-    // Typed grams stay with the line: when this answer asks for something else they stand under the
-    // field, and an answer that asks for them brings them back.
-    // Only a measured amount takes the place of grams for after the weighing.
-    const isMeasured =
-      answer === 'yes' &&
-      state.question.first_part_g !== null &&
-      (this.amountOf(entry)?.after ?? null) !== null;
-
+    const line = this.answerOf(entry);
+    const prior = line?.amount;
+    const alternate = line?.otherAmount;
+    const after = answer === 'no' ? state.question.weighed_at : null;
+    // Keep independent entries for the whole and the part. A measured whole can
+    // fill an empty field while the typed part stays available if No is restored.
+    const restore = alternate && alternate.after === after;
+    const measured =
+      answer === 'yes' && state.question.first_part_g !== null && prior?.after != null;
     this.changeLine(entry, {
       weighed: { answer, weighedAt: state.question.weighed_at },
-      ...(isMeasured && { amount: undefined }),
+      ...(restore || measured
+        ? { amount: restore ? alternate : undefined, otherAmount: prior }
+        : {}),
     });
   }
 
@@ -250,11 +250,12 @@ export class ResultFields implements FormChecks {
     const asked = state.question?.weighed_at ?? null;
     const after = state.isAfterOnly ? asked : null;
     const stay = source ? stayOf(source.server) : null;
-    const before = this.amountOf(entry);
+    const before = this.answerOf(entry)?.amount;
 
     if (change.grams !== undefined) {
       this.changeLine(entry, {
-        amount: { ...change, after, asked, stay },
+        ...(before && before.after !== after ? { otherAmount: before } : {}),
+        amount: { ...change, after, asked, stay, whole: state.retainedTotal },
       });
       return;
     }
@@ -274,12 +275,9 @@ export class ResultFields implements FormChecks {
     this.changeLine(entry, { amount: { ...amount, stay } });
   }
 
-  private amountOf({ state }: LineEntry): AmountAnswer | undefined {
+  private answerOf({ state }: LineEntry): LineAnswer | undefined {
     const { lines, added } = this.form().answers();
-
-    return state.isAdded
-      ? added.find((line) => line.id === state.key)?.amount
-      : lines[state.key]?.amount;
+    return state.isAdded ? added.find((line) => line.id === state.key) : lines[state.key];
   }
 
   private changeLine({ state }: LineEntry, change: LineAnswer): void {

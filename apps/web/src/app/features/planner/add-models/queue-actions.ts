@@ -289,6 +289,7 @@ export class QueueActions {
 }
 
 export function waitingWords(count: number, reason: string): string {
+  if (/^(complete|running|stopped|waiting|paused)$/i.test(reason)) return count + ' ' + reason;
   const plural = count > 1;
   if (/needs? (a new slice|slicing)/i.test(reason))
     return plural ? count + ' need slicing' : '1 · ' + reason;

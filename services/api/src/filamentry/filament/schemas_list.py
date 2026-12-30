@@ -1,6 +1,7 @@
 """The list of spools: what is asked and what it answers."""
 
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -111,6 +112,7 @@ class ListTotal(BaseModel):
 
 
 class FilamentList(BaseModel):
+    unassigned_print_ids: list[UUID] = Field(default_factory=list)
     """At most 500 spools; ``total`` is how many match.
 
     ``counts_own_only``: as soon as there is a spool of the owner's own, every count and total

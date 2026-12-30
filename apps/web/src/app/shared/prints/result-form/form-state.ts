@@ -26,6 +26,9 @@ import { questionAbout, answerFromTimes } from './weighing-questions';
 export interface FormContext {
   input: ResultFormInput;
 
+  /** Only a direct card action can supply answers. A sheet uses the owner's edits. */
+  startAsShown?: ResultFormInput['displayed'];
+
   facts: ResultFormFacts;
 
   /** Null while a print is being logged. */

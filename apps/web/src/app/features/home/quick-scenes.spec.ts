@@ -142,3 +142,54 @@ it('scene 4 records one failure in one tap without accepting the 24 g estimate',
   expect(taps).toHaveLength(1);
   http.expectNone(log);
 });
+
+it('gives Next a full row above the three actions at phone width', async () => {
+  const { page } = await library();
+  const next = page.querySelector('[aria-label="Next"]')!;
+  expect(next.querySelector('h2')?.textContent).toContain('Next');
+  expect(next.classList.contains('col')).toBe(true);
+  expect(next.querySelectorAll('.grid button')).toHaveLength(3);
+  expect(
+    next.querySelector('h2')?.parentElement?.querySelector('button')?.textContent?.trim(),
+  ).toBe('Change');
+});
+
+it('starts exactly what Next showed when the suggested spool changes in one tap', async () => {
+  const { http, page, tap, taps, preview } = await library();
+  const [line] = draft.lines;
+  const shown = line.spool!;
+  await tap('Started');
+  http.expectOne(DRAFT_FORM).flush({
+    ...draft,
+    basis: 'different',
+    lines: [{ ...line, spool: { ...shown, spool_id: 'new', label: 'Black B' } }],
+  });
+  await settle();
+  await preview(log + '/preview');
+  const first = http.expectOne(record);
+  expect(first.request.body.lines[0]).toMatchObject({ spool_id: shown.spool_id, grams: null });
+  first.flush(started);
+  await settle();
+  expect(taps).toEqual(['Started']);
+  expect(page.textContent).toContain(
+    'Started with ' + shown.label + '. The plan now shows Black B.',
+  );
+});
+
+it('names the new estimate after a single Started tap without charging it', async () => {
+  const { http, page, tap, taps, preview } = await library();
+  await tap('Started');
+  http.expectOne(DRAFT_FORM).flush({
+    ...draft,
+    basis: 'estimate-edited',
+    lines: [{ ...draft.lines[0], estimate_g: '30.000' }],
+  });
+  await settle();
+  await preview(log + '/preview');
+  const first = http.expectOne(record);
+  expect(first.request.body.lines[0].grams).toBeNull();
+  first.flush(started);
+  await settle();
+  expect(taps).toEqual(['Started']);
+  expect(page.textContent).toContain('Started as shown. The estimate changed from 24 g to 30 g.');
+});

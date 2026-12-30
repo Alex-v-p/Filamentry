@@ -40,6 +40,10 @@ _USES = TypeAdapter(tuple[PrintUse, ...])
 def stored_uses(uses: tuple[PrintUse, ...]) -> list[dict[str, object]]:
     stored: list[dict[str, object]] = _USES.dump_python(uses, mode="json")
 
+    # Keep ordinary reports byte-for-byte compatible with their earlier shape.
+    for use in stored:
+        if not use["unassigned_manual"]:
+            del use["unassigned_manual"]
     return stored
 
 

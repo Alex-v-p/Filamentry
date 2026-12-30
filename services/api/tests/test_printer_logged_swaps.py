@@ -150,10 +150,12 @@ def test_a_swap_while_it_is_still_printing_holds_the_other_spool(
 
     case.swap(during)
 
-    assert case.workshop.new_plates("Black C") == [0]
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    free = 0 if line == "Black A" else 14
+    assert case.workshop.new_plates("Black C") == [free]
     assert "Black C" in case.asks_about()
     case.a_minute_later()
-    assert case.workshop.new_plates("Black C") == [0]
+    assert case.workshop.new_plates("Black C") == [free]
     assert "Black C" in case.asks_about()
 
     # Leaving it out of the form is no answer.
@@ -201,7 +203,8 @@ def test_the_spool_on_the_line_is_the_answer_for_a_swap_that_was_known(
         case.log_ended("Black A")
     else:
         case.log_running(line)
-        assert case.workshop.new_plates("Black C") == [14 if line == "Black A" else 0]
+        # 30 December: "A print logged by hand without a spool holds NO spool."
+        assert case.workshop.new_plates("Black C") == [14]
         case.finish()
 
     case.check(is_held=False)
@@ -532,7 +535,8 @@ def test_a_start_that_nobody_gave_can_lie_before_the_swap(case: Case) -> None:
 def test_a_swap_after_logging_without_a_spool_stays_open(case: Case) -> None:
     case.log_ended(NOTHING)
     case.swap(["Black C"])
-    assert case.workshop.new_plates("Black C") == [0]
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert case.workshop.new_plates("Black C") == [14]
     assert "Black C" in case.asks_about()
 
     case.finish()

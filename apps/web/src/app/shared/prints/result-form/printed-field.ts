@@ -31,6 +31,8 @@ const MOST_SHOWN = 8;
         [readOnly]="locked()"
         [value]="text()"
         [attr.aria-invalid]="error() ? true : null"
+        (focus)="search()"
+        (click)="search()"
         (input)="type($event)"
       />
     </div>
@@ -83,18 +85,23 @@ const MOST_SHOWN = 8;
           </li>
         }
 
-        @if (found.data() && !found.data()!.items.length) {
+        @if (!text().trim() && found.data()?.items?.length) {
+          <li class="s m order-first">Recent models</li>
+        }
+        @if (text().trim() && found.data() && !found.data()!.items.length) {
           <li>
             <p class="b">Nothing matches “{{ text().trim() }}”</p>
           </li>
         }
 
-        <li>
-          <button type="button" class="btn quiet w-full justify-start" (click)="useName()">
-            <app-icon name="plus" />
-            Use “{{ text().trim() }}” without a model
-          </button>
-        </li>
+        @if (text().trim()) {
+          <li>
+            <button type="button" class="btn quiet w-full justify-start" (click)="useName()">
+              <app-icon name="plus" />
+              Use “{{ text().trim() }}” without a model
+            </button>
+          </li>
+        }
       </ul>
     }
   `,
@@ -126,12 +133,14 @@ export class PrintedField {
 
   private readonly isTyping = signal(false);
 
-  protected readonly isSearching = computed(() => this.isTyping() && this.text().trim() !== '');
+  protected readonly isSearching = computed(() => this.isTyping());
 
   protected readonly found = createResource({
     params: () => (this.isSearching() ? this.text().trim() : undefined),
     load: (text) =>
-      this.api.get('/api/v1/catalogue/models', { query: { text, limit: MOST_SHOWN } }),
+      this.api.get('/api/v1/catalogue/models', {
+        query: { text, limit: MOST_SHOWN, ...(!text ? { sort: 'recent' as const } : {}) },
+      }),
     keepPrevious: true,
   });
 
@@ -165,6 +174,10 @@ export class PrintedField {
       !this.chosen()?.revisionId &&
       this.choices.status() === 'loading',
   );
+  protected search(): void {
+    if (!this.locked() && !this.text() && !this.modelId()) this.isTyping.set(true);
+  }
+
   protected type(event: Event): void {
     if (this.locked()) {
       return;

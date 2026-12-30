@@ -25,6 +25,7 @@ export function cardFacts(
         map((value) => {
           const used = sumGrams(value.lines.map((line) => line.estimate_g));
           const displayed = {
+            channels: value.lines.map((line) => line.channel),
             ids: value.lines.map((line) => line.spool?.spool_id ?? ''),
             spools: value.lines.map((line) => line.spool?.label ?? ''),
             pieces: value.parts.reduce((n, part) => n + part.copies, 0) || null,

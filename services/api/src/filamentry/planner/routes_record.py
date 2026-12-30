@@ -42,4 +42,6 @@ def record_run(
         operation=record,
         result_type=AttemptReference,
     )
-    return view_of(session, saved.id, saved.undo_id)
+    result = view_of(session, saved.id, saved.undo_id)
+    result.plan_changed_at_start = saved.plan_changed_at_start
+    return result

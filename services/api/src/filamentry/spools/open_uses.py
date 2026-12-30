@@ -11,7 +11,7 @@ from filamentry.spools.forms_shown import is_gap_answered
 from filamentry.spools.logged_uses import Filament
 from filamentry.spools.models import AttemptUsage, SettlementLine
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, stretch_of
+from filamentry.spools.print_rows import PrintRows, stretch_of, uses_of
 from filamentry.spools.print_spools import SpoolInPrint, certain_spools, possible_spools
 
 
@@ -29,10 +29,21 @@ class OpenUse:
 
 def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
     """The spools it holds beside those of its confirmed lines."""
-    if attempt.is_removed:
+    reported = uses_of(attempt)
+    if attempt.is_removed or any(use.unassigned_manual for use in reported):
         return []
 
     lines = rows.lines.get(attempt.attempt_id, [])
+
+    # Hand logs identify spools only by an owner's choice. This also applies to
+    # already stored logs. Keep actual swaps on a named line independently.
+    manual = any(use.known_when_named is not None for use in reported)
+    if manual and not (
+        any(line.spool_id for line in lines)
+        if attempt.is_settled
+        else any(use.chosen_spool_id for use in reported)
+    ):
+        return []
 
     if attempt.is_settled:
         return [*_joined_later(rows, attempt, lines), *_for_unknown_spools(rows, attempt, lines)]

@@ -77,7 +77,12 @@ export function problemsOf(
     const { problem } = parsePrintGrams(line.grams);
     if (problem) {
       problems.lines[line.key] = problem;
-    } else if (line.leftOut && !line.grams.trim() && !line.isUnknown) {
+    } else if (
+      line.leftOut &&
+      !(line.retainedTotal && !line.leftOut.after && line.canKeepSavedTotal) &&
+      !line.grams.trim() &&
+      !line.isUnknown
+    ) {
       // A displaced entry is different from a fresh blank. Never silently lose it.
       problems.lines[line.key] = 'Fill in the grams for this line or clear the earlier amount.';
     }

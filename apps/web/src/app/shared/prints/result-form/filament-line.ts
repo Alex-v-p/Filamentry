@@ -1,5 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
 
+import { formatTime } from '../../../core/format/instant';
 import { ErrorText } from '../../ui/forms';
 import { FilamentDot } from '../../ui/filament';
 import { Icon } from '../../ui/icon/icon';
@@ -22,6 +23,12 @@ import type { SpoolEffect } from './api-types';
   imports: [ErrorText, FilamentDot, Icon],
   host: { class: 'col g8 border-t border-line py-3.5' },
   template: `
+    @if (line().state.countedAfter; as moment) {
+      <p class="s m">
+        Counted after your weighing of {{ time(moment) }} ·
+        <button type="button" class="link" (click)="changeTime.emit()">Change</button>
+      </p>
+    }
     @if (question(); as question) {
       <fieldset class="col g4 pb-2" [attr.aria-describedby]="id() + '-asked'">
         <legend class="sr">Weighed during the print</legend>
@@ -163,7 +170,13 @@ import type { SpoolEffect } from './api-types';
           {{ sentenceForOver(over) }}
         </p>
       } @else if (spool() === null && line().state.grams) {
-        <p class="s m">Usage saved with the print. Possible spools are held until checked.</p>
+        <p class="s m">
+          {{
+            manual()
+              ? 'Choose a spool later in Filament. Stock stays unchanged.'
+              : 'Usage saved with the print. Possible spools are held until checked.'
+          }}
+        </p>
       } @else if (line().state.note && !spoolOnly()) {
         <p class="s m">{{ line().state.note }}</p>
       }
@@ -194,6 +207,9 @@ export class FilamentLine {
   /** After a first press of the main button: more than the spool should hold. */
   readonly over = input<SpoolEffect | null>(null);
 
+  protected readonly time = formatTime;
+  readonly changeTime = output<void>();
+  readonly manual = input(false);
   readonly typed = output<string>();
 
   readonly unknownChosen = output<boolean>();

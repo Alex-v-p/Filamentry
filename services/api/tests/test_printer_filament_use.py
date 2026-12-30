@@ -142,8 +142,8 @@ def test_logging_by_hand_reports_the_print(
     last = reports[-1]
     assert (last.attempt_id, last.has_ended, last.result) == (logged.id, True, state)
     assert last.times.started_at is None and last.times.ended_by == at("19:35")
-    # Without a printer any spool may be the one.
-    assert scene.free("Black B").new_plates_g == 0
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert scene.free("Black B").new_plates_g == 8
 
 
 def test_imported_history_is_never_reported(scene: Scene, reports: list[PrintReport]) -> None:
@@ -184,7 +184,8 @@ def test_a_merged_record_holds_nothing_and_the_other_goes_on(
         OWNER,
         NewAttempt(AttemptState.RUNNING, name="Test clip", started_at=at("18:01")),
     )
-    assert scene.free("Black B").new_plates_g == 0
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert scene.free("Black B").new_plates_g == 8
 
     merging.merge(scene.session, OWNER, observed.id, logged.id, observed.version)
 

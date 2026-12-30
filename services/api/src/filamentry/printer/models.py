@@ -209,6 +209,8 @@ class Job(IdMixin, CreatedMixin, Base):
 class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     """One real try: observed, logged by hand or imported."""
 
+    plan_changed_at_start = False  # transient, returned with the save receipt only
+
     __tablename__ = "printer_attempts"
     __table_args__ = (
         # One open observed attempt per printer; a manual one may overlap until merged.

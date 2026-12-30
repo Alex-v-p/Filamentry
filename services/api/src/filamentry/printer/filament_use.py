@@ -129,6 +129,26 @@ def _is_never_confirmed_by_a_weighing(session: Session, attempt: Attempt) -> boo
     return attempt.waiting_because is not None or bool(same_print.open_questions(session, attempt))
 
 
+def counted_now(attempt: Attempt) -> bool:
+    """An owner logging now supplied no historical time. Keep public times blank."""
+    return (
+        attempt.origin == AttemptOrigin.MANUAL
+        and attempt.started_at is None
+        and attempt.ended_after is None
+        and attempt.ended_by is not None
+    )
+
+
+def settlement_times(attempt: Attempt, lines: Sequence[UsageLine]) -> AttemptTimes:
+    times = times_of(attempt)
+    if counted_now(attempt) and not any(
+        line.part_after_unknown or line.after_weigh_in_g is not None for line in lines
+    ):
+        # Order the debit at logging, without inventing a start on the print.
+        return replace(times, started_at=times.ended_by)
+    return times
+
+
 def times_of(attempt: Attempt) -> AttemptTimes:
     """A print that was joined late started before it was seen, and nobody knows when."""
     return AttemptTimes(

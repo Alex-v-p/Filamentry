@@ -58,7 +58,7 @@
             [attr.aria-expanded]="more()"
             (click)="more.set(!more())"
           >
-            Change
+            {{ placement() === 'edit' ? 'Change queue' : 'Change' }}
           </button>
         }
       } @else if (placement() === 'model' && !planning()) {

@@ -14,6 +14,7 @@ import type { QuickResultPort } from './print-result-forms';
 import { draftRequest } from './request';
 import { createResultController, startingAnswers } from './result-controller';
 import type { ResultAction, ResultFormInput, ResultFormOutcome } from './result-form-types';
+import { grams } from './words';
 
 type Outcome = ResultFormOutcome | 'repair';
 
@@ -96,9 +97,11 @@ export class QuickPrints implements QuickResultPort {
       return 'repair';
     }
 
+    const starting = action === 'started' && input.use === 'log' && !!input.about?.plannedRunId;
+    let notice: string | undefined;
     if (
       (input.version != null && input.version !== context.facts.version) ||
-      (input.basis != null && input.basis !== context.facts.basis) ||
+      (!starting && input.basis != null && input.basis !== context.facts.basis) ||
       context.facts.proposal?.result != null ||
       context.facts.proposal?.before_the_end
     ) {
@@ -106,11 +109,16 @@ export class QuickPrints implements QuickResultPort {
     }
 
     const seen = input.displayed;
+    if (starting) context.startAsShown = seen;
     if (seen) {
       const rows = context.facts.lines;
       const same = (a: string[], b: string[]) =>
         JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-      if (
+      const pieces = context.facts.parts.reduce((n, part) => n + part.copies, 0);
+      const total = rows.some((row) => row.estimate_g == null)
+        ? null
+        : rows.reduce((n, row) => n + Math.round(Number(row.estimate_g) * 1000), 0);
+      const changedSpool =
         (seen.spools?.length &&
           !same(
             seen.spools,
@@ -121,15 +129,29 @@ export class QuickPrints implements QuickResultPort {
             seen.ids,
             rows.map((row) => row.spool?.spool_id ?? ''),
           )) ||
-        (!input.basis && seen.spools && !seen.spools.length && rows.some((row) => row.spool)) ||
-        (seen.pieces != null &&
-          seen.pieces !== context.facts.parts.reduce((n, part) => n + part.copies, 0)) ||
-        (seen.grams != null &&
-          (rows.some((row) => row.estimate_g == null) ||
-            Math.round(Number(seen.grams) * 1000) !==
-              rows.reduce((n, row) => n + Math.round(Number(row.estimate_g) * 1000), 0)))
-      )
-        return 'repair';
+        (seen.channels &&
+          seen.ids &&
+          !same(
+            seen.ids.map((id, i) => JSON.stringify([id, seen.channels?.[i]])),
+            rows.map((row) => JSON.stringify([row.spool?.spool_id ?? '', row.channel])),
+          )) ||
+        (!input.basis && seen.spools && !seen.spools.length && rows.some((row) => row.spool));
+      if (changedSpool) {
+        const now = rows.map((row) => row.spool?.label || 'Unknown spool').join(', ');
+        const shown = seen.spools?.filter(Boolean).join(', ') || 'Unknown spool';
+        notice =
+          shown === now
+            ? 'Started as shown. The plan now assigns the spools differently.'
+            : `Started with ${shown}. The plan now shows ${now}.`;
+      } else if (seen.pieces != null && seen.pieces !== pieces) {
+        notice = `Started as shown. The piece count changed from ${seen.pieces} to ${pieces}.`;
+      } else if (seen.grams != null && Math.round(Number(seen.grams) * 1000) !== total) {
+        notice =
+          total === null
+            ? 'Started as shown. The plan no longer has a complete estimate.'
+            : `Started as shown. The estimate changed from ${grams(seen.grams)} to ${grams(String(total / 1000))}.`;
+      }
+      if (notice && !starting) return 'repair';
     }
     const scope = createEnvironmentInjector([], this.parent);
     let outcome: Outcome = 'repair';
@@ -138,7 +160,7 @@ export class QuickPrints implements QuickResultPort {
         createResultController({
           context: signal(context),
           areFactsCurrent: signal(true),
-          saved: (value) => (outcome = value),
+          saved: (value) => (outcome = notice ? { ...value, notice } : value),
         }),
       );
       if (controller.form.changed() || controller.form.noAnswer()) {

@@ -132,6 +132,9 @@ describe('the Library start section', () => {
   it('shows the next estimate in zero taps and records the start in one', async () => {
     const { button, fixture, forms, http, page } = await show();
     forms.commit.mockResolvedValue({ kind: 'later' });
+    expect(
+      page.querySelector('[aria-label="Loading next plate"]')?.classList.contains('h-40'),
+    ).toBe(true);
     http.expectOne(FORECAST).flush(DATA.forecast);
     fixture.detectChanges();
 

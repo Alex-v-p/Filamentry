@@ -110,7 +110,7 @@
                   class="min-h-11"
                   (click)="choose(card, 'change', $any($event.currentTarget))"
                 >
-                  Change
+                  Change print
                 </button>
                 @if (card.row.state !== 'running' && card.row.run_id && !card.attempt) {
                   <button
@@ -167,7 +167,7 @@
                   Failed
                 </button>
                 <button appButton (click)="choose(card, 'change', $any($event.currentTarget))">
-                  Change
+                  Change print
                 </button>
               </div>
             }

@@ -208,7 +208,7 @@ class _SpoolSearch:
         named = [] if kept is None else self._of_lines(as_stored(kept.lines or ()))
 
         # No printer said anything about a print logged by hand: what the owner named is all.
-        if named and is_by_hand(self._attempt):
+        if is_by_hand(self._attempt):
             return tuple(named)
 
         reported = self._reported()
@@ -392,7 +392,11 @@ class _SpoolSearch:
             return PrintFilament(channel, tuple(used), estimate_g=None)
 
         # 0 g on an unknown spool means that there was no other spool.
-        if grams == 0:
+        if grams == 0 or (
+            is_by_hand(self._attempt)
+            and not besides
+            and not any(one.get("spool_id") for one in self._attempt.usage_lines)
+        ):
             return None
 
         slot = _UNKNOWN_SLOT if channel is None else _Slot(SlotKind.FEEDER, channel)

@@ -1,3 +1,4 @@
+import { effectSentences } from './words';
 import { TestBed } from '@angular/core/testing';
 import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import {
@@ -330,4 +331,10 @@ it('keeps Started pending until the only plate arrives', async () => {
   previews(log + '/preview').forEach((r) => r.flush(effect()));
   await settle();
   expect(http.expectOne(log).request.body).toMatchObject({ plate_id: 'only', status: 'started' });
+});
+
+it('states a remaining upper bound once', () => {
+  const preview = effect();
+  Object.assign(preview.spools[0], { before_g: '148', after_g: '148', after_is_at_most: true });
+  expect(effectSentences(preview, false)).toContain('Black A stays at most 148 g.');
 });

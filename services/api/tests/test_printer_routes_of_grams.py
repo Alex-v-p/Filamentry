@@ -137,7 +137,8 @@ def test_route_07_grams_on_an_unknown_spool_stay_with_the_print(workshop: Worksh
     logged = workshop.log(name="Desk hook", lines=unknown)
 
     assert [workshop.net(one) for one in workshop.spools] == [183, 176, 584]
-    assert all(workshop.is_held_whole(one) for one in workshop.spools)
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert not any(workshop.is_held_whole(one) for one in workshop.spools)
     assert workshop.to_confirm() == {logged["id"]: "spool_unknown"}
 
     # 0 g says that there was no other spool.
@@ -450,13 +451,14 @@ def test_confirming_a_running_print_requires_a_start_that_has_passed(
 def test_a_print_logged_with_a_result_but_no_times_has_ended(workshop: Workshop) -> None:
     """Criterion 50."""
     workshop.log(name="Desk hook", lines=[{"spool_id": None, "grams": None}])
-    assert all(workshop.is_held_whole(one) for one in workshop.spools)
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert not any(workshop.is_held_whole(one) for one in workshop.spools)
 
     with workshop.factory.begin() as session:
         workshop.weigh_now(session, "Black C", 170)
 
     assert not workshop.is_held_whole("Black C")
-    assert workshop.is_held_whole("Black A")
+    assert not workshop.is_held_whole("Black A")
 
 
 # --- Changing a saved print -----------------------------------------------------------------------

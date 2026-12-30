@@ -78,7 +78,7 @@ function spoolSentence(effect: SpoolEffect): string {
       : '';
 
   if (before === null || isSameAmount(before, after)) {
-    return `${name} stays at ${shownAfter}${released}.`;
+    return `${name} stays ${effect.after_is_at_most ? '' : 'at '}${shownAfter}${released}.`;
   }
 
   return `${name} goes from ${grams(before)} to ${shownAfter}${released}.`;

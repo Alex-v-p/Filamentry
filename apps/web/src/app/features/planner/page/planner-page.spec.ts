@@ -183,6 +183,24 @@ describe('PlannerPage', () => {
     },
   );
 
+  it('distinguishes changing the print from changing the queue on the same card', async () => {
+    const { forecast, queue } = makeQuickFixtures();
+    await answer([item('Clip')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush({
+      ...forecast,
+      items: [queue],
+      rows: [{ ...forecast.rows[0], plate_id: 'p', plate_name: 'Front hood' }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    const actions = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].map(
+      (one) => one.textContent?.trim(),
+    );
+    expect(actions).toContain('Change print');
+    expect(actions).toContain('Change queue');
+    expect(actions).not.toContain('Change');
+  });
+
   it('asks to refresh a running row with no print ID instead of logging it again', async () => {
     const { forecast } = makeQuickFixtures();
     await answer([item('Box')]);

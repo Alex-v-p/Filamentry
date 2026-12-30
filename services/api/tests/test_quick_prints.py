@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 import pytest
 
 from filamentry.planner.models import RunRow
-from filamentry.spools.free_filament_types import HeldAs
 from tests.filament_scene import at
 from tests.pushed_ledger import store_pushed_ledger
 from tests.test_printer_results_support import ATTEMPTS, Workshop, key, workshop
@@ -523,28 +522,15 @@ def test_two_blank_colours_keep_their_ids_through_a_manual_start(workshop: Works
     assert workshop.net("Black A") == 183
 
 
-def _unsplit(workshop: Workshop, spool: str, attempt_id: str) -> None:
-    free = workshop.free(spool)
-    assert free.is_upper_bound and free.free_g is None and free.new_plates_g == 0
-    assert [
-        (h.held_as, h.grams) for h in free.holds if h.print_id == UUID(attempt_id) and h.counts
-    ] == [(HeldAs.UNSPLIT_TOTAL, Decimal(24))]
-
-
 @pytest.mark.parametrize("timed", [True, False])
 def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, timed: bool) -> None:
     from filamentry.printer.models import Attempt
 
-    # Quick rule 5: "Honest numbers stay: estimated is shown as estimated, unknown is never 0,
-    # nothing is booked twice, everything can be undone." The approved plan says
-    # "Debit only known use after the anchor." Both spools were weighed at 08:00.
+    # 30 December: "A print logged now counts as after the last weighing."
     times = {"started_at": "18:01", "ended_at": "18:40"} if timed else {}
     saved = workshop.log(lines=[workshop.line("Black A", "24")], **times)
-    if timed:
-        assert (workshop.net("Black A"), workshop.net("Black C")) == (159, 176)
-    else:
-        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 176)
-        _unsplit(workshop, "Black A", saved["id"])
+    assert (workshop.net("Black A"), workshop.net("Black C")) == (159, 176)
+    assert not any(h.print_id == UUID(saved["id"]) for h in workshop.free("Black A").holds)
     with workshop.factory.begin() as session:
         store_pushed_ledger(session)
         record = session.get_one(Attempt, UUID(saved["id"]))
@@ -558,11 +544,8 @@ def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, t
     )
     assert len(result["usage_lines"]) == 1
     assert workshop.free("Black A").free_g == 9
-    if timed:
-        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 152)
-    else:
-        assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 176)
-        _unsplit(workshop, "Black C", saved["id"])
+    assert (workshop.net("Black A"), workshop.net("Black C")) == (183, 152)
+    assert not any(h.print_id == UUID(saved["id"]) for h in workshop.free("Black C").holds)
 
 
 def test_running_line_keeps_its_identity_when_the_spool_changes(workshop: Workshop) -> None:
@@ -625,11 +608,11 @@ def test_owner_plate_estimate_is_not_actual_usage_after_failure(workshop: Worksh
     assert workshop.net("Black A") == 159
 
 
-def test_unallocated_use_is_not_free_stock(workshop: Workshop) -> None:
+def test_unallocated_manual_use_leaves_free_stock_alone(workshop: Workshop) -> None:
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    before = {name: workshop.free(name) for name in workshop.spools}
     workshop.log(lines=[workshop.line(None, "24", channel=None)])
-    for name in ("Black A", "Black C"):
-        assert workshop.free(name).free_g is None
-        assert workshop.free(name).new_plates_g == 0
+    assert {name: workshop.free(name) for name in workshop.spools} == before
 
 
 def test_competing_report_only_holds_additional_spools(workshop: Workshop) -> None:
@@ -674,8 +657,7 @@ def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
     from tests.test_printer_results_support import ATTEMPTS, key
 
     headers = key()
-    # Quick rule 5, "nothing is booked twice", and the approved plan, "Debit only known
-    # use after the anchor." The original request must establish the order for a 24 g debit.
+    # 30 December: "A print logged now counts as after the last weighing."
     body = {"name": "Clip", "result": "good", "lines": [workshop.line("Black A", "24")]}
     if timed:
         body.update(started_at=at("18:01").isoformat(), ended_at=at("18:40").isoformat())
@@ -697,8 +679,5 @@ def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
             == 409
         )
     assert workshop.free("Black A") == before
-    if timed:
-        assert workshop.net("Black A") == 159
-    else:
-        assert workshop.net("Black A") == 183
-        _unsplit(workshop, "Black A", first.json()["id"])
+    assert not any(h.print_id == UUID(first.json()["id"]) for h in before.holds)
+    assert workshop.net("Black A") == 159

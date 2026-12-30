@@ -82,7 +82,8 @@ export class LibraryStart {
     load: () => this.api.get('/api/v1/printer/page').pipe(timeout(READ_TIMEOUT_MS)),
   });
 
-  private readonly forecast = createResource({
+  protected readonly startNotice = signal<string | null>(null);
+  protected readonly forecast = createResource({
     params: () => true,
     load: () => this.api.get('/api/v1/planner/queue/forecast').pipe(timeout(READ_TIMEOUT_MS)),
   });
@@ -365,6 +366,7 @@ export class LibraryStart {
   }
 
   protected completed(outcome: ResultFormOutcome): void {
+    this.startNotice.set(outcome.notice ?? null);
     if (outcome.kind === 'saved' || outcome.kind === 'merged' || outcome.kind === 'not-counted') {
       this.lastSave.set({ printId: outcome.printId, undo: outcome.undo ?? null });
       this.refresh();

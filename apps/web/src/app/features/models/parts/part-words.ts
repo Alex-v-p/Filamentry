@@ -38,6 +38,11 @@ export function failedText(finishedAt: string | null): string {
 /** From the confirmed prints only. A number nobody knows is never shown as 0. */
 export function partStatus(part: Part): string {
   const good = part.good_pieces;
+  const last = (part as Part & { last_result?: string | null }).last_result;
+  if (last === 'failed') return 'Last print failed';
+  if (last === 'good' && !good) return 'Last print good';
+  if (last === 'cancelled') return 'Last print cancelled';
+  if (last === 'unknown') return 'Last result unknown';
 
   if (good !== null && good > 0) {
     return countWords(good, 'good piece');

@@ -139,7 +139,15 @@ export function createResultController({
     const stillOpen =
       !view.settlement_complete || view.owner_result === 'unknown' || view.state === 'running';
 
-    return { kind: 'saved', printId: view.id, stillOpen, undoEventId: view.undo_id ?? '' };
+    const changed = (view as AttemptView & { plan_changed_at_start?: boolean })
+      .plan_changed_at_start;
+    return {
+      kind: 'saved',
+      printId: view.id,
+      stillOpen,
+      undoEventId: view.undo_id ?? '',
+      ...(changed ? { notice: 'The plan changed. Started with the spool shown.' } : {}),
+    };
   }
 
   function announce(view: AttemptView): void {

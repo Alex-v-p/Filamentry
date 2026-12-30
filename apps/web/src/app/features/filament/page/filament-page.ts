@@ -30,6 +30,7 @@ import {
   viewFromQuery,
 } from '../data/list-address';
 import { isUnreachable, localList } from '../data/local-list';
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { SpoolChanges } from '../forms/spool-changes';
 import { underListSentences } from '../list/list-sentences';
 import { SpoolList } from '../list/spool-list';
@@ -141,6 +142,21 @@ import { SlotSection } from './slot-section';
 
         <ng-template appLoadContent>
           @if (answer(); as answered) {
+            @if (missing().length) {
+              <p class="s mb-2">
+                {{
+                  missing().length === 1
+                    ? "1 print doesn't say which spool it used"
+                    : missing().length + " prints don't say which spool they used"
+                }}
+                <button
+                  class="btn quiet"
+                  (click)="choosePrint(missing()[0], $any($event.currentTarget))"
+                >
+                  Choose
+                </button>
+              </p>
+            }
             @if (isFirstUse()) {
               <app-first-use [isOffline]="connection.isOffline()" />
             } @else {
@@ -219,6 +235,17 @@ import { SlotSection } from './slot-section';
   `,
 })
 export class FilamentPage {
+  private readonly forms = inject(PrintResultForms);
+  protected readonly missing = computed(
+    () =>
+      (this.answer()?.list as { unassigned_print_ids?: string[] } | undefined)
+        ?.unassigned_print_ids ?? [],
+  );
+  protected async choosePrint(printId: string, origin: HTMLElement): Promise<void> {
+    const outcome = await this.forms.open({ use: 'change', printId, focus: 'spool' }, origin);
+    if (outcome.kind === 'saved') this.store.list.reload();
+  }
+
   /** Filters and order. It stays while a drawer covers the page, so the list doesn't move. */
   readonly query = input.required<Params>();
 

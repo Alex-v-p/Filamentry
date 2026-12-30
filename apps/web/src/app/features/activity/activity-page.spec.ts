@@ -63,6 +63,31 @@ describe('the Activity page', () => {
     return { answer, page, button, harness };
   }
 
+  it.each(['attempt.logged', 'attempt.corrected'])(
+    'one Undo tap uses the current print step of %s and sign-ins stay behind a filter',
+    async (action) => {
+      const { answer, page, button, harness } = await open('/activity');
+      const login = entry({
+        id: 'login',
+        action: 'auth.signed_in',
+        sentence: [{ type: 'text', text: 'Signed in' }],
+      });
+      const print = entry({
+        action,
+        facts: { print_undo_id: 'step' },
+        undo: undo({ availability: 'impossible', reason: 'not_offered' }),
+      });
+      await answer(DAYS, daysAnswer([group([login]), group([print])]));
+      expect(page().textContent).not.toContain('Signed in');
+      button('Undo')!.click();
+      const back = await answer('/api/v1/printer/undo', {});
+      expect(back.body).toEqual({ undo_id: 'step' });
+      button('Show sign-ins')!.click();
+      harness.detectChanges();
+      expect(page().textContent).toContain('Signed in');
+    },
+  );
+
   it('offers Undo only where the server does, and says why where it can’t', async () => {
     const { answer, page } = await open('/activity');
 

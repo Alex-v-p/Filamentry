@@ -80,6 +80,7 @@ class PartLine(BaseModel):
 class WeighingQuestion(BaseModel):
     """The spool was weighed during the print, or at a moment that may lie before its end."""
 
+    counted_after: bool = Field(default_factory=bool)
     weighed_at: UtcInstant
     effective_weighed_at: UtcInstant  # its place in the ledger, on the same clock as the print
     net_g: Grams | None

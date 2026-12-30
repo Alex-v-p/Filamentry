@@ -11,16 +11,19 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.plan_port import plan
 from filamentry.core.signals import Provenance
+from filamentry.imports import service as imports
 from filamentry.imports.contracts import EstimateState
-from filamentry.printer import waiting
+from filamentry.library import service as library
+from filamentry.printer import filament_use, waiting
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.line_origins import left_for_line
-from filamentry.printer.models import Attempt
+from filamentry.printer.models import Attempt, AttemptContentRow
 from filamentry.printer.own_slots import slots_id
 from filamentry.printer.print_filaments import is_same_filament
 from filamentry.printer.result_contracts import (
@@ -162,13 +165,25 @@ def _open_form(
         for one in others
     ]
 
+    if is_draft and not saved and attempt.logged_model_id and not attempt.plate_id:
+        previous = _last_used(session, attempt)
+        if len(previous) == 1:
+            available = spools.list_stock(session, previous)
+            if (
+                available
+                and not available[0].retired
+                and available[0].simulated == attempt.simulated
+            ):
+                last = DraftLine(available[0], None, empty_because=EmptyBecause.NONE)
+                return [last], FormPlaces((_as_place(last),), is_draft=True)
+
     if not saved and (
-        (is_draft and attempt.planned_run_id)
+        (is_draft and (attempt.planned_run_id or attempt.plate_id))
         or (lines and not names_a_slot and all(line.stock is None for line in lines))
     ):
         # Nobody knows a slot: the plan and the plate can still say which spools it must be.
         planned = _planned_spools(session, attempt) if is_draft else {}
-        found = _loaded_for_plate(session, attempt, planned)
+        found = _loaded_for_plate(session, attempt, planned, suggest=is_draft)
 
         if found:
             return found, FormPlaces(tuple(map(_as_place, found)), is_draft=is_draft)
@@ -311,6 +326,12 @@ def _with_estimate(attempt: Attempt, line: DraftLine) -> DraftLine:
 def _planned_spools(session: Session, attempt: Attempt) -> dict[int, UUID]:
     """By the number of the filament in the file: what is reserved for the planned print."""
     run_id = attempt.planned_run_id
+    if run_id is None and attempt.plate_id and attempt.outside_plan:
+        # A separate copy can use the same spool without claiming the queued run.
+        planned = plan().planned_plates(session, [attempt.plate_id]).get(attempt.plate_id, ())
+        run_id = next(
+            (row.planned_run_id for row in planned if row.is_demo == attempt.simulated), None
+        )
 
     if run_id is None:
         return {}
@@ -322,8 +343,41 @@ def _planned_spools(session: Session, attempt: Attempt) -> dict[int, UUID]:
     } | plan().chosen_spools(session, run_id)
 
 
+def _last_used(session: Session, attempt: Attempt) -> list[UUID]:
+    model_id = attempt.logged_model_id
+    if attempt.plate_id:
+        model_id = imports.models_of_plates(session, [attempt.plate_id]).get(attempt.plate_id)
+    if not model_id:
+        return []
+    revisions = library.every_revision_of(session, model_id)
+    matching = select(AttemptContentRow.attempt_id).where(
+        AttemptContentRow.revision_id.in_(list(revisions))
+    )
+    recent = session.scalars(
+        select(Attempt.usage_lines)
+        .where(
+            Attempt.id != attempt.id,
+            Attempt.usage_confirmed.is_(True),
+            Attempt.removed_at.is_(None),
+            Attempt.merged_into_id.is_(None),
+            Attempt.simulated == attempt.simulated,
+            or_(Attempt.logged_model_id == model_id, Attempt.id.in_(matching)),
+        )
+        .order_by(Attempt.ended_by.desc().nulls_last(), Attempt.id.desc())
+    )
+    for lines in recent:
+        used = [
+            UUID(line["spool_id"])
+            for line in lines
+            if line.get("spool_id") and (line.get("grams") is None or Decimal(line["grams"]) > 0)
+        ]
+        if used:
+            return used
+    return []
+
+
 def _loaded_for_plate(
-    session: Session, attempt: Attempt, planned: Mapping[int, UUID]
+    session: Session, attempt: Attempt, planned: Mapping[int, UUID], *, suggest: bool = False
 ) -> list[DraftLine]:
     """Per filament of the plate the spool of ``planned``, else the one loaded spool that it can be,
     else an unknown spool (D6, "Which lines")."""
@@ -342,11 +396,12 @@ def _loaded_for_plate(
     wanted = {*loaded, *planned.values()}
     stock = {
         one.spool_id: one
-        for one in (spools.list_stock(session, list(wanted)) if wanted else ())
-        if one.simulated == attempt.simulated
+        for one in spools.list_stock(session, None if suggest else list(wanted))
+        if one.simulated == attempt.simulated and not one.retired
     }
     lines = []
 
+    recent: list[UUID] | None = None
     for estimate in estimates:
         reserved = planned.get(estimate.need.channel)
         fitting = [
@@ -357,6 +412,12 @@ def _loaded_for_plate(
 
         if reserved in stock:
             fitting = [stock[reserved]]
+        elif suggest and len(fitting) != 1:
+            if recent is None:
+                recent = _last_used(session, attempt)
+            matches = [one for one in stock.values() if is_same_filament(one, estimate.need)]
+            previous = [one for one in matches if one.spool_id in recent]
+            fitting = previous or matches
 
         if len(fitting) == 1:
             [only] = fitting
@@ -508,6 +569,7 @@ def questions_about(
             None,
         )
         found[spool_id] = WeighingQuestion(
+            counted_after=filament_use.counted_now(attempt),
             weighed_at=moment.weighed_at,
             effective_weighed_at=moment.effective_weighed_at,
             net_g=None if weighing is None else weighing.left_g,

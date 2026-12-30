@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, or_, select
@@ -138,6 +139,32 @@ def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
         )
         for row in contents.contents_of(session, attempt_id)
     )
+
+
+def unassigned_print_ids(session: Session) -> list[UUID]:
+    """Manual prints that can be assigned from the filament page, newest first."""
+    attempts = session.execute(
+        select(Attempt.id, Attempt.usage_lines, Attempt.waiting_result)
+        .where(
+            Attempt.origin == AttemptOrigin.MANUAL,
+            Attempt.removed_at.is_(None),
+            Attempt.merged_into_id.is_(None),
+            Attempt.state != AttemptState.RUNNING,
+            or_(Attempt.usage_confirmed.is_(False), Attempt.settlement_complete.is_(False)),
+        )
+        .order_by(Attempt.created_at.desc(), Attempt.id)
+    )
+    return [
+        identity
+        for identity, usage, waiting in attempts
+        for lines in [(waiting or {}).get("lines") or usage]
+        if not lines
+        or any(
+            line.get("spool_id") is None
+            and (line.get("grams") is None or Decimal(line["grams"]) != 0)
+            for line in lines
+        )
+    ]
 
 
 def running_manual(session: Session) -> list[Attempt]:

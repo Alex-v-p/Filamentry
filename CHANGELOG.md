@@ -3,8 +3,12 @@
 ## Unreleased
 
 - Library shows the last printer report, the next plate and shortcuts for prints, spools and files.
-- Log a print without a model. Leave the result, pieces or grams open for later.
-- Started, Done and Failed record one print. Remove a retry without erasing the failure.
+- Log a print suggests recent models and the likely spool. Leave unknown details open.
+- Hand logs count after weighing. Choose a missing spool later without holding stock.
+- Changing a weighing answer keeps the known whole-print grams.
+- Undo a print log or correction in Activity. Show sign-ins on request.
+- Part status follows the latest result.
+- Started keeps the displayed spool if the plan changes. Remove a retry without erasing the failure.
 - Log a separate print on a model without using its queued copy.
 - Correct a print’s grams or move them to another spool in one change. Undo restores both balances.
 - Print next reuses matching work. Add to queue keeps builds with missing figures.

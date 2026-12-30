@@ -45,6 +45,8 @@
           [appSubmitField]="'lines.' + (entry.state.lineId ?? entry.state.key) + '.grams'"
           [submitTarget]="state().shown.spoolOnly ? '[data-change-spool]' : '[data-grams]'"
           [line]="entry"
+          [manual]="facts().said === 'by_hand'"
+          (changeTime)="more.open = true; focusTime(more)"
           [id]="'result-grams-' + index"
           [spoolOnly]="state().shown.spoolOnly"
           [locked]="isLocked()"
@@ -112,7 +114,7 @@
   }
 </div>
 
-<details class="group" [open]="form().input.focus === 'pieces'">
+<details #more class="group" [open]="form().input.focus === 'pieces'">
   <summary class="btn min-h-11 w-full">More</summary>
 
   <div class="col g16 pt-3">

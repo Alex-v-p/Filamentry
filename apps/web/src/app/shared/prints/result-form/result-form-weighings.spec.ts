@@ -185,7 +185,8 @@ it('asks again after "No", and never saves without the grams that were typed', a
   await saveLog();
   const [saved] = http.expectOne(LOG).request.body.lines;
 
-  expect(saved.grams).toBeNull();
+  // 30 December: "changing an answer keeps the grams".
+  expect(Number(saved.grams)).toBe(30);
   expect(Number(saved.after_weigh_in_g)).toBe(12);
 });
 
@@ -435,4 +436,77 @@ it('keeps the answer when the same weighing is still inside the print', async ()
   await answerPreviews();
 
   expect(saves()[0].request.body.lines).toMatchObject([{ grams: '26', after_weigh_in_g: '6.00' }]);
+});
+
+it('keeps the whole 12.7 g through Change, No, Save change in three taps', async () => {
+  const saved = loggedWithAnswer.saved!;
+  await open(
+    { use: 'change', printId: 'print' },
+    {
+      ...loggedWithAnswer,
+      end: { ...loggedWithAnswer.end, earliest_at: null, is_seen: false },
+      saved: {
+        ...saved,
+        lines: [
+          { ...saved.lines[0], grams: '12.7', after_weigh_in_g: null, part_after_unknown: true },
+        ],
+      },
+    },
+    { ...byHand, started_at: null, ended_after: null },
+  );
+  radios()[1].click();
+  await settle();
+  expect(gramsField().value).toBe('');
+  await answerPreviews();
+  await press('Save change');
+  await answerPreviews();
+  const [change] = saves();
+  expect(Number(change.request.body.lines[0].grams)).toBe(12.7);
+  expect(change.request.body.lines[0].part_after_unknown).toBe(true);
+});
+
+it('Log + Save as good counts the suggested amount after weighing in two taps', async () => {
+  const marked = { ...question(AT_18_12), counted_after: true };
+  await open(log, facts({ said: 'by_hand', lines: [{ ...line, question: marked }] }));
+  expect(element.textContent).toContain('Counted after your weighing of 18:12');
+  expect(radios()).toHaveLength(0);
+  await press('Save as good');
+  previews(LOG + '/preview').forEach((r) =>
+    r.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
+  );
+  await settle();
+  expect(http.expectOne(LOG).request.body.lines[0]).toMatchObject({
+    grams: '4.00',
+    part_after_unknown: false,
+  });
+});
+
+it('offers recent models on the first tap in the empty search', async () => {
+  await open({ use: 'log' });
+  element.querySelector<HTMLInputElement>('[data-printed-name]')!.focus();
+  await settle();
+  http
+    .expectOne((r) => r.url === '/api/v1/catalogue/models' && !r.params.get('text'))
+    .flush({ items: [{ id: 'one', name: 'Sleeve' }] });
+  await settle();
+  expect(button('Sleeve')).toBeTruthy();
+});
+
+it('restores the typed part after No, Yes, No in three taps', async () => {
+  await open(
+    confirm,
+    facts({
+      end: endUnseen,
+      lines: [{ ...line, suggested_g: null, question: question(AT_18_12) }],
+    }),
+  );
+  radios()[1].click();
+  await settle();
+  await type('6');
+  radios()[0].click();
+  await settle();
+  expect(Number(gramsField().value)).toBe(20);
+  radios()[1].click();
+  await settle();
+  expect(gramsField().value).toBe('6');
 });

@@ -80,6 +80,7 @@ from filamentry.planner.queue import routes as planner_queue
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
+from filamentry.printer import undoing as printer_undoing
 from filamentry.printer.filament_use import PrintChanged
 from filamentry.printer.result_contracts import ReviewsAsked
 from filamentry.spools import jobs as spools_jobs
@@ -199,6 +200,7 @@ _UNDO_MODULES = [
     library_undoing,
     planner_plan_undoing,
     planner_undoing,
+    printer_undoing,
 ]
 
 

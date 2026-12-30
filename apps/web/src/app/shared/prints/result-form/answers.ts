@@ -21,6 +21,7 @@ export interface PartAnswer {
 }
 
 export interface AmountAnswer {
+  whole?: string | null;
   /** As typed. */
   grams?: string;
 
@@ -43,6 +44,8 @@ export interface AmountAnswer {
 }
 
 export interface LineAnswer {
+  /** The other field's answer while switching between total and after a weighing. */
+  otherAmount?: AmountAnswer;
   channel?: number | null;
   lineId?: string;
 

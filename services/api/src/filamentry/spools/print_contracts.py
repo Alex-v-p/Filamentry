@@ -59,6 +59,9 @@ class PrintUse:
     chosen_spool_id: UUID | None = None  # the owner said which spool it was
     known_when_named: tuple[KnownContent, ...] | None = None
     covered_by_other: tuple[UUID, ...] = ()
+    # A printer with just a holder can suggest it in the form even on a hand
+    # log. Its slot history alone is not the owner's choice.
+    unassigned_manual: bool = False
 
 
 @dataclass(frozen=True)

@@ -4,11 +4,11 @@ Everything comes from the step that the act kept. Filament goes back and is book
 ledger, so a spool that was weighed since stays right.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -24,6 +24,7 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import moment
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.undo import UndoRegistry
 from filamentry.printer import (
     alerting,
     completion,
@@ -59,6 +60,46 @@ OFFERED_FOR = timedelta(minutes=1)
 
 # Of a merge of two observed prints, the first one keeps its own start.
 _OF_THE_END = ("state", "ended_after", "ended_by", "observed_job_id")
+
+
+def register(registry: UndoRegistry) -> None:
+    registry.print_undos = _available_steps
+
+
+def _available_steps(session: Session, events: Collection[UUID]) -> dict[UUID, UUID]:
+    """Offer the same guarded action as the print itself, including on older entries."""
+    if not events:
+        return {}
+    steps = list(
+        session.scalars(
+            select(UndoStep).where(
+                UndoStep.event_id.in_(events),
+                UndoStep.undone_at.is_(None),
+                UndoStep.kind.in_((UndoKind.LOGGED, UndoKind.CONFIRMED)),
+            )
+        )
+    )
+    if not steps:
+        return {}
+    ids = {UUID(key) for step in steps for key in step.after["prints"]}
+    current = {
+        str(row.id): row
+        for row in session.scalars(
+            select(Attempt).where(
+                Attempt.id.in_(ids), Attempt.removed_at.is_(None), Attempt.merged_into_id.is_(None)
+            )
+        )
+    }
+    return {
+        step.event_id: step.id
+        for step in steps
+        if step.event_id
+        and step.after["prints"]
+        and all(
+            key in current and still_applies(session, current[key], snapshot)
+            for key, snapshot in step.after["prints"].items()
+        )
+    }
 
 
 def undo(session: Session, actor: Actor, undo_id: UUID) -> list[UUID]:
@@ -274,16 +315,15 @@ def _book_as_before(
         matching.link_run(session, attempt, UUID(before["planned_run_id"]))
 
     if before["usage_confirmed"] and not attempt.usage_confirmed:
+        lines = as_usage(before["usage_lines"])
         settled = spools.settle_again(
             session,
             actor,
             Settlement(
                 attempt_id=attempt.id,
                 planned_run_id=attempt.planned_run_id,
-                times=filament_use.times_of(attempt),
-                lines=start_estimates.with_estimates(
-                    session, attempt, as_usage(before["usage_lines"])
-                ),
+                times=filament_use.settlement_times(attempt, lines),
+                lines=start_estimates.with_estimates(session, attempt, lines),
                 request_key=f"{attempt.id}:booked-again:{undo_id}",
                 simulated=attempt.simulated,
                 label=attempt.label,

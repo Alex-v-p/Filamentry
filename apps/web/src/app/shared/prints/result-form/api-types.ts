@@ -12,7 +12,7 @@ export type FormLine = Schemas['FormLine'] & {
   provenance?: Provenance | null;
 };
 
-export type WeighingQuestion = Schemas['WeighingQuestion'];
+export type WeighingQuestion = Schemas['WeighingQuestion'] & { counted_after?: boolean };
 
 export type PartLine = Schemas['PartLine'];
 

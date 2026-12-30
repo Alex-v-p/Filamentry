@@ -131,9 +131,28 @@
     </article>
   }
 
+  @if (startNotice(); as message) {
+    <p class="s m" role="status">{{ message }}</p>
+  }
   @if (next(); as plate) {
-    <article class="panel row g8 wrap px-3 py-2.5">
-      <div class="min-w-0 grow">
+    <article aria-label="Next" class="panel col min-h-40 g4 px-3 py-2">
+      <div class="min-w-0 w-full">
+        <div class="row justify-between -my-2">
+          <h2 class="s m min-h-11 row">Next</h2>
+          @if (!manualPrint()) {
+            <button
+              class="link min-h-11"
+              (click)="
+                openResult(
+                  { use: 'log', about: { plannedRunId: plate.runId, plateId: plate.plateId } },
+                  $any($event.currentTarget)
+                )
+              "
+            >
+              Change
+            </button>
+          }
+        </div>
         <p class="b [overflow-wrap:anywhere]">
           {{ plate.name }}
           @if (plate.copy) {
@@ -151,7 +170,7 @@
       @if (manualPrint()) {
         <a class="btn min-h-11" [routerLink]="plannerLink">View queue</a>
       } @else {
-        <div class="row g8 wrap">
+        <div class="grid grid-cols-3 gap-1">
           <button
             appButton
             class="min-h-11"
@@ -188,25 +207,16 @@
 
         <p class="s m basis-full">
           @if (plate.displayed.pieces) {
-            Done · {{ plate.displayed.pieces }} good · {{ plate.estimate }}
+            Done · {{ plate.displayed.pieces }} good.
           } @else {
-            Done means all pieces are good.
+            Done · all good.
           }
           Failed · grams unknown.
-          <button
-            class="btn quiet"
-            (click)="
-              openResult(
-                { use: 'log', about: { plannedRunId: plate.runId, plateId: plate.plateId } },
-                $any($event.currentTarget)
-              )
-            "
-          >
-            Change
-          </button>
         </p>
       }
     </article>
+  } @else if (forecast.status() === 'loading') {
+    <div class="panel h-40" aria-busy="true" aria-label="Loading next plate"></div>
   } @else if (waiting() > 0) {
     <div class="row g8 wrap">
       <p class="s m">{{ waiting() }} {{ waiting() === 1 ? 'plate waits' : 'plates wait' }}</p>

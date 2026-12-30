@@ -182,3 +182,39 @@ it('coalesces only the same action on the same displayed draft', async () => {
   expect(await first).toBe('repair');
   http.expectNone((request) => request.method === 'POST');
 });
+
+it('one Started tap keeps the displayed spool when the plan changes', async () => {
+  const service = TestBed.inject(PrintResultForms);
+  const open = vi.spyOn(service, 'open').mockResolvedValue({ kind: 'later' });
+  const api = TestBed.inject(HttpTestingController);
+  const saved = service.commit(
+    {
+      use: 'log',
+      about: { plannedRunId: 'run' },
+      basis: 'shown',
+      displayed: { ids: ['shown-a'], spools: ['Black B'] },
+    },
+    'started',
+    document.body,
+  );
+  const path = '/api/v1/printer/attempts';
+  api.expectOne(path + '/draft-form').flush(formFacts({ basis: 'new' }));
+  await settle();
+  api
+    .match(path + '/preview')
+    .forEach((r) => r.flush({ spools: [], is_saved_as: 'started', held_unknown_spool: false }));
+  await settle();
+  const request = api.expectOne('/api/v1/planner/runs/run/record');
+  expect(request.request.body).toMatchObject({
+    planned_run_id: 'run',
+    action: 'started',
+    lines: [{ spool_id: 'shown-a', grams: null }],
+  });
+  request.flush({ ...attempt, owner_result: null, undo_id: 'undo' });
+  await settle();
+  expect(await saved).toMatchObject({
+    kind: 'saved',
+    notice: 'Started with Black B. The plan now shows Black A.',
+  });
+  expect(open).not.toHaveBeenCalled();
+});

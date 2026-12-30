@@ -178,7 +178,8 @@ def test_a_print_logged_without_lines_keeps_the_unknown_spool_that_its_form_show
     workshop = one_spool_printer
     logged = log_desk_hook(workshop)
     assert spools_in(workshop.form(logged["id"])["lines"]) == ["Black A", None]
-    assert workshop.is_held_whole("Black C")
+    # 30 December: "A print logged by hand without a spool holds NO spool."
+    assert not workshop.is_held_whole("Black C")
 
     black_a = workshop.line("Black A", "9", channel=None)
     saved = workshop.confirm(logged["id"], lines=[black_a])

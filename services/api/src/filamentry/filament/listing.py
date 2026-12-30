@@ -25,6 +25,7 @@ from filamentry.filament.schemas_list import (
 )
 from filamentry.filament.schemas_spool import ObstacleOut
 from filamentry.filament.why_not_free import prints_in_the_way, why_not_free
+from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import CannotBeUsedUp, SpoolDetails
 from filamentry.spools.free_filament_types import (
@@ -80,6 +81,7 @@ class _Listing:
         samples = [one for one in self._now.in_use if one.stock.simulated]
 
         return FilamentList(
+            unassigned_print_ids=printer.unassigned_print_ids(self._session),
             items=[self._row(one) for one in rows],
             total=len(matching),
             spools_in_use=len(self._counted(self._now.in_use)),

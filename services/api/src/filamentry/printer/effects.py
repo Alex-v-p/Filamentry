@@ -13,6 +13,7 @@ from filamentry.printer.contents import contents_of
 from filamentry.printer.form_lines import spool_ref
 from filamentry.printer.models import Attempt
 from filamentry.printer.result_contracts import ResultEffect, SavedAs, SpoolEffect
+from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage, saved_form
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock
@@ -55,7 +56,8 @@ def effect_of(
                 if spool_id in named or before[spool_id] != after[spool_id]
             ],
             is_saved_as=_saved_as(session, attempt),
-            held_unknown_spool=any(line.spool_id is None and line.grams != 0 for line in used),
+            held_unknown_spool=not is_by_hand(attempt)
+            and any(line.spool_id is None and line.grams != 0 for line in used),
             plan=None if of_plan is None else PlanEffectOut.model_validate(of_plan),
         )
     finally:

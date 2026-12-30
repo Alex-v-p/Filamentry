@@ -10,6 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, RouterOutlet } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { cleanUpPage, openPanes, setUpSurfaces } from '../../../shared/ui/surface/surface-testing';
 import { filamentRoutes } from '../filament.routes';
@@ -89,7 +90,10 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     if (url === LIST) {
       listReads += 1;
 
-      return list({ items: rows, total: rows.length, spools_in_use: rows.length });
+      return {
+        ...list({ items: rows, total: rows.length, spools_in_use: rows.length }),
+        unassigned_print_ids: ['sleeve'],
+      };
     }
 
     if (url === `${LIST}/slots`) {
@@ -266,6 +270,19 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   afterEach(async () => {
     cleanUpPage();
     document.querySelector('.cdk-overlay-container')?.remove();
+  });
+
+  it('shows a single unassigned print and opens its spool in one tap', async () => {
+    expect(page().textContent).toContain("1 print doesn't say which spool it used");
+    const open = vi
+      .spyOn(TestBed.inject(PrintResultForms), 'open')
+      .mockResolvedValue({ kind: 'cancelled' });
+    await press('Choose', page());
+    expect(tapped).toEqual(['Choose']);
+    expect(open).toHaveBeenCalledWith(
+      { use: 'change', printId: 'sleeve', focus: 'spool' },
+      expect.anything(),
+    );
   });
 
   it('weighs the suggested spool in two taps and one entry', async () => {

@@ -192,9 +192,20 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
         matching.link_run(session, attempt, planned_run_id)
 
     if new.basis is not None and new.basis != form_facts.draft_basis(session, attempt):
-        raise ConflictError(
-            "The plate or spools changed. Check the new details.", code="form_changed"
-        )
+        # A start records an observed choice. It books no grams and grants no
+        # pieces. The run and plate identity have already been checked.
+        if (
+            new.state is AttemptState.RUNNING
+            and new.planned_run_id
+            and new.plate_id
+            and new.form
+            and new.form.lines
+        ):
+            attempt.plan_changed_at_start = True
+        else:
+            raise ConflictError(
+                "The plate or spools changed. Check the new details.", code="form_changed"
+            )
 
     _save_form(session, actor, attempt, new, request_key)
     filament_use.report_same_prints(session, same_ids)

@@ -10,7 +10,13 @@ export type { ResultAction, ResultFormFacts, UndoRef } from '../../../core/api/q
 interface ResultOptions {
   repairReason?: string;
   warned?: { basis: string; spools: import('./api-types').SpoolEffect[] };
-  displayed?: { spools?: string[]; grams?: string | null; pieces?: number | null; ids?: string[] };
+  displayed?: {
+    channels?: (number | null)[];
+    spools?: string[];
+    grams?: string | null;
+    pieces?: number | null;
+    ids?: string[];
+  };
   outsidePlan?: boolean;
   basis?: string;
   version?: number;
@@ -33,7 +39,7 @@ type ResultSubject =
       };
     };
 
-export type ResultFormOutcome = ResultOutcome & { undo?: UndoRef | null };
+export type ResultFormOutcome = ResultOutcome & { notice?: string; undo?: UndoRef | null };
 
 type ResultOutcome =
   | { kind: 'saved'; printId: string; stillOpen: boolean; undoEventId: string }
