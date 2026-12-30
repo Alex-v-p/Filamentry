@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
+import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers';
@@ -28,7 +29,7 @@ const NO_CONNECTION = 'No connection.';
 
 @Component({
   selector: 'app-model-header',
-  imports: [Button, DemoMark, FoldedText, Icon, QueueActions],
+  imports: [Button, DemoMark, FoldedText, Icon, QueueActions, QuickPrintActions],
   templateUrl: './model-header.html',
 })
 export class ModelHeader {
@@ -179,7 +180,7 @@ export class ModelHeader {
 
     entries.push(
       {
-        text: 'Log a print by hand',
+        text: 'Log a print',
         unavailable: offline,
         run: () => void this.actions.logPrint(model, origin),
       },

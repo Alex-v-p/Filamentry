@@ -90,6 +90,10 @@ def why_it_needs_a_number(
     if attempt.state == AttemptState.RUNNING:
         return NeedsNumber.STILL_PRINTING
 
+    # A weighing can settle the stock without saying anything about the result.
+    if attempt.usage_confirmed and attempt.owner_result is None:
+        return NeedsNumber.RESULT_NOT_KNOWN
+
     is_unknown = outcome_of(attempt) is AttemptState.ENDED_UNKNOWN
 
     if attempt.owner_result == OwnerResult.UNKNOWN or (is_unknown and not attempt.waiting_because):
@@ -184,7 +188,9 @@ def oldest_end_first(attempt: Attempt) -> tuple[bool, datetime, UUID]:
 
 
 def prints_to_confirm(session: Session) -> PrintsToConfirm:
-    attempts = sorted(session.scalars(to_confirm()), key=oldest_end_first)
+    attempts = sorted(
+        session.scalars(to_confirm(include_missing_results=True)), key=oldest_end_first
+    )
     still_there = StillThere(session)
     found: list[tuple[Attempt, list[DraftLine], NeedsNumber | None]] = []
 

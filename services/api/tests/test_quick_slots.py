@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.core.idempotency import fingerprint
 from filamentry.core.undo import UndoRegistry
 from filamentry.filament.schemas_slots import SlotChangeRequest
-from filamentry.filament.slot_review import undoing
 from filamentry.filament.slot_review.reviews import KEPT
 from filamentry.printer.models import Attempt, Printer
 from filamentry.spools import service as spools
@@ -83,7 +82,7 @@ def balances(
         return stock[old].net_g, stock[new].net_g
 
 
-def test_later_reload_move_replay_and_undo_preserve_total(
+def test_scene_9_later_reload_move_replay_and_undo_preserve_total(
     client: TestClient,
     session_factory: sessionmaker[Session],
     late_swap: tuple[dict[str, object], UUID, UUID],
@@ -92,6 +91,10 @@ def test_later_reload_move_replay_and_undo_preserve_total(
     saved = save_swap(client, body)
     assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
     [review] = reviews(client)
+    attempt_id = review["attempt_id"]
+    form = client.get(f"/api/v1/printer/attempts/{attempt_id}/form").json()
+    assert [row["review_id"] for row in form["reviews"]] == [review["review_id"]]
+    assert client.get(f"{URL}/slot-reviews", params={"attempt_id": str(uuid4())}).json() == []
     assert Decimal(str(review["grams"])) == 24
     assert review["from_spool_id"] == str(old)
     assert review["to_spool_id"] == str(new)
@@ -110,6 +113,8 @@ def test_later_reload_move_replay_and_undo_preserve_total(
     assert balances(session_factory, old, new) == (Decimal(100), Decimal(76))
     assert reviews(client) == []
 
+    assert client.get(f"/api/v1/printer/attempts/{attempt_id}/form").json()["reviews"] == []
+    assert len({saved["event_id"], *moved.json()["event_ids"]}) == 2
     [event] = moved.json()["event_ids"]
     assert client.post(f"{URL}/undo/{event}", json={}, headers=key()).status_code == 200
     assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
@@ -192,6 +197,22 @@ def test_occupied_spool_moves_to_holder_and_unknown_time_survives_reload(
     result = client.post(f"{URL}/undo/{saved['event_id']}", json={}, headers=key())
     assert result.status_code == 200, result.text
     assert client.get(f"{URL}/slots").json()["slots"][0]["spool"]["id"] == str(old)
+
+
+def test_clear_at_unknown_time_survives_reload_and_undo(
+    client: TestClient,
+    late_swap: tuple[dict[str, object], UUID, UUID],
+) -> None:
+    body, old, _ = late_swap
+    saved = save_swap(
+        client,
+        {**body, "content": "unknown", "spool_id": None, "since": None, "since_unknown": True},
+    )
+    now = client.get(f"{URL}/slots").json()["slots"][0]
+    assert now["content"] == "unknown" and now["since_unknown"]
+    assert client.post(f"{URL}/undo/{saved['event_id']}", json={}, headers=key()).is_success
+    restored = client.get(f"{URL}/slots").json()["slots"][0]
+    assert restored["spool"]["id"] == str(old) and not restored["since_unknown"]
 
 
 def test_same_content_can_correct_its_time(
@@ -361,8 +382,7 @@ def test_keep_leaves_stock_alone_and_can_be_undone_from_activity(
     assert isinstance(client.app, FastAPI)
     registry = client.app.state.undo_registry
     assert isinstance(registry, UndoRegistry)
-    if registry.handler_for(KEPT) is None:
-        undoing.register(registry)
+    assert registry.handler_for(KEPT) is not None
 
     body, old, new = late_swap
     save_swap(client, body)

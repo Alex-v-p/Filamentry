@@ -1,4 +1,24 @@
-<app-manual-prints (changed)="data.reload()" />
+<app-manual-prints (changed)="refreshPrints()" />
+
+@if (nextQueued(); as next) {
+  @if (!scheduled() || state() === 'no_printer') {
+    <section class="panel col g8 p-5">
+      <h2 class="t3">Next in the queue</h2>
+      <p class="b">{{ next.plate_name || 'Next plate' }} · Copy {{ next.copy_number }}</p>
+      <p class="s">
+        {{ next.estimate_g != null ? '≈' + grams(next.estimate_g) + ' g' : 'Grams unknown' }} ·
+        {{ next.duration_s != null ? '≈' + duration(next.duration_s) : 'Time unknown' }}
+      </p>
+      <app-quick-print-actions
+        [input]="{
+          use: 'log',
+          about: { plannedRunId: next.run_id!, plateId: next.plate_id ?? undefined },
+        }"
+        (changed)="refreshPrints()"
+      />
+    </section>
+  }
+}
 
 @if (saved(); as receipt) {
   <section class="panel row g8 wrap p-4">
@@ -178,9 +198,9 @@
         />
       }
 
-      @if (page()!.next_in_plan; as next) {
+      @if (scheduled(); as next) {
         <app-next-in-plan
-          (changed)="data.reload()"
+          (changed)="refreshPrints()"
           [print]="next"
           [isBedInUse]="isEnded()"
           [nowMs]="data.nowMs()"

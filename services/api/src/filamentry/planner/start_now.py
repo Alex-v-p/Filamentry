@@ -652,6 +652,7 @@ def _is_made_for(stock: SpoolStock, channel: ChannelFigures) -> bool:
         channel.material is not None
         and channel.colour_name is not None
         and colour is not None
+        and stock.material is not None
         and stock.material.casefold() == channel.material.casefold()
         and colour.casefold() == channel.colour_name.casefold()
     )

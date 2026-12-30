@@ -430,6 +430,20 @@ def test_upgrade_preserves_every_legacy_quantity_and_entry(session: Session) -> 
         assert spools.list_stock(session) == before
         assert session.execute(entries).all() == original
 
+        # Exercise the entire joined upgrade on populated tables. Keep the independent
+        # 0014 assertions above, including the write through the former unique index.
+        chain = list(scripts.iterate_revisions("0020_page_read_indexes", "0013_trial_uploads"))
+        assert [row.revision[:4] for row in reversed(chain)] == [f"{i:04}" for i in range(14, 21)]
+        session.flush()
+        for row in chain:
+            row.module.downgrade()
+        assert session.execute(entries).all() == original
+        for row in reversed(chain):
+            row.module.upgrade()
+        session.expire_all()
+        assert spools.list_stock(session) == before
+        assert session.execute(entries).all() == original
+
 
 def test_unknown_material_is_not_a_match_even_after_weighing(session: Session) -> None:
     spool = spools.add_spool(session, OWNER, NewSpool())

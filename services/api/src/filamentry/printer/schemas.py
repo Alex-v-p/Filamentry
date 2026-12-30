@@ -307,7 +307,7 @@ class LogAttemptRequest(ResultFields):
     """All subject fields may be left blank."""
 
     model_id: UUID | None = None
-    outside_plan: bool = False
+    outside_plan: bool = Field(default_factory=bool)
 
     # Without a ``result``: "started" is still printing, the others wait for confirmation.
     status: Literal["started", "finished", "failed"] | None = None
@@ -326,6 +326,11 @@ class LogAttemptRequest(ResultFields):
 class RecordRunRequest(RecordRun):
     """The same optional evidence as the result form, with the run as the subject."""
 
+    # A detailed log can repeat the subject the owner saw. The URL still decides the run.
+    planned_run_id: UUID | None = None
+    plate_id: UUID | None = None
+    model_id: UUID | None = None
+    name: Annotated[StorableText, Field(max_length=300)] | None = None
     started_at: UtcInstant | None = None
     ended_at: UtcInstant | None = None
     notes: Notes | None = None

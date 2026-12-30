@@ -4,11 +4,10 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any, Literal, Never
+from typing import Any, Literal
 from uuid import UUID
 
 from filamentry.activity.contracts import LinkedItem
-from filamentry.core.errors import DomainError
 
 
 class AlertCategory(StrEnum):
@@ -460,21 +459,3 @@ class MutedUntil:
     kind: AlertKind
     until: datetime | None
     until_attempt_id: UUID | None
-
-
-# --- Until every route is built -------------------------------------------------------------------
-
-
-class NotBuiltYetError(DomainError):
-    """The answer of a route whose shape is agreed but which has no code yet: never made-up data.
-
-    For the routes of ``alerts``, ``inbox`` and ``ai``. It goes with the last of them.
-    """
-
-    status = 501
-    code = "not_built_yet"
-    title = "This part isn't built yet"
-
-
-def not_built_yet() -> Never:
-    raise NotBuiltYetError("This part of Filamentry isn't built yet.")

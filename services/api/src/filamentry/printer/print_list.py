@@ -91,7 +91,7 @@ def is_shown() -> ColumnElement[bool]:
 
 
 def _needs_you() -> ColumnElement[bool]:
-    waiting = to_confirm().whereclause
+    waiting = to_confirm(include_missing_results=True).whereclause
 
     return false() if waiting is None else waiting
 
@@ -333,7 +333,11 @@ def _around(session: Session, rows: Sequence[Attempt]) -> _Around:
             for stock in (spools.list_stock(session, sorted(spool_ids)) if spool_ids else ())
         },
         waiting=set(
-            session.scalars(to_confirm().with_only_columns(Attempt.id).where(Attempt.id.in_(ids)))
+            session.scalars(
+                to_confirm(include_missing_results=True)
+                .with_only_columns(Attempt.id)
+                .where(Attempt.id.in_(ids))
+            )
         ),
     )
 

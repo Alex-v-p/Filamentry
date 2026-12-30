@@ -76,6 +76,9 @@ class PlannerPort:
 
         return found
 
+    def plate_for_run(self, session: Session, run_id: UUID) -> UUID | None:
+        return session.scalar(select(RunRow.plate_id).where(RunRow.id == run_id))
+
     def planned_runs(self, session: Session, run_ids: Collection[UUID]) -> dict[UUID, PlannedPrint]:
         reading = _read(session) if run_ids else None
 

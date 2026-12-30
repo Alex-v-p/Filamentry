@@ -96,7 +96,8 @@ export function remainingText(part: PartProgress, failure?: string): string {
     part.planned ? `${part.planned} planned` : '',
   ].filter(Boolean);
 
-  const needed = failure ? `${failure}, ${waiting}` : waiting;
+  const reason = failure ?? (part.failed_later ? 'Failed later' : null);
+  const needed = reason ? `${reason}, ${waiting}` : waiting;
 
   return `${needed} · ${states.length ? states.join(', ') : 'Not planned yet'}`;
 }

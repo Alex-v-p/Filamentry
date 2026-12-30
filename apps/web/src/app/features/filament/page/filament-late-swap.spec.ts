@@ -93,6 +93,17 @@ function answerFor({ request }: TestRequest): object | null {
   switch (request.url) {
     case '/api/v1/filament':
       return list({ items: [], total: 0 });
+    case '/api/v1/filament/slot-reviews':
+      return [
+        {
+          ...CHANGED.confirmed_prints[0],
+          review_id: 'review',
+          provenance: 'manual',
+          from_spool_id: 'spool-a',
+          to_spool_id: 'spool-c',
+          to_spool: CHANGED.grams_can_move_to,
+        },
+      ];
     case SLOTS_URL:
       return SLOTS;
     case '/api/v1/filament/weigh/next':
@@ -172,12 +183,18 @@ describe('a window that opens while the address of a drawer is left', { timeout:
 
   /** Says in the open slot drawer that the slot is empty, and sends it. */
   async function sendEmptySlot(): Promise<TestRequest> {
-    openPanes().at(-1)!.querySelector<HTMLElement>('app-spool-picker button')!.click();
-    await settle();
-    await press('Slot is empty');
-    await press('Save change');
+    await press('Empty');
+    const write = unanswered.find(({ request }) => request.method === 'PUT')!;
+    expect(write.request.body.content).toBe('empty');
+    return write;
+  }
 
-    return unanswered.find(({ request }) => request.method === 'PUT')!;
+  async function reviewFromPage(): Promise<void> {
+    expect(isShown('app-slot-reviews')).toBe(false);
+    document.querySelector<HTMLElement>('app-slot-review-link button')!.click();
+    await settle();
+    expect(isShown('app-slot-reviews')).toBe(true);
+    expect(openPanes().at(-1)!.textContent).toContain('Black C');
   }
 
   /** The save gets no answer and the owner closes the drawer. Returns the look-up of the save. */
@@ -228,7 +245,10 @@ describe('a window that opens while the address of a drawer is left', { timeout:
       (await sendEmptySlot()).flush(CHANGED);
       await settle();
 
-      expect(isShown('app-late-swap-dialog')).toBe(true);
+      expect(isShown('app-slot-drawer')).toBe(true);
+      expect(isShown('app-slot-reviews')).toBe(false);
+      await press('Review');
+      expect(isShown('app-slot-reviews')).toBe(true);
       expect(currentUrl()).toBe(after);
 
       // On a wide window a dialog has no step of its own in the history.
@@ -253,8 +273,11 @@ describe('a window that opens while the address of a drawer is left', { timeout:
     lookUp.flush({ state: 'done', result: CHANGED });
     await settle();
 
+    expect(isShown('app-weigh-drawer')).toBe(true);
+    openPanes().at(-1)!.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    await settle();
     expect(isShown('app-weigh-drawer')).toBe(false);
-    expect(isShown('app-late-swap-dialog')).toBe(true);
+    await reviewFromPage();
     expect(currentUrl()).toBe('/filament');
   });
 
@@ -270,13 +293,13 @@ describe('a window that opens while the address of a drawer is left', { timeout:
     await settle();
 
     expect(isShown('app-weigh-drawer')).toBe(true);
-    expect(isShown('app-late-swap-dialog')).toBe(false);
+    expect(isShown('app-slot-reviews')).toBe(false);
 
     held('/weigh-ins').flush(result());
     await settle();
 
     expect(isShown('app-weigh-drawer')).toBe(false);
-    expect(isShown('app-late-swap-dialog')).toBe(true);
+    await reviewFromPage();
     expect(currentUrl()).toBe('/filament');
   });
 
@@ -289,9 +312,12 @@ describe('a window that opens while the address of a drawer is left', { timeout:
     await startWeighing();
     lookUp.flush({ state: 'done', result: CHANGED });
     await settle();
+    expect(weightField().value).toBe('356');
+    openPanes().at(-1)!.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    await settle();
     await press('Keep editing');
 
-    expect(isShown('app-late-swap-dialog')).toBe(false);
+    expect(isShown('app-slot-reviews')).toBe(false);
     expect(weightField().value).toBe('356');
 
     // This drawer has no Cancel button: its cross closes it.
@@ -300,7 +326,7 @@ describe('a window that opens while the address of a drawer is left', { timeout:
     await press('Discard changes');
 
     expect(isShown('app-weigh-drawer')).toBe(false);
-    expect(isShown('app-late-swap-dialog')).toBe(true);
+    await reviewFromPage();
     expect(currentUrl()).toBe('/filament');
   });
 

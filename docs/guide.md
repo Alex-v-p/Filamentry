@@ -61,6 +61,38 @@ When you chose a code yourself with `FILAMENTRY_AUTH_SETUP_TOKEN`, use that one:
 A password has 10 to 200 characters. A browser stays signed in until 30 days without use, and at most
 180 days.
 
+<!-- section: quick -->
+## At the printer
+
+Open Library without a filter. Check the last report time before relying on the printer status.
+You can record a print even when the printer is offline.
+
+Choose Add files to save originals. You can browse while they upload. Keep the tab open until the
+last transfer finishes. Open transfers to check individual refusals or undo the batch. You can
+sort the files and describe their plates later. A ZIP is saved as one archive. Its contents are
+not added separately.
+
+On a model, use Print next to move it up the queue or Add to queue to keep it for later.
+Planner shows which plates are ready and what each waiting plate needs. The forecast does
+not reserve filament. Accept a schedule to reserve it.
+
+Start the machine yourself. Tap Started on the plate and then Done or Failed when it finishes.
+A failed queued plate gets another try. For a separate copy, use Log a print on the model.
+That print leaves the queued copy alone. Log a print also works without a name or model.
+
+Leave grams blank if you do not know them. Zero means you used none. An estimate has an
+≈ sign. Tap the grams on a saved print to correct them. Undo restores the previous entry.
+When an older print has missing piece counts, open the print to enter what came out.
+
+Choose Add a spool and then Add spool to save just the code. Add the material, colour and
+empty spool weight when you know them. Under Weigh, enter the scale reading including the
+spool and tap Save weight. With a known empty weight, 600 g on the scale minus 200 g empty
+leaves 400 g of filament. Applying measured use to a print leaves its result for you to confirm.
+
+If you changed a spool earlier, open its slot and enter when it went in. Review the affected
+prints when you are ready. Keep a print on the original spool or move its grams to the new one.
+You can undo the move in Activity.
+
 <!-- section: reset -->
 ## Reset the password
 
@@ -183,8 +215,9 @@ sudo chown -R 10001:10001 /path/to/filamentry-data
 chmod -R o+rX /path/to/models
 ```
 
-In the app, at `/folders`, you choose which folders inside it are watched. Files that lie directly in
-it are not picked up.
+Open `/folders` and choose Watch a folder. You can watch a subfolder or the entire model folder.
+The entire folder includes files directly inside it. Filamentry waits for a file to stop changing
+before adding it.
 
 The folder for backups is yours: whoever runs `./scripts/backup` must be able to write in it.
 

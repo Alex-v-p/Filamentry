@@ -149,11 +149,11 @@ describe('a plate row', () => {
     expect(menuOf(serverRow('1'))).toContain('Mark as started');
   });
 
-  it('offers only "Mark as printed" without figures outside the plan', () => {
+  it('offers both physical records without figures outside the plan', () => {
     const offered = menuOf(serverRow('1', { status: 'no_estimate', is_in_accepted_plan: false }));
 
     expect(offered).toContain('Mark as printed');
-    expect(offered).not.toContain('Mark as started');
+    expect(offered).toContain('Mark as started');
   });
 
   it('doesn’t pin or move the spool of a printing plate', () => {

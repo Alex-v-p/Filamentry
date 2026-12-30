@@ -66,7 +66,7 @@ class Shelf:
                 spools=tuple(
                     self._spool(stock, own_runs)
                     for stock in self._stock
-                    if stock.simulated == uses_samples
+                    if stock.simulated == uses_samples and stock.material is not None
                 ),
                 unknown_slots=self._unknown_slots if loaded_only else (),
                 has_unreported_slots=loaded_only and self._source.has_unreported_slots,
@@ -76,6 +76,8 @@ class Shelf:
         return self._ready[key]
 
     def _spool(self, stock: SpoolStock, own_runs: Collection[UUID]) -> SpoolOnHand:
+        if stock.material is None:
+            raise ValueError("A spool without a material cannot be matched automatically.")
         free = self._free[stock.spool_id]
         blocking = {hold.print_id for hold in free.holds if hold.held_as is HeldAs.WHOLE_SPOOL}
         wanted_g = sum(

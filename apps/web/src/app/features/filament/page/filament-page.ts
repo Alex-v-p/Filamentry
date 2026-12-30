@@ -66,7 +66,7 @@ import { SlotSection } from './slot-section';
             [attr.aria-describedby]="offlineReason()"
           >
             <app-icon name="plus" />
-            Add spool
+            Add a spool
           </a>
 
           <a
@@ -77,7 +77,7 @@ import { SlotSection } from './slot-section';
             [attr.aria-describedby]="offlineReason()"
           >
             <app-icon name="scale" />
-            Weigh a spool
+            Weigh
           </a>
         }
       </div>
@@ -91,7 +91,7 @@ import { SlotSection } from './slot-section';
           [attr.aria-describedby]="offlineReason()"
         >
           <app-icon name="plus" />
-          Add spool
+          Add a spool
         </a>
 
         <a
@@ -102,7 +102,7 @@ import { SlotSection } from './slot-section';
           [attr.aria-describedby]="offlineReason()"
         >
           <app-icon name="scale" />
-          Weigh a spool
+          Weigh
         </a>
       </div>
     }
@@ -369,7 +369,7 @@ export class FilamentPage {
 
     inject(PageChrome).describe(() => ({
       actions: [
-        { icon: 'plus', label: 'Add spool', link: filamentLinks.addSpool, needsConnection: true },
+        { icon: 'plus', label: 'Add a spool', link: filamentLinks.addSpool, needsConnection: true },
       ],
     }));
 

@@ -8,7 +8,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from filamentry.core.database import SessionDep
@@ -23,12 +23,17 @@ from filamentry.planner.problem.book import RunInBook, Stage
 from filamentry.planner.problem.build import PlanQuestion, ask, planner_now
 from filamentry.planner.problem.eligible import BEFORE, FIT, SLICE, readiness
 from filamentry.planner.problem.room import room_for
+from filamentry.planner.queue.reading import list_items
 
 router = APIRouter(prefix="/planner/queue", tags=["planner"])
 
 
 class QueueRun(ForecastRow):
     attempt_id: UUID | None = None
+    plate_id: UUID | None = None
+    plate_name: str | None = None
+    copy_number: int | None = None
+    is_demo: bool = Field(default_factory=bool)
 
 
 class QueueForecast(BaseModel):
@@ -41,9 +46,7 @@ class QueueForecast(BaseModel):
 
 @router.get("/forecast")
 def queue_forecast(session: SessionDep) -> QueueForecast:
-    # The queue module currently exposes only the reserved HTTP routes. Existing projects
-    # already have durable run IDs, so they can be read independently of unresolved wishes.
-    return read_forecast(session, ())
+    return read_forecast(session, list_items(session))
 
 
 def _figures(question: PlanQuestion, run: RunInBook) -> tuple[int | None, Decimal | None]:
@@ -213,6 +216,10 @@ def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast
             QueueRun(
                 item_id=item_id(run),
                 run_id=key,
+                plate_id=run.plate_id,
+                plate_name=book.plates[run.plate_id].name if run.plate_id in book.plates else None,
+                copy_number=run.copy_number,
+                is_demo=run.is_demo,
                 attempt_id=run.attempt.attempt_id if run.attempt else None,
                 state=state,
                 reasons=[reason] if reason else [],

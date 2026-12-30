@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { quickFixtures } from '../../../core/api/quick-fixtures';
 import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import { PrintResultForms } from './print-result-forms';
-import { QUICK_RESULT_PORT, QuickResultCard, mockQuickResultPort } from './quick-result-port';
+import { QUICK_RESULT_PORT, QuickResultCard } from './quick-result-port';
+import { mockQuickResultPort } from './quick-result-testing';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
 import {
   answerFacts,
@@ -77,7 +78,9 @@ it('a repaired quick choice and the expanded sheet send the same request and ret
   expanded.flush(saved);
   await settle();
 
-  const result = TestBed.inject(PrintResultForms).commit(confirm, 'good', document.body);
+  const forms = TestBed.inject(PrintResultForms);
+  vi.spyOn(TestBed.inject(QUICK_RESULT_PORT), 'commit').mockResolvedValueOnce('repair');
+  const result = forms.commit(confirm, 'good', document.body);
   await settle();
   await answerFacts();
   const drawer = TestBed.inject(FakeSurfaces).current!.element;

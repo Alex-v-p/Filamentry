@@ -1,12 +1,13 @@
 /** What the header and its "More" menu do to the model. */
 import { DOCUMENT } from '@angular/common';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { readItemAnswers } from '../../../core/saves/item-answers';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { Clipboard } from '../../../shared/ui/feedback';
 import { Toasts } from '../../../shared/ui/toast';
@@ -31,6 +32,21 @@ export class ModelActions {
   private readonly clipboard = inject(Clipboard);
 
   private readonly results = inject(PrintResultForms);
+  private readonly messages = inject(SavedMessages);
+  private readonly startedHere = signal<{ model: string; id: string; revision: number } | null>(
+    null,
+  );
+  readonly active = computed(() => {
+    const started = this.startedHere();
+    const print = this.messages.lastSaved();
+    return started &&
+      started.revision === this.messages.revision() &&
+      started.model === this.store.modelId() &&
+      print?.id === started.id &&
+      print.state === 'running'
+      ? print
+      : null;
+  });
 
   private readonly document = inject(DOCUMENT);
 
@@ -144,6 +160,13 @@ export class ModelActions {
       },
       origin,
     );
+    if (outcome.kind === 'saved') {
+      this.startedHere.set({
+        model: model.id,
+        id: outcome.printId,
+        revision: this.messages.revision(),
+      });
+    }
     if (outcome.kind !== 'cancelled' && outcome.kind !== 'later') {
       this.reload();
     }

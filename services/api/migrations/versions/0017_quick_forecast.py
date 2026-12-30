@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0014_quick_forecast"
-down_revision = "0013_trial_uploads"
+revision = "0017_quick_forecast"
+down_revision = "0016_quick_queue"
 branch_labels = None
 depends_on = None
 

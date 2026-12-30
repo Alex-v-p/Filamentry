@@ -7,7 +7,7 @@ import { Surfaces } from '../../../shared/ui/surface';
 import type { PlateView } from '../data/page-types';
 import { ProjectChanges } from '../data/project-changes';
 import { LinkPrintDialog, type LinkPrintData } from '../marks/link-print-dialog';
-import { MarkStartedDialog, type MarkStartedData } from '../marks/mark-started-dialog';
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { PrintEndsDialog, type PrintEndsData } from '../marks/print-ends-dialog';
 import { CheckFiguresDialog, type CheckFiguresData } from '../figures/check-figures-dialog';
 
@@ -22,6 +22,8 @@ export class PlanActions {
   private readonly changes = inject(ProjectChanges);
 
   private readonly saves = inject(SaveActions);
+
+  private readonly forms = inject(PrintResultForms);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -124,11 +126,11 @@ export class PlanActions {
 
   /** Writes down a print that the owner started. */
   markStarted(runId: string): void {
-    this.surfaces.open<MarkStartedDialog, MarkStartedData>(MarkStartedDialog, {
-      kind: 'dialog',
-      title: 'Mark as started',
-      data: { runId },
-    });
+    const origin =
+      document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+    void this.forms
+      .commit({ use: 'log', about: { plannedRunId: runId } }, 'started', origin)
+      .then(() => this.changes.changed());
   }
 
   checkFigures(plates: readonly PlateView[]): void {

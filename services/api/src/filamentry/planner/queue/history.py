@@ -89,7 +89,7 @@ def record(
         session,
         ActivityEvent(
             actor=OWNER,
-            action=ACTION,
+            action="project.queue_changed",
             target_type=projects.PROJECT,
             target_id=wish.id,
             sentence=t"{verbs[operation]} · {name}",

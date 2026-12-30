@@ -27,7 +27,6 @@ import { carriedOver } from './carried-over';
 import { createEffectPreview } from './effect-preview';
 import { FormContext, FormState, formState } from './form-state';
 import { goodsForResult } from './parts-rules';
-import { RecordApi } from './record-api';
 import { createPhotoUpload } from './photo-upload';
 import { confirmRequest, draftRequest, logRequest } from './request';
 import { SavedMessages } from './saved-messages';
@@ -43,7 +42,6 @@ import { formTitle, printName } from './words';
 
 export interface ControllerOptions {
   context: Signal<FormContext>;
-  compact?: boolean;
 
   /** False while the lines and parts are of an earlier plate or time in the log. */
   areFactsCurrent: Signal<boolean>;
@@ -53,12 +51,10 @@ export interface ControllerOptions {
 
 export function createResultController({
   context: given,
-  compact = false,
   areFactsCurrent,
   saved,
 }: ControllerOptions) {
   const api = inject(ApiClient);
-  const records = inject(RecordApi);
   const clock = inject(Clock);
   const serverClock = inject(ServerClock);
   const injector = inject(ApplicationRef).injector;
@@ -97,7 +93,7 @@ export function createResultController({
   const isPreparing = signal(false);
 
   /** The request that was warned about: any other one gets its own warning. */
-  const overShownFor = signal<string | null>(null);
+  const overShownFor = signal<{ key: string; tokens: string[] } | null>(null);
   let lastEffect: ResultEffect | null = null;
   let isStored = false;
   let isClosed = false;
@@ -174,21 +170,21 @@ export function createResultController({
         const run = body.planned_run_id;
         const action = body.status === 'started' ? 'started' : body.result;
         if (
-          compact &&
           run &&
-          (action === 'started' ||
-            action === 'good' ||
-            action === 'failed' ||
-            action === 'unknown') &&
-          !body.photo &&
-          !body.notes &&
-          !body.started_at &&
-          !body.ended_at
+          (action === 'started' || action === 'good' || action === 'failed' || action === 'unknown')
         ) {
-          return records.post('/api/v1/planner/runs/{run_id}/record', {
+          return api.post('/api/v1/planner/runs/{run_id}/record', {
             path: { run_id: run },
             body: {
               action,
+              planned_run_id: run,
+              plate_id: body.plate_id,
+              model_id: body.model_id,
+              name: body.name,
+              notes: body.notes,
+              photo: body.photo,
+              started_at: body.started_at,
+              ended_at: body.ended_at,
               basis: body.basis,
               lines: body.lines,
               contents: body.contents,
@@ -206,8 +202,12 @@ export function createResultController({
       const body = confirmRequest(context(), now, values.answers);
       const run = attempt?.planned_run_id;
       const action = body.result;
-      if (compact && run && (action === 'good' || action === 'failed' || action === 'unknown')) {
-        return records.post('/api/v1/planner/runs/{run_id}/record', {
+      if (
+        input.use === 'confirm' &&
+        run &&
+        (action === 'good' || action === 'failed' || action === 'unknown')
+      ) {
+        return api.post('/api/v1/planner/runs/{run_id}/record', {
           path: { run_id: run },
           body: {
             action,
@@ -216,6 +216,9 @@ export function createResultController({
             basis: body.basis,
             patch: true,
             corrects: body.corrects,
+            notes: body.notes,
+            photo: body.photo,
+            ...body.times,
             lines: body.lines,
             contents: body.contents,
             override_tokens,
@@ -268,7 +271,7 @@ export function createResultController({
       : confirmRequest(context(), state(), answers()),
   );
   const requestKey = computed(() => JSON.stringify(request()));
-  const isOverShown = computed(() => overShownFor() === requestKey());
+  const isOverShown = computed(() => overShownFor()?.key === requestKey());
 
   const preview = createEffectPreview({
     body: computed(() => {
@@ -515,11 +518,13 @@ export function createResultController({
 
     // More than a spool should hold: the first press only warns.
     if (effect?.spools.some((spool) => spool.over_by_g !== null) && !isOverShown()) {
-      overShownFor.set(asked);
+      overShownFor.set({ key: asked, tokens: effect.overdraw_tokens ?? [] });
       return 'stopped';
     }
 
-    return (await form.save(tokens)) === 'saved' ? 'saved' : 'stopped';
+    const shown = overShownFor();
+    const consent = shown?.key === asked ? [...tokens, ...shown.tokens] : tokens;
+    return (await form.save(consent)) === 'saved' ? 'saved' : 'stopped';
   }
 
   /** Without the photo and the questions, which arrive by themselves. */

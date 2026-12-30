@@ -1,8 +1,4 @@
-"""HTTP routes of the ai module, one router per part. Thin: validation and calls to the service.
-
-The shapes are final. A route that answers 501 ``not_built_yet`` waits for its part: building it
-means giving ``run_once`` its operation, or replacing the call of ``not_built_yet``.
-"""
+"""HTTP routes of the ai module, one router per part. Thin: validation and calls to the service."""
 
 from fastapi import APIRouter
 

@@ -147,7 +147,7 @@
                 class="min-h-11"
                 (click)="openResult(input, $any($event.currentTarget))"
               >
-                Log this print
+                Confirm print
               </button>
             }
           }
@@ -256,31 +256,7 @@
       {{ addsSpool() ? 'Add a spool' : 'Weigh' }}
     </button>
 
-    @if (uploads) {
-      <input #picker type="file" multiple hidden (change)="filesChosen(picker)" />
-
-      <button
-        appButton
-        class="min-h-11"
-        [unavailable]="offline()"
-        reasonId="library-quick-offline"
-        (click)="picker.click()"
-      >
-        <app-icon name="upload" />
-        Add files
-      </button>
-    } @else {
-      <a
-        class="btn min-h-11"
-        [routerLink]="offline() ? null : library.addModel"
-        [attr.tabindex]="offline() ? 0 : null"
-        [attr.aria-disabled]="offline() || null"
-        [attr.aria-describedby]="offline() ? 'library-quick-offline' : null"
-      >
-        <app-icon name="upload" />
-        Add files
-      </a>
-    }
+    <app-add-files-button />
 
     <a
       class="btn min-h-11"
@@ -304,21 +280,8 @@
     Watch a folder
   </a>
 
-  @if (uploads?.summary(); as summary) {
-    <div class="row g8 wrap">
-      <p class="s m" role="status">
-        {{ summary.saved }} saved
-        @if (summary.pending) {
-          · {{ summary.pending }} adding
-        }
-        @if (summary.refused) {
-          · {{ summary.refused }} couldn’t be added
-        }
-      </p>
-
-      <a class="btn quiet min-h-11" routerLink="/imports">Show files</a>
-    </div>
-  }
+  <a class="btn quiet min-h-11 self-start" [routerLink]="library.addModel">More</a>
+  <app-upload-transfers />
 </section>
 
 <ng-template #undo>

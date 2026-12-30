@@ -115,6 +115,8 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
       return { name: 'Black C', expected_code: 'B-03', empty_weight: null };
     }
 
+    if (url === '/api/v1/filament/slot-reviews') return [];
+
     if (url === '/api/v1/filament/weigh/next') {
       return { spool: suggestion };
     }
@@ -148,6 +150,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
 
   /** The saves, which each test answers itself. */
   let unanswered: TestRequest[];
+  const tapped: string[] = [];
 
   /** `attempt` counts the requests to this address that were held back, from 0. */
   async function save(url: string, body: object, attempt = 0): Promise<TestRequest> {
@@ -167,6 +170,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   const top = () => openPanes().at(-1)!;
 
   async function press(text: string, within: ParentNode = top()): Promise<void> {
+    tapped.push(text);
     const controls = [...within.querySelectorAll<HTMLElement>('button, a, label, [role=option]')];
     const control =
       controls.find((one) => one.textContent?.trim() === text) ??
@@ -241,6 +245,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     savedTare = '200';
     suggestion = null;
     unanswered = [];
+    tapped.length = 0;
     await setUpSurfaces({
       routes: [{ path: 'filament', component: Host, children: filamentRoutes }],
       providers: [provideHttpClient() as unknown as Provider, provideHttpClientTesting()],
@@ -258,7 +263,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
 
   it('weighs the suggested spool in two taps and one entry', async () => {
     suggestion = spoolRef({ id: '1', label: 'Black A' });
-    await press('Weigh a spool', page());
+    await press('Weigh', page());
     expect(document.activeElement).toBe(weight());
     expect(top().textContent).toContain('200 g');
     await type(weight(), '600');
@@ -271,8 +276,38 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     expect(openPanes()).toHaveLength(0);
   });
 
-  it('adds an unknown spool in two taps and offers its committed label and Undo', async () => {
-    await press('Add spool', page());
+  it('scene 7 keeps a blank save on the weight field, then counts 600 minus 200 once', async () => {
+    suggestion = spoolRef({ id: '1', label: 'Black A' });
+    await press('Weigh', page());
+    await press('Save weight');
+    const missing = 'Enter the weight on the scale.';
+    expect(weight().closest('.field')?.textContent).toContain(missing);
+    expect(top().querySelector('app-submit-summary')?.textContent).toContain(missing);
+    expect(document.activeElement).toBe(weight());
+    expect(unanswered.filter((r) => r.request.url.endsWith('/weigh-ins'))).toHaveLength(0);
+    expect(top().textContent).toContain('200 g');
+    await type(weight(), '600');
+    await press('Save weight');
+    const request = await save(
+      `${LIST}/spools/1/weigh-ins`,
+      result({
+        spool: suggestion,
+        reading_net_g: '400',
+        after: amount({ net_g: '400' }),
+      }),
+    );
+    expect(request.request.body).toMatchObject({
+      gross_g: '600',
+      weight_only: true,
+      use_for_print: false,
+    });
+    expect(tapped).toEqual(['Weigh', 'Save weight', 'Save weight']);
+    expect(unanswered.filter((r) => r.request.url.endsWith('/weigh-ins'))).toHaveLength(1);
+    expect(unanswered.some((r) => /\/(apply|confirm)$/.test(r.request.url))).toBe(false);
+  });
+
+  it('scene 8 adds an unknown spool in two taps and offers its committed label and Undo', async () => {
+    await press('Add a spool', page());
     await press('Add spool');
     rows = [...rows, row('3', 'U-09')];
     const request = await save('/api/v1/spools', {
@@ -282,7 +317,15 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
       event_id: 'add-event',
     });
 
-    expect(request.request.body).toMatchObject({ label: null, reading: null, material: null });
+    expect(tapped).toEqual(['Add a spool', 'Add spool']);
+    expect(unanswered.filter((r) => r.request.url === '/api/v1/spools')).toHaveLength(1);
+    expect(request.request.body).toMatchObject({
+      label: null,
+      reading: null,
+      material: null,
+      colour_name: null,
+      bought_net_g: null,
+    });
     expect(page().textContent).toContain('U-09');
     expect(page().textContent).toContain('Print a label');
     expect(document.body.textContent).toContain('Undo');

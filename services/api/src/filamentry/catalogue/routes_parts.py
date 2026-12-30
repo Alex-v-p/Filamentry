@@ -107,7 +107,15 @@ def say_plate_contents(
         raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
 
     def operation() -> ContentsSaidOut:
-        said = part_actions.say_contents(session, actor, plate_id, body.version, parts, lines)
+        said = part_actions.say_contents(
+            session,
+            actor,
+            plate_id,
+            body.version,
+            parts,
+            lines,
+            dismiss_unassigned=body.dismiss_unassigned,
+        )
 
         return _said(said.prints, said.event_id)
 
@@ -115,7 +123,9 @@ def say_plate_contents(
         session,
         scope=f"catalogue.plate_contents:{plate_id}",
         key=key,
-        request=body,
+        request=body
+        if body.dismiss_unassigned
+        else body.model_dump(mode="json", exclude={"dismiss_unassigned"}),
         result_type=ContentsSaidOut,
         operation=operation,
     )

@@ -5,14 +5,25 @@ from dataclasses import asdict, replace
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import InvalidInputError
+from filamentry.core.plan_port import plan
+from filamentry.core.quick_contracts import ResultPatch
+from filamentry.core.quick_contracts import UsageLine as Edit
 from filamentry.core.signals import Provenance
 from filamentry.core.text import visible_text
 from filamentry.printer import photos, print_entries, print_times, results
 from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.completion import QuickConfirmation
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.printer.results import RESULT_OF_STATE, STATE_OF_RESULT
-from filamentry.printer.saved_form import Confirmation, ContentResult, Photo, PrintTimes, saved_form
+from filamentry.printer.saved_form import (
+    Confirmation,
+    ContentResult,
+    Photo,
+    PrintTimes,
+    saved_form,
+    waiting_form,
+)
 from filamentry.printer.schemas import (
     MAX_LINES,
     ConfirmRequest,
@@ -20,6 +31,7 @@ from filamentry.printer.schemas import (
     PhotoChoice,
     ResultFields,
 )
+from filamentry.spools import service as spools
 from filamentry.spools.contracts import UsageLine
 
 _LOGGED_STATES = {
@@ -29,7 +41,13 @@ _LOGGED_STATES = {
 }
 
 
-def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest) -> Confirmation:
+def confirmation_of(
+    session: Session,
+    attempt: Attempt,
+    request: ConfirmRequest,
+    *,
+    preview_tokens: list[str] | None = None,
+) -> Confirmation:
     result = request.result
 
     if result is None and request.outcome is not None:
@@ -64,6 +82,12 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
         if "notes" in request.model_fields_set and notes is None:
             notes = ""
         inherited = previous.lines if previous else None
+        if attempt.waiting_result:
+            from_waiting = waiting_form(attempt)
+            inherited = from_waiting.lines if from_waiting else inherited
+        elif attempt.usage_confirmed and inherited:
+            # The display copy omits the holder, split and slot evidence.
+            inherited = spools.usage_lines(session, attempt.id, ResultPatch())
         if (
             result is OwnerResult.FAILED
             and previous
@@ -106,7 +130,7 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
         ):
             raise InvalidInputError("Change the result, grams or another detail first.")
 
-    return Confirmation(
+    answer = Confirmation(
         result=result,
         lines=lines,
         contents=contents,
@@ -119,8 +143,20 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
         result_given="result" in request.model_fields_set or request.outcome is not None,
     )
 
+    if not request.patch:
+        return answer
 
-def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
+    return QuickConfirmation(
+        **vars(answer),
+        request=ResultPatch.model_validate(request.model_dump(exclude_unset=True)),
+        prepared_lines=True,
+        preview_tokens=preview_tokens,
+    )
+
+
+def new_attempt_of(
+    session: Session, request: LogAttemptRequest, *, preview_tokens: list[str] | None = None
+) -> NewAttempt:
     has_result = request.result is not None
 
     if has_result == (request.status is not None):
@@ -145,8 +181,20 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
     form = None
 
     # A print that waits for confirmation has no answers yet.
-    if has_result or (state is AttemptState.RUNNING and request.lines):
+    if has_result and "lines" not in request.model_fields_set:
+        # Legacy logs without filament leave the use open. A run record asks for
+        # defaults explicitly in attempts._save_form.
         form = Confirmation(
+            patch=True,
+            result=request.result,
+            contents=_contents(request),
+            photo=_photo(session, request.photo),
+        )
+    elif has_result or (state is AttemptState.RUNNING and request.lines):
+        form = QuickConfirmation(
+            request=ResultPatch.model_validate(request.model_dump(exclude_unset=True)),
+            prepared_lines=True,
+            preview_tokens=preview_tokens,
             patch=True,
             result=request.result,
             lines=_lines(request),
@@ -154,13 +202,19 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
             photo=_photo(session, request.photo),
         )
 
+    plate_id = request.plate_id
+    if request.planned_run_id is not None and plate_id is None:
+        plate_id = plan().plate_for_run(session, request.planned_run_id)
+        if plate_id is None:
+            raise InvalidInputError("This plate is no longer in the queue.")
+
     return NewAttempt(
         state=state,
         name=request.name,
         model_id=request.model_id,
         outside_plan=request.outside_plan,
         basis=request.basis,
-        plate_id=request.plate_id,
+        plate_id=plate_id,
         revision_id=request.revision_id,
         copies=request.copies,
         printer_id=request.printer_id,
@@ -209,15 +263,6 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
             for line in previous
         )
 
-    full = all({"spool_id", "channel", "grams"} <= line.model_fields_set for line in request.lines)
-    # Older forms have no identities. Only a complete set covers all of those rows.
-    if (
-        full
-        and len(request.lines) >= len(previous)
-        and not any(getattr(line, "line_id", None) for line in previous)
-    ):
-        return _lines(request) or ()
-
     lines = list(previous)
     edited: set[int] = set()
     for change in request.lines:
@@ -240,7 +285,7 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
             matches = [
                 i
                 for i, line in enumerate(previous)
-                if getattr(line, "line_id", None) is None
+                if change.spool_id is not None
                 and (line.spool_id, line.channel) == (change.spool_id, change.channel)
             ]
             if not matches:
@@ -253,10 +298,8 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
 
         index = matches[0]
         edited.add(index)
-        if "grams" in fields:
-            fields.setdefault("provenance", Provenance.MANUAL)
-        values = asdict(previous[index]) | fields
-        lines[index] = print_entries.entered(values)
+        updated = spools.edit_line(previous[index], Edit.model_validate(fields), patch=True)
+        lines[index] = replace(updated, line_id=change.line_id or updated.line_id)
 
     return tuple(lines)
 

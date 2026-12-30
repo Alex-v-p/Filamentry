@@ -172,6 +172,12 @@ describe('ModelBuilds', () => {
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
   });
 
+  it('shows a failure reported later for an adopted piece even after it leaves the good list', async () => {
+    const parts = [{ ...project.progress.parts[0], failed_later: true }];
+    await open([{ ...project, progress: { ...project.progress, parts, good_prints: [] } }]);
+    expect(text()).toContain('Failed later, 1 piece still needed');
+  });
+
   it('shows the dated failure of both parts while their retry is planned', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T10:00:00Z'));
     const parts = twoParts.progress.parts.map((part) => ({ ...part, ready: 0, planned: 1 }));

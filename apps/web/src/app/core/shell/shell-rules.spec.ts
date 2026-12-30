@@ -13,7 +13,14 @@ import { SignOut } from './sign-out';
 
 describe('alertBadge', () => {
   it('asks when unknown, shows no number for none, and 9+ above nine', () => {
-    expect([null, 0, 1, 9, 10].map(alertBadge)).toEqual(['?', null, '1', '9', '9+']);
+    expect(alertBadge(null, true)).toBeNull();
+    expect([null, 0, 1, 9, 10].map((count) => alertBadge(count))).toEqual([
+      '?',
+      null,
+      '1',
+      '9',
+      '9+',
+    ]);
   });
 
   it('names an unknown number, and a failure that is muted', () => {

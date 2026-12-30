@@ -9,12 +9,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, UploadFile
-from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
+from filamentry.core.listeners import announce
 from filamentry.printer import (
     attempts,
     completion,
@@ -30,7 +30,12 @@ from filamentry.printer import (
 from filamentry.printer.attempt_routes import view_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.requests import confirmation_of, new_attempt_of
-from filamentry.printer.result_contracts import PrintsToConfirm, ResultEffect, ResultFormFacts
+from filamentry.printer.result_contracts import (
+    PrintsToConfirm,
+    ResultEffect,
+    ResultFormFacts,
+    ReviewsAsked,
+)
 from filamentry.printer.saved_form import submitted
 from filamentry.printer.schemas import (
     AttemptReference,
@@ -59,11 +64,6 @@ def list_prints_to_confirm(session: SessionDep) -> PrintsToConfirm:
 # --- The form, and what saving it would do --------------------------------------------------------
 
 
-def _draft(session: Session, request: LogAttemptRequest) -> Attempt:
-    """The print as it would be logged. Whoever calls it takes it back."""
-    return attempts.log(session, OWNER, new_attempt_of(session, request))
-
-
 @router.post("/attempts/draft-form", response_model=ResultFormFacts)
 def get_draft_form(session: SessionDep, request: LogAttemptRequest) -> ResultFormFacts:
     """The form for a print that is being logged. Writes nothing."""
@@ -71,7 +71,7 @@ def get_draft_form(session: SessionDep, request: LogAttemptRequest) -> ResultFor
 
     try:
         # No provisional result can be mistaken for an earlier owner answer.
-        new = new_attempt_of(session, request)
+        new = new_attempt_of(session, request, preview_tokens=[])
         # A caller naming extra spools still needs their weighing questions.
         if request.lines is None:
             new = replace(new, form=None)
@@ -83,28 +83,39 @@ def get_draft_form(session: SessionDep, request: LogAttemptRequest) -> ResultFor
 
 @router.post("/attempts/preview", response_model=ResultEffect)
 def preview_log(session: SessionDep, request: LogAttemptRequest) -> ResultEffect:
-    return effects.effect_of(session, lambda: _draft(session, request))
+    tokens: list[str] = []
+
+    def save() -> Attempt:
+        return attempts.log(session, OWNER, new_attempt_of(session, request, preview_tokens=tokens))
+
+    return effects.effect_of(session, save, tokens)
 
 
 @router.get("/attempts/{attempt_id}/form", response_model=ResultFormFacts)
 def get_result_form(session: SessionDep, attempt_id: UUID) -> ResultFormFacts:
     present_id = attempts.present_id(session, attempt_id)
 
-    return form_facts.form_of(session, attempts.get_attempt(session, present_id))
+    facts = form_facts.form_of(session, attempts.get_attempt(session, present_id))
+    asked = ReviewsAsked(attempt_id=present_id)
+    announce(session, asked)
+    facts.reviews = asked.reviews
+    return facts
 
 
 @router.post("/attempts/{attempt_id}/confirm/preview", response_model=ResultEffect)
 def preview_confirm(session: SessionDep, attempt_id: UUID, request: ConfirmRequest) -> ResultEffect:
+    tokens: list[str] = []
+
     def save() -> Attempt:
         attempt = attempts.for_edit(session, attempt_id, request.version)
-        form = confirmation_of(session, attempt, request)
+        form = confirmation_of(session, attempt, request, preview_tokens=tokens)
         with submitted(attempt, form) as answer:
             if not proposals.keep_if_disputed(session, OWNER, attempt, answer):
                 completion.confirm(session, OWNER, attempt, answer, _PREVIEW)
 
         return attempt
 
-    return effects.effect_of(session, save)
+    return effects.effect_of(session, save, tokens)
 
 
 @router.put("/attempts/{attempt_id}/folded", response_model=AttemptView)

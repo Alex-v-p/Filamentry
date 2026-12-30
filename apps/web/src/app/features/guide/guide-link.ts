@@ -8,6 +8,7 @@ import { Component, computed, input } from '@angular/core';
 export const GUIDE_SECTIONS = [
   'https',
   'sign-in',
+  'quick',
   'reset',
   'backup',
   'restore',

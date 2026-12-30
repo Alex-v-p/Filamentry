@@ -9,7 +9,7 @@ import { PrintResultForms } from '../../shared/prints/result-form/print-result-f
 import { Surfaces } from '../../shared/ui/surface';
 import { AddSpoolDrawer } from '../filament/add/add-spool-drawer';
 import { WeighDrawer } from '../filament/weigh/weigh-drawer';
-import { HOME_UPLOADS } from './home-uploads';
+import { QuickUploads } from '../../core/uploads/quick-uploads';
 import { LibraryStart } from './library-start';
 
 const PRINTER = '/api/v1/printer/page';
@@ -21,7 +21,7 @@ const DATA = makeQuickFixtures().home;
 
 async function show() {
   const forms = { open: vi.fn().mockResolvedValue({ kind: 'cancelled' }), commit: vi.fn() };
-  const upload = { add: vi.fn(), summary: () => undefined };
+  const upload = { add: vi.fn(), drops: () => [] };
   const surfaces = { open: vi.fn(() => ({ closed: Promise.resolve() })) };
   TestBed.configureTestingModule({
     providers: [
@@ -29,7 +29,7 @@ async function show() {
       provideHttpClientTesting(),
       provideRouter([]),
       { provide: PrintResultForms, useValue: forms },
-      { provide: HOME_UPLOADS, useValue: upload },
+      { provide: QuickUploads, useValue: upload },
       { provide: Surfaces, useValue: surfaces },
     ],
   });
@@ -300,7 +300,7 @@ describe('the Library start section', () => {
     fixture.detectChanges();
 
     expect(page.textContent).toContain('Print finished');
-    const log = button('Log this print');
+    const log = button('Confirm print');
     log.focus();
     log.click();
 

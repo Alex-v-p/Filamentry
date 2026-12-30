@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 
 import { Button } from '../../ui/button/button';
-import { PrintResultForms, QuickResultPort } from './print-result-forms';
+import { PrintResultForms } from './print-result-forms';
 import type {
   ResultAction,
   ResultFormFacts,
@@ -11,19 +11,7 @@ import type {
 
 export { QUICK_RESULT_PORT, type QuickResultPort } from './print-result-forms';
 
-/** Opt-in test double. No production provider fabricates a saved print. */
-export function mockQuickResultPort(outcome: ResultFormOutcome | 'repair') {
-  const calls: { input: ResultFormInput; action: ResultAction }[] = [];
-  const port: QuickResultPort = {
-    async commit(input, action) {
-      calls.push({ input, action });
-      return outcome;
-    },
-  };
-  return { ...port, calls };
-}
-
-/** Temporary compact view for callers. Slice 1 supplies the final presentation and controller. */
+/** Show the facts the owner is confirming and guard the save with their version. */
 @Component({
   selector: 'app-quick-result-card',
   imports: [Button],

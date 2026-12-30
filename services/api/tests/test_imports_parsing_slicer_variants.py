@@ -242,14 +242,24 @@ def test_packaged_channel_can_take_missing_fields_from_its_own_gcode_slot(tmp_pa
     )
 
 
-def test_an_invalid_instance_number_does_not_assign_the_first_copy(tmp_path: Path) -> None:
+@pytest.mark.parametrize("with_valid_copy", [False, True])
+def test_an_invalid_instance_number_does_not_assign_the_first_copy(
+    tmp_path: Path, with_valid_copy: bool
+) -> None:
+    valid = (
+        '<model_instance><metadata key="object_id" value="1"/>'
+        '<metadata key="instance_id" value="0"/></model_instance>'
+        if with_valid_copy
+        else ""
+    )
     path = samples.one_object_project(
         tmp_path / "project.3mf",
         {
             "Metadata/model_settings.config": (
                 '<config><plate><metadata key="plater_id" value="1"/>'
                 '<model_instance><metadata key="object_id" value="1"/>'
-                '<metadata key="instance_id" value="bad"/></model_instance></plate></config>'
+                '<metadata key="instance_id" value="bad"/></model_instance>'
+                f"{valid}</plate></config>"
             )
         },
     )
@@ -257,6 +267,7 @@ def test_an_invalid_instance_number_does_not_assign_the_first_copy(tmp_path: Pat
     result = _parse(path)
 
     assert result.geometry and not result.plates[0].objects
+    assert result.plates[0].contents_incomplete
     assert [problem.code for problem in result.problems] == ["slicer_metadata_skipped"]
 
 

@@ -50,6 +50,8 @@ class CountedPieces:
     loose: dict[UUID, LoosePrint] = field(default_factory=dict)
     # How many good copies per print and revision.
     good: dict[tuple[UUID, UUID], int] = field(default_factory=dict)
+    # Explicitly assigned pieces keep their project when their print loses a good copy.
+    failed_later: dict[UUID, set[UUID]] = field(default_factory=dict)
     # Prints of which the owner said how they went.
     confirmed: set[UUID] = field(default_factory=set)
     # Good ones of which the parts, or how many were good, aren't known.
@@ -83,8 +85,12 @@ class CountedPieces:
             )
 
         # A model that was deleted for good isn't there. What its projects printed is still known.
+        failures = {}
         for model_id, prints in library.reported_prints(session, sorted(found)).items():
             found[model_id]._add_reported(prints)
+            for fact in prints.facts:
+                if fact.copies_failed and fact.copies_good is not None:
+                    failures[fact.attempt_id, fact.revision_id] = (found[model_id], fact)
 
         attempt_ids = {attempt_id for of_model in found.values() for attempt_id, _ in of_model.good}
         given_to = {
@@ -95,6 +101,16 @@ class CountedPieces:
                 .execution_options(populate_existing=True)
             )
         }
+
+        # mark_failed puts the failed pieces last. An absent count or an unassigned
+        # spare gives no evidence that a particular build lost a piece.
+        for key, project in given_to.items():
+            lost = failures.get((key.attempt_id, key.revision_id))
+            if lost is not None:
+                model, record = lost
+                good = model.good[key.attempt_id, key.revision_id]
+                if good < key.number <= good + (record.copies_failed or 0):
+                    model.failed_later.setdefault(project, set()).add(key.revision_id)
 
         for of_model in found.values():
             of_model._given_to = given_to

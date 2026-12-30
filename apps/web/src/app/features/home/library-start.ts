@@ -1,10 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { map, timeout } from 'rxjs';
+import { timeout } from 'rxjs';
 
 import { ApiClient } from '../../core/api/api-client';
-import type { HomeReads } from '../../core/api/quick-contracts';
 import { keepFresh } from '../../core/data/freshness';
 import { createResource } from '../../core/data/resource';
 import { Clock } from '../../core/format/clock';
@@ -28,7 +27,8 @@ import { Icon } from '../../shared/ui/icon/icon';
 import { DemoMark } from '../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../shared/ui/surface';
 import { keepFocusNear } from '../../shared/ui/surface/focus-return';
-import { Toasts } from '../../shared/ui/toast';
+import { AddFilesButton } from '../../shared/adding/add-files-button';
+import { UploadTransfers } from '../../shared/adding/upload-transfers';
 import { alertLinks } from '../alerts/data/alert-links';
 import { openAddSpoolDrawer } from '../filament/add/add-spool-drawer';
 import { openWeighDrawer } from '../filament/weigh/weigh-drawer';
@@ -36,7 +36,6 @@ import { libraryLinks } from '../library/data/library-links';
 import { plannerLinks } from '../planner/data/planner-links';
 import { plateName } from '../planner/edit/plate-words';
 import { printerLinks } from '../printer/printer-links';
-import { HOME_UPLOADS } from './home-uploads';
 import { type Print, printerSituation } from './printer-situation';
 import { receiptUsage } from './receipt-usage';
 
@@ -45,21 +44,28 @@ const READ_TIMEOUT_MS = 10_000;
 
 @Component({
   selector: 'app-library-start',
-  imports: [Button, DemoMark, Icon, NgTemplateOutlet, QuickResultCard, RouterLink],
+  imports: [
+    AddFilesButton,
+    Button,
+    DemoMark,
+    Icon,
+    NgTemplateOutlet,
+    QuickResultCard,
+    RouterLink,
+    UploadTransfers,
+  ],
   host: { class: 'block mb-5' },
   templateUrl: './library-start.html',
 })
 export class LibraryStart {
   private readonly api = inject(ApiClient);
+  private readonly connection = inject(Connection);
   private readonly forms = inject(PrintResultForms);
   private readonly savedMessages = inject(SavedMessages);
   private readonly saves = inject(SaveActions);
   private readonly clock = inject(Clock);
   private readonly surfaces = inject(Surfaces);
-  private readonly toasts = inject(Toasts);
-  private readonly connection = inject(Connection);
 
-  protected readonly uploads = inject(HOME_UPLOADS, { optional: true });
   protected readonly library = libraryLinks;
   protected readonly printerLink = printerLinks.printer;
   protected readonly plannerLink = plannerLinks.plan;
@@ -72,11 +78,7 @@ export class LibraryStart {
 
   private readonly forecast = createResource({
     params: () => true,
-    load: () =>
-      this.api.get('/api/v1/planner/queue/forecast').pipe(
-        map((forecast) => forecast as HomeReads['forecast']),
-        timeout(READ_TIMEOUT_MS),
-      ),
+    load: () => this.api.get('/api/v1/planner/queue/forecast').pipe(timeout(READ_TIMEOUT_MS)),
   });
 
   private readonly weigh = createResource({
@@ -175,7 +177,11 @@ export class LibraryStart {
     params: () => {
       const runId = this.nextRunId();
 
-      return runId && this.printer.data()?.next_in_plan?.planned_run_id !== runId
+      const row = this.forecast.data()?.rows.find((item) => item.run_id === runId);
+      // Start facts only exist for scheduled plates. An unscheduled copy has its own forecast.
+      return runId &&
+        row?.reserved_g != null &&
+        this.printer.data()?.next_in_plan?.planned_run_id !== runId
         ? runId
         : undefined;
     },
@@ -205,10 +211,14 @@ export class LibraryStart {
 
     return {
       runId,
-      plateId: plate?.plate_id ?? detail?.plate.plate_id,
-      name: plate ? plannedName(plate) : detail ? plateName(detail.plate) : 'Next plate',
-      copy: plate?.copy_number ?? detail?.plate.copy_number,
-      demo: plate?.is_demo ?? detail?.plate.is_demo ?? false,
+      plateId: row?.plate_id ?? plate?.plate_id ?? detail?.plate.plate_id,
+      name: plate
+        ? plannedName(plate)
+        : detail
+          ? plateName(detail.plate)
+          : (row?.plate_name ?? 'Next plate'),
+      copy: row?.copy_number ?? plate?.copy_number ?? detail?.plate.copy_number,
+      demo: row?.is_demo ?? plate?.is_demo ?? detail?.plate.is_demo ?? false,
       material: spools.length > 0 ? spools.join(', ') : 'Spool unknown',
       estimate: row?.estimate_g != null ? `≈${grams(row.estimate_g)}` : 'Grams unknown',
       duration: duration ? `≈${duration}` : 'Time unknown',
@@ -357,17 +367,6 @@ export class LibraryStart {
       this.weigh.reload();
       this.stock.reload();
     });
-  }
-
-  protected filesChosen(picker: HTMLInputElement): void {
-    const files = Array.from(picker.files ?? []);
-    picker.value = '';
-
-    if (files.length > 0 && this.offline()) {
-      this.toasts.error('Adding files needs a connection.');
-    } else if (files.length > 0) {
-      this.uploads?.add(files);
-    }
   }
 
   private refresh(): void {

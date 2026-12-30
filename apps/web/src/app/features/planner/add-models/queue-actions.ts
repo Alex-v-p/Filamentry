@@ -13,7 +13,6 @@ import { Button } from '../../../shared/ui/button/button';
 import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { plannerLinks } from '../data/planner-links';
 import { ProjectChanges } from '../data/project-changes';
-import { QueueApi } from './queue-api';
 
 type Undo = components['schemas']['UndoView'];
 type Operation = QueuePatch['operation'] | 'add' | 'another_set' | 'front' | 'undo';
@@ -27,7 +26,6 @@ type Target = { item: QueueItem | undefined; scope: string };
   host: { class: 'block min-w-0' },
 })
 export class QueueActions {
-  private readonly queue = inject(QueueApi);
   private readonly api = inject(ApiClient);
   private readonly pending = inject(PendingSaves);
   private readonly changes = inject(ProjectChanges);
@@ -122,7 +120,7 @@ export class QueueActions {
         ? [item.item_id, item.version]
         : undefined;
     },
-    load: () => this.queue.get('/api/v1/planner/queue/forecast'),
+    load: () => this.api.get('/api/v1/planner/queue/forecast'),
   });
 
   protected readonly counts = computed(() => {
@@ -181,7 +179,7 @@ export class QueueActions {
 
   private async review(): Promise<void> {
     try {
-      const entries = await firstValueFrom(this.queue.get('/api/v1/planner/queue'));
+      const entries = await firstValueFrom(this.api.get('/api/v1/planner/queue'));
       const id = this.result()?.item_id;
       this.result.set(entries.find((one) => one.item_id === id));
       this.message.set('Queue refreshed. Check the latest changes.');
@@ -219,15 +217,14 @@ export class QueueActions {
         throw this.stale();
       }
 
-      save = this.pending.startQuick<QueueCreate, Result>(
+      save = this.pending.startQuick<components['schemas']['QueueCreate'], Result>(
         {
           ...request,
           sets: operation === 'another_set' && item ? 1 : (request.sets ?? 1),
           mode: operation === 'another_set' ? 'another_set' : 'reuse',
           priority: operation === 'front' ? 'next' : 'normal',
         },
-        (body, idempotencyKey) =>
-          this.queue.post('/api/v1/planner/queue', { body, idempotencyKey }),
+        (body, idempotencyKey) => this.api.post('/api/v1/planner/queue', { body, idempotencyKey }),
         (stored) => of(stored as unknown as QueueItem),
       );
     } else if (item && operation !== 'undo') {
@@ -242,7 +239,7 @@ export class QueueActions {
       save = this.pending.startQuick<QueuePatch, Result>(
         patch,
         (body, idempotencyKey) =>
-          this.queue.patch('/api/v1/planner/queue/{item_id}', { path, body, idempotencyKey }),
+          this.api.patch('/api/v1/planner/queue/{item_id}', { path, body, idempotencyKey }),
         (stored) => of(stored as unknown as QueueItem),
       );
     } else {

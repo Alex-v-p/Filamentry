@@ -125,8 +125,9 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     return ParsedPlate(
         slicer_plate_id=sources.plate_id,
         name=sources.layout.name if sources.layout else None,
-        object_names=names,
-        objects=plate_objects,
+        contents_incomplete=bool(sources.layout and sources.layout.incomplete),
+        object_names=() if sources.layout and sources.layout.incomplete else names,
+        objects=() if sources.layout and sources.layout.incomplete else plate_objects,
         has_slice=entry is not None or sources.gcode is not None,
         channels=tuple(channels),
         total_grams=figures.total_grams,

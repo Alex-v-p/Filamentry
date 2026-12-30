@@ -256,10 +256,10 @@ class PretendServer {
           spools: [{ channel: 1, spool: SPOOL, slot: 3, is_planned: true }],
           duration_s: 7200,
         };
-      case 'POST /runs/run-1/started':
+      case 'POST /runs/run-1/record':
         this.hasStarted = true;
 
-        return { attempt_id: 'attempt-1', event_id: 'event-2' };
+        return { id: 'attempt-1', undo_id: 'event-2' };
       default:
         throw new Error(`Nothing answers ${method} ${url}`);
     }
@@ -537,7 +537,7 @@ describe('The way from a model to a started print', () => {
       `POST ${PLANNER}/projects`,
       `POST ${PLANNER}/calculations`,
       `POST ${PLANNER}/proposals/p1/accept`,
-      `POST ${PLANNER}/runs/run-1/started`,
+      `POST ${PLANNER}/runs/run-1/record`,
     ]);
   });
 });

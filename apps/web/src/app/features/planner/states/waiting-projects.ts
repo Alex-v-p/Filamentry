@@ -35,6 +35,8 @@ export class WaitingProjects {
 
   protected readonly offlineReason = OFFLINE_REASON_ID;
 
+  protected readonly addLink = plannerLinks.addModels;
+
   protected readonly editLink = plannerLinks.whatToPrint;
 
   protected readonly proposalLink = plannerLinks.proposal;

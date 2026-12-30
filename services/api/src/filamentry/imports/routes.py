@@ -416,6 +416,9 @@ def add_manual_estimate(
                 else [FilamentChoice(**one.model_dump()) for one in estimate.for_filaments]
             ),
             grams_include_waste=estimate.grams_include_waste,
+            patch=estimate.patch,
+            supplied=estimate.model_fields_set,
+            channel_fields={one.channel: one.model_fields_set for one in estimate.channels},
         )
 
         return CreatedId(id=estimate_id)
@@ -424,7 +427,12 @@ def add_manual_estimate(
         session,
         scope=f"imports.estimate:{plate_id}",
         key=key,
-        request=estimate,
+        request=(
+            estimate
+            if estimate.patch is not None
+            else estimate.model_dump(mode="json", exclude={"patch"})
+        ),
+        partial=bool(estimate.patch),
         result_type=CreatedId,
         operation=add,
     )

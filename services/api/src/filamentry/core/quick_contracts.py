@@ -14,7 +14,7 @@ from filamentry.core.signals import Provenance
 class QuickWrite(BaseModel):
     basis: str | None = None
     version: int | None = None
-    override_tokens: list[str] = []
+    override_tokens: list[str] = Field(default_factory=list)
 
 
 class UndoRef(BaseModel):
@@ -56,9 +56,9 @@ class UsageLine(BaseModel):
     spool_id: UUID | None = None
     channel: Annotated[int, Field(ge=1, le=64)] | None = None
     grams: Grams | None = None
-    provenance: Provenance = Provenance.MANUAL
+    provenance: Provenance = Field(default_factory=lambda: Provenance.MANUAL)
     after_weigh_in_g: Grams | None = None
-    part_after_unknown: bool = False
+    part_after_unknown: bool = Field(default_factory=bool)
 
 
 class ContentResult(BaseModel):
@@ -69,7 +69,7 @@ class ContentResult(BaseModel):
 
 
 class ResultPatch(QuickWrite):
-    patch: bool = False
+    patch: bool = Field(default_factory=bool)
     corrects: int | None = None
     lines: Annotated[list[UsageLine], Field(max_length=64)] | None = None
     contents: list[ContentResult] | None = None

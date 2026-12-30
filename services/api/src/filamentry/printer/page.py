@@ -190,7 +190,7 @@ def _next_in_plan(session: Session) -> PlannedPrintOut | None:
 
 def _still_needs_you(session: Session, headline: Attempt | None) -> Sequence[Attempt]:
     """Every print that waits, except the one of which the form is open on the page itself."""
-    query = to_confirm().order_by(*NEWEST_FIRST)
+    query = to_confirm(include_missing_results=True).order_by(*NEWEST_FIRST)
 
     if headline is not None and headline.form_folded_at is None:
         query = query.where(Attempt.id != headline.id)
@@ -200,7 +200,7 @@ def _still_needs_you(session: Session, headline: Attempt | None) -> Sequence[Att
 
 def _earlier(session: Session) -> Sequence[Attempt]:
     """Prints that are done. One that needs the owner stands in the note above them."""
-    waiting = to_confirm().with_only_columns(Attempt.id)
+    waiting = to_confirm(include_missing_results=True).with_only_columns(Attempt.id)
 
     return session.scalars(
         select(Attempt)

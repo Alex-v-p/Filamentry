@@ -19,7 +19,6 @@ from filamentry.core.signals import Provenance
 from filamentry.printer import attempts, form_facts, history, print_acts, undoing
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
-from filamentry.printer.form_lines import quick_lines
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt, Match, UndoStep
 from filamentry.printer.requests import confirmation_of, new_attempt_of
@@ -152,6 +151,8 @@ def record(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    if request.planned_run_id not in (None, run_id) or request.plate_id not in (None, plate_id):
+        raise ConflictError("This plate changed. Check the queue before saving.")
     if request.attempt_id is not None and (not attempt or request.attempt_id != attempt.id):
         raise ConflictError("This print belongs to another plate. Check the queue.")
 
@@ -196,8 +197,6 @@ def record(
         fields.update(result=request.action, version=version, patch=True)
         body = ConfirmRequest.model_validate(fields)
         form = confirmation_of(session, attempt, body)
-        if form.lines is None and not attempt.usage_confirmed:
-            form = replace(form, lines=quick_lines(session, attempt, form.result))
         done = print_acts.save_result(session, actor, attempt.id, version, form, key)
 
     return AttemptReference(id=done.attempt.id, undo_id=done.undo_id)

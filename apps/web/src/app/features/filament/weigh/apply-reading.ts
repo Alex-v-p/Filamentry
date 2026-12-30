@@ -1,36 +1,15 @@
 import { Injectable, inject } from '@angular/core';
 import { of } from 'rxjs';
 
-import { TypedApi } from '../../../core/api/api-client';
-import type { QuickResult } from '../../../core/api/quick-contracts';
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { SaveActions } from '../../../core/saves/save-actions';
 import type { WeighResult } from '../data/filament-types';
 import { SpoolChanges } from '../forms/spool-changes';
 import { exactGrams } from '../text/amount-text';
 
-interface ApplyReading {
-  attempt_id: string;
-  version: number;
-  basis: string;
-}
-
-interface Applied extends QuickResult {
-  event_id: string;
-  used_g: string;
-}
-
+type Applied = components['schemas']['AppliedReading'];
 const APPLY = '/api/v1/filament/weigh-ins/{weigh_in_id}/apply';
-
-// The foundation client still describes the 501 stub. Use the same HTTP and problem handling.
-interface ApplyPaths {
-  [APPLY]: {
-    post: {
-      parameters: { path: { weigh_in_id: string }; header: { 'Idempotency-Key': string } };
-      requestBody: { content: { 'application/json': ApplyReading } };
-      responses: { 200: { content: { 'application/json': Applied } } };
-    };
-  };
-}
 
 export function usageOffer(result: WeighResult) {
   const measured = result.measures;
@@ -61,7 +40,7 @@ export type UsageOffer = NonNullable<ReturnType<typeof usageOffer>>;
 
 @Injectable({ providedIn: 'root' })
 export class ApplyMeasurement {
-  private readonly api = new TypedApi<ApplyPaths>();
+  private readonly api = inject(ApiClient);
   private readonly saves = inject(SaveActions);
   private readonly changes = inject(SpoolChanges);
 

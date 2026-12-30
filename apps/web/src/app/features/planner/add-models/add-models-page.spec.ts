@@ -6,6 +6,7 @@ import { makeQuickFixtures } from '../../../core/api/quick-fixtures';
 import { problemBody } from '../../../core/saves/save-testing';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, press, setUpOrganise } from '../../library/select/organise-testing';
+import { WaitingProjects } from '../states/waiting-projects';
 import { AddModelsPage } from './add-models-page';
 
 const QUEUE = '/api/v1/planner/queue';
@@ -79,9 +80,24 @@ describe('AddModelsPage', () => {
     await settle();
   }
 
-  it('queues twelve plates in one tap inside the picker, without asking about pieces', async () => {
+  it('scene 6 opens Choose models and queues twelve plates in two taps', async () => {
+    const start = TestBed.createComponent(WaitingProjects);
+    start.componentRef.setInput('items', []);
+    start.componentRef.setInput('total', 0);
+    start.detectChanges();
+    const choose = [...(start.nativeElement as HTMLElement).querySelectorAll('a')].find(
+      (link) => link.textContent?.trim() === 'Choose models',
+    )!;
+    const taps: string[] = [];
+    choose.addEventListener('click', () => taps.push('Choose models'));
+    choose.click();
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledOnce();
+    start.destroy();
+    fixture.nativeElement.addEventListener('click', () => taps.push('Add'));
+
     await showList([{ ...model('nas', 'Enclosure', true), plates: 12 }]);
     await press('Add 12 plates');
+    expect(taps).toEqual(['Choose models', 'Add']);
     const add = http.expectOne(QUEUE);
     expect(add.request.body).toMatchObject({ model_id: 'nas', mode: 'reuse', sets: 1 });
     expect(add.request.headers.get('Idempotency-Key')).toBeTruthy();

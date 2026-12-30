@@ -80,8 +80,12 @@ export function isRunning({ attempt }: FormContext): boolean {
   return attempt?.state === 'running';
 }
 
-export function hasSeveralPieces({ facts }: FormContext): boolean {
-  return facts.parts.length > 1 || (facts.parts[0]?.copies ?? 1) > 1;
+export function hasSeveralPieces({ facts, input }: FormContext): boolean {
+  return (
+    facts.parts.length > 1 ||
+    (facts.parts[0]?.copies ?? 1) > 1 ||
+    (input.focus === 'pieces' && facts.parts.length > 0)
+  );
 }
 
 export function defaultResult(context: FormContext): Choice | null {

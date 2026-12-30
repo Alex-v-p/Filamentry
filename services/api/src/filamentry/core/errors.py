@@ -5,7 +5,7 @@ import logging
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, Never, Self
+from typing import Any, Literal, Self
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -124,16 +124,6 @@ class DomainError(Exception):
         self.context = dict(context or {})
         if issues:
             self.context["issues"] = [issue.model_dump(mode="json") for issue in issues]
-
-
-class NotBuiltYetError(DomainError):
-    status = 501
-    code = "not_built_yet"
-    title = "Not built yet"
-
-
-def not_built_yet() -> Never:
-    raise NotBuiltYetError("This feature is not built yet. Nothing was changed.")
 
 
 class NotFoundError(DomainError):

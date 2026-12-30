@@ -63,7 +63,7 @@ def test_every_action_of_the_library_can_be_undone_or_says_why_not() -> None:
 
 
 def test_everything_that_spools_can_take_back_is_registered() -> None:
-    assert set(filament_undoing.UNDOABLE_ACTIONS) == {*TAKE_BACK, "ledger.consumed"}
+    assert set(filament_undoing.UNDOABLE_ACTIONS) == set(TAKE_BACK)
 
 
 def test_an_action_has_one_handler() -> None:

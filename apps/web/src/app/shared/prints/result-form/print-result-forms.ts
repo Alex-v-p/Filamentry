@@ -1,6 +1,7 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { Surfaces } from '../../ui/surface';
+import { QuickPrints } from './quick-prints';
 import { ResultFormDrawer } from './result-form-drawer';
 import type {
   ResultAction,
@@ -19,7 +20,7 @@ export interface QuickResultPort {
 
 export const QUICK_RESULT_PORT = new InjectionToken<QuickResultPort>('QUICK_RESULT_PORT', {
   providedIn: 'root',
-  factory: () => ({ commit: async () => 'repair' as const }),
+  factory: () => inject(QuickPrints),
 });
 
 /** A caller supplies identity and intent. Only the result controller may decide the defaults. */

@@ -391,6 +391,10 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
 
     with StockWatch(session):
         replaced.end(rows, since, utc_now())
+        if change.since_unknown:
+            for row in rows:
+                if row.id in replaced.ended:
+                    row.uncertain_end = since
         swap_lines = uncertain.follow()
 
     words = history_slot_text.slot_changed(actor, move)

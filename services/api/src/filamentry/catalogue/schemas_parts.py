@@ -59,6 +59,7 @@ class PlateContentsSaidIn(BaseModel):
     """Everything that is on the plate."""
 
     version: int
+    dismiss_unassigned: bool = Field(default_factory=bool)
     contents: Annotated[list[PlatePartIn], Field(min_length=1, max_length=200)]
 
 

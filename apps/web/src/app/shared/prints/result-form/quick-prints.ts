@@ -10,7 +10,7 @@ import { firstValueFrom, forkJoin } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { FormContext } from './form-state';
-import { PrintResultForms, QUICK_RESULT_PORT, type QuickResultPort } from './print-result-forms';
+import type { QuickResultPort } from './print-result-forms';
 import { draftRequest } from './request';
 import { createResultController, startingAnswers } from './result-controller';
 import type { ResultAction, ResultFormInput, ResultFormOutcome } from './result-form-types';
@@ -84,7 +84,6 @@ export class QuickPrints implements QuickResultPort {
       const controller = runInInjectionContext(scope, () =>
         createResultController({
           context: signal(context),
-          compact: true,
           areFactsCurrent: signal(true),
           saved: (value) => (outcome = value),
         }),
@@ -101,8 +100,3 @@ export class QuickPrints implements QuickResultPort {
     }
   }
 }
-
-export const QUICK_PRINT_PROVIDERS = [
-  PrintResultForms,
-  { provide: QUICK_RESULT_PORT, useExisting: QuickPrints },
-];

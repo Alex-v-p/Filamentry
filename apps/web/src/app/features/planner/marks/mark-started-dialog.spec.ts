@@ -38,6 +38,7 @@ const FACTS = {
   duration_s: 3600,
 };
 
+const RECORD = '/api/v1/planner/runs/run-1/record';
 const STARTED = '/api/v1/planner/runs/run-1/started';
 
 describe('MarkStartedDialog', () => {
@@ -63,12 +64,13 @@ describe('MarkStartedDialog', () => {
   it('writes down the planned spool', async () => {
     await press('Mark as started');
 
-    const request = http.expectOne(STARTED);
+    const request = http.expectOne(RECORD);
 
-    expect(request.request.body.spools).toEqual([{ channel: 1, spool_id: 'black' }]);
+    expect(request.request.body.action).toBe('started');
+    expect(request.request.body.lines).toEqual([{ channel: 1, spool_id: 'black' }]);
     // The time of the facts, not of this device.
     expect(Date.parse(request.request.body.started_at)).toBe(Date.parse(FACTS.now));
-    request.flush({ attempt_id: 'a', event_id: 'e' });
+    request.flush({ id: 'a', undo_id: 'e' });
     await settle();
   });
 
@@ -76,7 +78,7 @@ describe('MarkStartedDialog', () => {
     await press('Mark as started');
     await answer(
       http,
-      STARTED,
+      RECORD,
       { code: 'another_print', detail: 'Another print runs.', status: 409, about_key: true },
       409,
     );

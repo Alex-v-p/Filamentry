@@ -331,6 +331,7 @@ class Settlement:
     moved: tuple[SpoolToSpool, ...] = ()
     # Original F1 fields, before filling omissions. Used for replay and warning consent.
     quick: ResultPatch | None = None
+    preview_tokens: list[str] | None = None
     usage_only: bool = False
 
 

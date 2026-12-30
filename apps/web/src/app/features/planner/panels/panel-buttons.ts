@@ -165,7 +165,7 @@ export function panelButtons(panel: PanelView): PanelButton[] {
       return plate && panel.planned_at
         ? [
             {
-              text: 'Mark as started',
+              text: 'Started',
               command: { kind: 'mark_started', runId: plate.run_id },
               primary: true,
             },

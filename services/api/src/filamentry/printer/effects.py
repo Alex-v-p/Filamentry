@@ -21,7 +21,9 @@ from filamentry.spools.free_filament_types import FreeFilament
 _ZERO = Decimal(0)
 
 
-def effect_of(session: Session, save: Callable[[], Attempt]) -> ResultEffect:
+def effect_of(
+    session: Session, save: Callable[[], Attempt], tokens: list[str] | None = None
+) -> ResultEffect:
     """Raises what saving would raise. Leaves no row behind."""
     before = spools.free_filament(session)
     stock = {one.spool_id: one for one in spools.list_stock(session)}
@@ -46,6 +48,7 @@ def effect_of(session: Session, save: Callable[[], Attempt]) -> ResultEffect:
         )
 
         return ResultEffect(
+            overdraw_tokens=tokens or [],
             spools=[
                 _effect_on(stock[spool_id], before[spool_id], after[spool_id])
                 for spool_id in sorted(before, key=lambda one: (stock[one].label, one))
@@ -87,6 +90,9 @@ def _saved_as(session: Session, attempt: Attempt) -> SavedAs:
     if attempt.waiting_because is not None:
         return SavedAs.NOT_COUNTED
 
-    waits = session.scalar(to_confirm().where(Attempt.id == attempt.id)) is not None
+    waits = (
+        session.scalar(to_confirm(include_missing_results=True).where(Attempt.id == attempt.id))
+        is not None
+    )
 
     return SavedAs.STAYS_IN_LIST if waits else SavedAs.DONE

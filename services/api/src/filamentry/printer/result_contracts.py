@@ -7,10 +7,11 @@ Facts and codes only, never sentences: the words are in docs/design/D6.md. ``Non
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.plan_schemas import PlanEffectOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.core.quick_contracts import StockReview
 from filamentry.core.signals import Provenance
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, PrintEnd
@@ -147,6 +148,11 @@ class SavedResult(BaseModel):
     before_the_end: bool = False
 
 
+class ReviewsAsked(BaseModel):
+    attempt_id: UUID
+    reviews: list[StockReview] = Field(default_factory=list)
+
+
 class ResultFormFacts(BaseModel):
     """Everything the form is filled with. ``basis`` goes back with the save."""
 
@@ -158,6 +164,7 @@ class ResultFormFacts(BaseModel):
     parts: list[PartLine]
     # Objects that the library doesn't know. They count for no part.
     unrecognised_objects: list[str]
+    reviews: list[StockReview] = Field(default_factory=list)
     lines: list[FormLine]
     same_print: SamePrintQuestion | None
     # A result that was saved but isn't counted, as a proposal.
@@ -193,6 +200,7 @@ class SpoolEffect(BaseModel):
 
 
 class ResultEffect(BaseModel):
+    overdraw_tokens: list[str] = Field(default_factory=list)
     spools: list[SpoolEffect]
     is_saved_as: SavedAs
     held_unknown_spool: bool

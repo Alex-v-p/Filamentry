@@ -163,6 +163,8 @@ def say_contents(
     version: int,
     parts: Mapping[UUID, int],
     lines: Mapping[UUID, int],
+    *,
+    dismiss_unassigned: bool = False,
 ) -> ContentsSaid:
     """Everything on the plate: copies per part, and per revision for the ``lines`` that are on it
     already. A print of which the contents are known never changes; one of which nobody knew them
@@ -180,7 +182,12 @@ def say_contents(
         plate_id,
         version,
         [imports.PartCopies(part_id, number) for part_id, number in copies.items()],
+        dismiss_unassigned=dismiss_unassigned,
     )
+
+    plate = imports.plate_requirements(session, [plate_id]).get(plate_id)
+    if plate is None or plate.unassigned_objects:
+        return ContentsSaid(event_id, FilledContents((), None))
 
     return ContentsSaid(event_id, printer.fill_contents(session, actor, plate_id, copies))
 

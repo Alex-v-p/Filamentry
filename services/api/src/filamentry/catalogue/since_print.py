@@ -101,15 +101,21 @@ def _filament(
     )
     chosen = {one.spool.spool_id: one for line in lines for one in line.spools}
     is_known = bool(used_ids) and None not in used_ids
-    materials = {one.material for one in stock} if is_known else set()
+    materials = {one.material for one in stock if one.material is not None} if is_known else set()
+    if any(one.material is None for one in stock):
+        materials.clear()
 
-    if not materials and before is not None and before.material:
+    if not stock and before is not None and before.material:
         materials = {before.material}
 
     slots = {one.channel for one in used if one.channel is not None} if is_known else set()
 
+    current = {one.material for one in chosen.values() if one.material is not None}
+    if any(one.material is None for one in chosen.values()):
+        current.clear()
+
     return [
-        _compared(SinceRow.MATERIAL, materials, {one.material for one in chosen.values()}),
+        _compared(SinceRow.MATERIAL, materials, current),
         _compared(
             SinceRow.SPOOL,
             {one.label for one in stock} if is_known else set(),

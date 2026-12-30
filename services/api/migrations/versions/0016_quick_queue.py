@@ -4,8 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0014_quick_queue"
-down_revision = "0013_trial_uploads"
+revision = "0016_quick_queue"
+down_revision = "0015_quick_prints"
 branch_labels = None
 depends_on = None
 

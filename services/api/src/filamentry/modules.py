@@ -2,9 +2,8 @@
 
 Every module has the same entry points, so a module can grow without touching this file:
 ``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
-``catalogue``, ``filament`` and ``inbox`` have no jobs and no tables: they join what the others
-know. A module whose changes can be undone from the history also has ``undoing.register``
-(``core/undo.py``).
+The catalogue, filament and inbox modules bring together facts from other modules. A module
+whose changes can be undone from the history also has ``undoing.register`` (``core/undo.py``).
 """
 
 from fastapi import APIRouter
@@ -39,7 +38,9 @@ from filamentry.demo import routes as demo_routes
 from filamentry.filament import routes as filament_routes
 from filamentry.filament import routes_apply as filament_apply
 from filamentry.filament import undoing as filament_undoing
+from filamentry.filament.slot_review import reviews as slot_reviews
 from filamentry.filament.slot_review import routes as filament_slot_review
+from filamentry.filament.slot_review import undoing as slot_review_undoing
 from filamentry.imports import figure_catch_up as imports_figures
 from filamentry.imports import figure_files as imports_figure_files
 from filamentry.imports import jobs as imports_jobs
@@ -80,6 +81,7 @@ from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
 from filamentry.printer.filament_use import PrintChanged
+from filamentry.printer.result_contracts import ReviewsAsked
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
@@ -107,6 +109,7 @@ subscribe(SpareAsked, planner_preferences.answer_spare)
 
 # Only a mark that the plan has to be followed again: a job does that once the change is saved.
 subscribe(PrintChanged, planner_listening.follow_later)
+subscribe(ReviewsAsked, slot_reviews.answer_reviews)
 subscribe(StockChanged, planner_listening.follow_later)
 subscribe(RevisionInUse, planner_listening.follow_later)
 subscribe(FiguresChanged, planner_listening.follow_later)
@@ -190,6 +193,7 @@ _UNDO_MODULES = [
     # For the library and the spools: only these two can do the whole undo.
     catalogue_undoing,
     filament_undoing,
+    slot_review_undoing,
     imports_undoing,
     # Only what the history asks about the things of the library, not the undo itself.
     library_undoing,

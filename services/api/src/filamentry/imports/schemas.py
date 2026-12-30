@@ -256,6 +256,7 @@ class EstimateIn(BaseModel):
 
 
 class ManualEstimateIn(EstimateIn):
+    patch: bool | None = None
     # Channels that these figures leave out, which is not the same as unknown grams.
     not_used: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=16)] = []
     # Another filament than the plate has. Null: the plate's own.
@@ -267,7 +268,9 @@ class ManualEstimateIn(EstimateIn):
 
     @model_validator(mode="after")
     def what_is_left_out_is_named(self) -> Self:
-        if not set(self.not_used) <= {channel.channel for channel in self.channels}:
+        if not self.patch and not set(self.not_used) <= {
+            channel.channel for channel in self.channels
+        }:
             raise ValueError("A colour that is not used has to be one of the colours.")
 
         return self

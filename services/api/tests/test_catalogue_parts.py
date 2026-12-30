@@ -148,6 +148,12 @@ class Parts:
         return versions[number]
 
     def say(self, number: str, **copies: int) -> Any:
+        return self._say(number, copies, dismiss_unassigned=False)
+
+    def dismiss_unknown(self, number: str, **copies: int) -> Any:
+        return self._say(number, copies, dismiss_unassigned=True)
+
+    def _say(self, number: str, copies: dict[str, int], *, dismiss_unassigned: bool) -> Any:
         ids = self.ids
         contents = [
             {"part_id": str(ids[name.replace("_", " ")]), "copies": number}
@@ -157,7 +163,11 @@ class Parts:
         return self.call(
             "PUT",
             f"/catalogue/plates/{self.plates[number].plate_id}/contents",
-            {"version": self.version(number), "contents": contents},
+            {
+                "version": self.version(number),
+                "contents": contents,
+                **({"dismiss_unassigned": True} if dismiss_unassigned else {}),
+            },
         )
 
     def type_figures(self, number: str) -> None:
@@ -472,7 +482,7 @@ def test_figures_that_come_later_keep_what_was_said(partly: Parts) -> None:
 
 @pytest.mark.parametrize("rest", [{"Frame": 1, "Clip": 1}, {"Frame": 1}])
 def test_another_slice_keeps_what_was_said(partly: Parts, rest: dict[str, int]) -> None:
-    partly.say("2", **rest)
+    (partly.dismiss_unknown if rest == {"Frame": 1} else partly.say)("2", **rest)
     plates = [a_plate("1", "frame", "clip", grams="22"), a_plate("2", "frame", "what", grams="22")]
     record = partly.importer.one(
         "enclosure.gcode.3mf",
@@ -520,7 +530,7 @@ def test_the_project_saved_again_keeps_what_was_said(
     partly_from_project: Parts, said: dict[str, int]
 ) -> None:
     parts = partly_from_project
-    answer = parts.say("2", **said)
+    answer = (parts.dismiss_unknown if said == {"Frame": 1} else parts.say)("2", **said)
     _save_project_again(parts, "frame", "what")
 
     assert (parts.on("2"), parts.unknown_on("2"), parts.state("2")) == (said, [], "current")
@@ -559,7 +569,7 @@ def test_another_piece_in_the_project_is_asked_about_again(
     unknown: list[str],
 ) -> None:
     parts = partly_from_project
-    parts.say("2", **said)
+    (parts.dismiss_unknown if said == {"Frame": 1} else parts.say)("2", **said)
     _save_project_again(parts, *on_plate, shape_of_what=shape)
 
     assert (parts.on("2"), parts.unknown_on("2")) == ({"Frame": 1}, unknown)
@@ -574,8 +584,27 @@ def test_figures_that_come_later_keep_what_was_all_unknown(unknown: Parts) -> No
     _print(unknown, "good", is_known=True)
 
 
+def test_unchanged_two_named_pieces_do_not_silently_discard_the_third(parts: Parts) -> None:
+    plates = [a_plate("2", "frame", "clip", "what")]
+    parts.add(
+        a_project(plates, {"frame": "frame", "clip": "clip", "what": "odd"}),
+        {"Frame": ["frame"], "Clip": ["clip"]},
+    )
+    before = parts.plates["2"]
+    attempt = _print(parts, "good")
+    said = parts.say("2", Frame=1, Clip=1)
+    assert said["event_id"] is None and not said["to_count"]
+    assert parts.unknown_on("2") == ["what"]
+    assert parts.plates["2"].total_grams == before.total_grams
+    assert parts.on("2") == {"Frame": 1, "Clip": 1}
+    after = _good(parts, attempt)
+    assert not after["contents_known"]
+    for field in ("contents", "usage_lines", "started_at", "ended_by", "version"):
+        assert after[field] == attempt[field]
+
+
 def test_saying_that_the_unknown_piece_is_nothing_can_be_undone(partly: Parts) -> None:
-    said = partly.say("2", Frame=1)
+    said = partly.dismiss_unknown("2", Frame=1)
     assert partly.unknown_on("2") == []
 
     partly.undo(said["event_id"])
@@ -586,7 +615,7 @@ def test_saying_that_the_unknown_piece_is_nothing_can_be_undone(partly: Parts) -
 def test_a_piece_that_is_nothing_stays_that(parts: Parts) -> None:
     plates = [a_plate("1", "frame"), a_plate("2", "frame", "what")]
     parts.add(a_project(plates, {"frame": "frame", "what": "odd"}), {"Frame": ["frame"]})
-    parts.say("2", Frame=1)
+    parts.dismiss_unknown("2", Frame=1)
     parts.type_figures("2")
 
     assert parts.unknown_on("2") == []

@@ -204,6 +204,26 @@ def test_route_11_more_than_the_spool_should_hold(workshop: Workshop, printed: U
     assert workshop.net("Black A") == -57
 
 
+def test_quick_preview_warns_before_consent_to_negative_stock(
+    workshop: Workshop, printed: UUID
+) -> None:
+    lines = [workshop.line("Black A", "240")]
+    preview = workshop.send(
+        printed, "confirm/preview", patch=True, result="good", lines=lines
+    ).json()
+    assert any(spool["over_by_g"] == "57" for spool in preview["spools"])
+    [token] = preview["overdraw_tokens"]
+    assert workshop.net("Black A") == 183
+    refused = workshop.send(printed, "confirm", patch=True, result="good", lines=lines)
+    assert refused.status_code == 409
+    assert workshop.net("Black A") == 183
+    saved = workshop.send(
+        printed, "confirm", patch=True, result="good", lines=lines, override_tokens=[token]
+    )
+    assert saved.is_success, saved.text
+    assert workshop.net("Black A") == -57
+
+
 # --- Weighed before, during and after -------------------------------------------------------------
 
 

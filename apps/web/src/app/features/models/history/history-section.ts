@@ -3,7 +3,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Connection } from '../../../core/shell/connection';
-import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
+import { ModelActions } from '../page/model-actions';
 import { Button } from '../../../shared/ui/button/button';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
@@ -57,7 +57,7 @@ export class HistorySection {
 
   protected readonly connection = inject(Connection);
 
-  private readonly results = inject(PrintResultForms);
+  private readonly actions = inject(ModelActions);
 
   protected readonly rows = computed(() => {
     const detail = this.store.detail.data();
@@ -74,10 +74,9 @@ export class HistorySection {
   protected readonly historyLink = computed(() => modelLinks.prints(this.store.modelId()!));
 
   protected async log(origin: EventTarget | null): Promise<void> {
-    await this.results.open(
-      { use: 'log', about: { modelId: this.store.modelId()! } },
-      origin as HTMLElement,
-    );
-    this.store.reload();
+    const model = this.store.data()?.model;
+    if (model) {
+      await this.actions.logPrint(model, origin as HTMLElement);
+    }
   }
 }

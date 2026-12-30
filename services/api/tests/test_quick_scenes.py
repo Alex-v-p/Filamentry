@@ -1,0 +1,290 @@
+"""The phone scenes across HTTP, the committed queue, the library and the stock ledger."""
+
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.planner.follow.round import keep_retries
+from filamentry.planner.models import ProjectPlateRow, RunRow
+from filamentry.planner.plan_models import PlateLinkRow
+from filamentry.planner.problem.build import ask, planner_now
+from filamentry.planner.shelf import Shelf
+from filamentry.printer.models import Attempt
+from filamentry.spools.models import WeighIn
+from tests.filament_scene import empty_scene, follow
+from tests.test_printer_results_support import ATTEMPTS, Workshop, key
+from tests.test_spools_support import hold, reserve
+
+pytestmark = pytest.mark.postgres
+QUEUE = "/api/v1/planner/queue"
+
+
+@pytest.fixture
+def phone(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> Workshop:
+    with session_factory.begin() as session:
+        scene = empty_scene(session)
+        scene.add("Black A", 100)
+        scene.load(1, "Black A")
+        desk = Workshop(client, session_factory, scene.printer.id, scene.spools, scene.runs)
+    follow(monkeypatch)
+    return desk
+
+
+def clip(phone: Workshop) -> UUID:
+    phone.model("Clip")
+    return phone.plate("Clip", "01", "24", copies=4, duration_s=1200)
+
+
+def queue(phone: Workshop, name: str = "Clip") -> dict[str, Any]:
+    saved = phone.client.post(QUEUE, headers=key(), json={"model_id": str(phone.models[name])})
+    assert saved.status_code == 200, saved.text
+    item: dict[str, Any] = saved.json()
+    return item
+
+
+def balance(phone: Workshop) -> tuple[Decimal | None, Decimal, Decimal | None]:
+    free = phone.free("Black A")
+    return free.net_g, free.reserved_g, free.free_g
+
+
+def test_scene_2_start_done_one_print_four_pieces(phone: Workshop) -> None:
+    plate = clip(phone)
+    [run] = queue(phone)["run_ids"]
+    with phone.factory.begin() as session:
+        reserve(session, hold(phone.spools["Black A"], UUID(run), 29, 24))
+    path = f"/api/v1/planner/runs/{run}/record"
+    draft = phone.client.post(
+        f"{ATTEMPTS}/draft-form", json={"planned_run_id": run, "status": "started"}
+    )
+    assert draft.status_code == 200, draft.text
+    form = draft.json()
+    assert [row["copies"] for row in form["parts"]] == [4]
+    assert Decimal(form["lines"][0]["estimate_g"]) == 24
+    start = phone.client.post(
+        path,
+        headers=key(),
+        json={
+            "action": "started",
+            "plate_id": str(plate),
+            "planned_run_id": run,
+            "basis": form["basis"],
+            "lines": [phone.line("Black A", None)],
+        },
+    )
+    assert start.status_code == 200, start.text
+    assert balance(phone) == tuple(map(Decimal, (100, 29, 71)))
+    assert phone.good_pieces("Clip") == 0
+    done = phone.client.post(
+        path,
+        headers=key(),
+        json={
+            "action": "good",
+            "attempt_id": start.json()["id"],
+            "version": start.json()["version"],
+        },
+    )
+    assert done.status_code == 200, done.text
+    assert len({r.json()["id"] for r in (start, done)}) == 1
+    assert balance(phone) == tuple(map(Decimal, (76, 0, 76)))
+    assert phone.good_pieces("Clip") == 4
+    with phone.factory() as session:
+        assert session.scalar(select(func.count()).select_from(Attempt)) == 1
+
+
+def test_scene_3_lost_confirmation_correct_undo(phone: Workshop) -> None:
+    printed = phone.observed("Clip", 1, started="18:00", ended="19:00", plate_id=clip(phone))
+    with phone.factory.begin() as session:
+        attempt = session.get_one(Attempt, printed)
+        attempt.start_estimates = [
+            {**row, "provenance": "slicer"} for row in attempt.start_estimates or []
+        ]
+    path = f"{ATTEMPTS}/{printed}/confirm"
+    body = {"result": "good", "version": phone.get(printed)["version"], "patch": True}
+    retry = key()
+    assert phone.net("Black A") == 100
+    replies = [phone.client.post(path, json=body, headers=retry) for _ in range(2)]
+    assert [r.status_code for r in replies] == [200, 200]
+    assert [r.json()["settlement_number"] for r in replies] == [1, 1]
+    assert phone.net("Black A") == 76 and phone.good_pieces("Clip") == 4
+    [line] = replies[0].json()["usage_lines"]
+    assert line["provenance"] == "slicer"
+    corrected = phone.send(
+        printed,
+        "confirm",
+        patch=True,
+        corrects=1,
+        lines=[{"line_id": line["line_id"], "grams": "18"}],
+    )
+    assert corrected.is_success, corrected.text
+    assert phone.net("Black A") == 82 and phone.good_pieces("Clip") == 4
+    assert phone.undo(corrected.json()["undo_id"]).is_success
+    assert phone.net("Black A") == 76 and phone.good_pieces("Clip") == 4
+    assert phone.get(printed)["usage_lines"] == [line]
+
+
+def test_scene_4_failed_and_replayed_once(phone: Workshop) -> None:
+    clip(phone)
+    [run] = queue(phone)["run_ids"]
+    path = f"/api/v1/planner/runs/{run}/record"
+    body = {"action": "failed", "lines": [phone.line("Black A", None)]}
+    retry = key()
+    replies = [phone.client.post(path, json=body, headers=retry) for _ in range(2)]
+    assert [r.status_code for r in replies] == [200, 200]
+    assert len({r.json()["id"] for r in replies}) == 1
+    failed = replies[0].json()
+    assert failed["owner_result"] == "failed" and failed["usage_lines"][0]["grams"] is None
+    assert phone.good_pieces("Clip") == 0
+    with phone.factory.begin() as session:
+        keep_retries(session)
+        keep_retries(session)
+        [replacement] = session.scalars(select(RunRow).where(RunRow.retry_of_id == UUID(run)))
+        assert (replacement.copy_number, replacement.try_number) == (1, 2)
+        assert session.scalar(select(func.count()).select_from(Attempt)) == 1
+    assert phone.free("Black A").new_plates_g == 0
+
+
+def test_scene_5_independent_print_keeps_the_queued_copy(phone: Workshop) -> None:
+    plate = clip(phone)
+    [original] = queue(phone)["run_ids"]
+    started = phone.log(
+        None,
+        status="started",
+        model_id=str(phone.models["Clip"]),
+        plate_id=str(plate),
+        outside_plan=True,
+    )
+    assert started["planned_run_id"] is None
+    with phone.factory() as session:
+        now = planner_now(session)
+        bed = ask(session, now).bed
+        [running] = bed.running
+        assert running.attempt_id == UUID(started["id"]) and running.planned_run_id is None
+        assert running.ends_at is not None and bed.free_from(now) == running.ends_at > now
+    failed = phone.confirm(started["id"], "failed", patch=True, lines=[])
+    assert failed["outside_plan"] and failed["planned_run_id"] is None
+    with phone.factory.begin() as session:
+        keep_retries(session)
+        assert list(session.scalars(select(RunRow.id))) == [UUID(original)]
+    assert phone.good_pieces("Clip") == 0
+    assert phone.client.get(QUEUE).json()[0]["run_ids"] == [original]
+
+
+def test_scene_6_twelve_plates_and_four_reasons_to_wait(phone: Workshop) -> None:
+    phone.weigh("Black A", 232, "09:00")
+    parts = [f"Part {n}" for n in range(12)]
+    phone.model("Enclosure", *parts)
+    plates = [
+        phone.plate(
+            "Enclosure",
+            str(i + 1),
+            None if i in (9, 10) else "24",
+            part,
+            duration_s=None if i in (9, 10) else 1200,
+        )
+        for i, part in enumerate(parts)
+    ]
+    item = queue(phone, "Enclosure")
+    assert len(set(item["run_ids"])) == 12 and not item["missing_part_ids"]
+    # Fit links belong to the project. Set the physical dependency before reading the forecast.
+    with phone.factory.begin() as session:
+        rows = {r.plate_id: r.id for r in session.scalars(select(ProjectPlateRow))}
+        for kind in ("order", "fit"):
+            session.add(
+                PlateLinkRow(before_id=rows[plates[0]], after_id=rows[plates[11]], kind=kind)
+            )
+    forecast = phone.client.get(f"{QUEUE}/forecast").json()
+    assert (forecast["ready"], forecast["waiting"]) == (8, 4)
+    assert len(forecast["rows"]) == 12
+    assert {row["run_id"] for row in forecast["rows"]} == set(item["run_ids"])
+    assert all(row["reserved_g"] is None for row in forecast["rows"])
+    reasons = [why.lower() for row in forecast["rows"] for why in row["reasons"]]
+    assert sum("fit" in why for why in reasons) == 1
+    assert sum("filament" in why for why in reasons) == 1
+    assert sum("slice" in why or "time" in why for why in reasons) == 2
+    assert balance(phone) == tuple(map(Decimal, (232, 0, 232)))
+    assert queue(phone, "Enclosure")["item_id"] == item["item_id"]
+    assert len(phone.client.get(QUEUE).json()) == 1
+
+
+def test_scene_7_one_anchor_no_confirmation(phone: Workshop) -> None:
+    spool = phone.spools["Black A"]
+    phone.weigh("Black A", 500, "17:00")
+    printed = phone.observed("Clip", 1, started="18:00", ended="19:00", plate_id=clip(phone))
+    readings = select(func.count()).select_from(WeighIn).where(WeighIn.spool_id == spool)
+    with phone.factory() as session:
+        before = session.scalar(readings)
+        assert before is not None
+    path = f"/api/v1/filament/spools/{spool}/weigh-ins"
+    saved = phone.client.post(path, headers=key(), json={"weight_only": True, "gross_g": "600"})
+    assert saved.is_success, saved.text
+    assert phone.net("Black A") == 400
+    assert phone.get(printed)["owner_result"] is None and phone.good_pieces("Clip") == 0
+    with phone.factory() as session:
+        assert session.scalar(readings) == before + 1
+
+
+def test_separate_use_of_a_weight_remains_in_prints_to_confirm_until_answered(
+    phone: Workshop,
+) -> None:
+    printed = phone.observed("Clip", 1, started="18:00", ended="19:00")
+    spool = phone.spools["Black A"]
+    path = f"/api/v1/filament/spools/{spool}/weigh-ins"
+    saved = phone.client.post(path, headers=key(), json={"weight_only": True, "gross_g": "277"})
+    assert saved.status_code == 201, saved.text
+    reading = saved.json()
+    offer = reading["measures"]
+    assert Decimal(offer["used_g"]) == 23 and offer["attempt_id"] == str(printed)
+    body = {field: offer[field] for field in ("attempt_id", "version", "basis")}
+    url = f"/api/v1/filament/weigh-ins/{reading['weigh_in_id']}/apply"
+    token = key()
+    applied = phone.client.post(url, headers=token, json=body)
+    assert applied.status_code == 200, applied.text
+    assert phone.client.post(url, headers=token, json=body).json() == applied.json()
+    assert phone.net("Black A") == 77
+    waiting = phone.waiting()
+    assert not waiting["with_estimate"]
+    [row] = waiting["needs_number"]
+    assert row["attempt"]["id"] == str(printed)
+    assert row["attempt"]["owner_result"] is None and row["attempt"]["usage_confirmed"]
+    event = applied.json()["event_id"]
+    assert phone.client.post(f"/api/v1/filament/undo/{event}", json={}, headers=key()).is_success
+    assert not phone.get(printed)["usage_confirmed"] and phone.net("Black A") == 77
+
+
+def test_scene_8_one_blank_spool_and_no_automatic_match(phone: Workshop) -> None:
+    request = key()
+    replies = [phone.client.post("/api/v1/spools", json={}, headers=request) for _ in range(2)]
+    assert [r.status_code for r in replies] == [201, 201]
+    first, again = [r.json() for r in replies]
+    assert first == again and first["code"]
+    assert all(
+        first[field] is None
+        for field in ("material", "colour_name", "colour_hex", "bought_net_g", "net_g")
+    )
+    with phone.factory() as session:
+        shelf = Shelf(session).on_hand(for_sample=False, loaded_only=False)
+        assert [s.ref.spool_id for s in shelf.spools] == [phone.spools["Black A"]]
+
+
+def test_edit_one_colour_and_duration_without_replacing_the_other_colour(phone: Workshop) -> None:
+    phone.model("Label")
+    plate = phone.two_colour_plate("Label", "01")
+    path = f"/api/v1/imports/plates/{plate}/estimates"
+    body = {"patch": True, "duration_s": 1234, "channels": [{"channel": 2, "grams": "6.123"}]}
+    request = key()
+    response = phone.client.post(path, headers=request, json=body)
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    assert saved["duration_s"] == 1234
+    assert [
+        (row["channel"], row["colour_name"], row["material"], Decimal(row["grams"]))
+        for row in saved["channels"]
+    ] == [(1, "Black", "PETG", Decimal("2.1")), (2, "White", "PETG", Decimal("6.123"))]
+    assert phone.client.post(path, headers=request, json=body).json() == saved

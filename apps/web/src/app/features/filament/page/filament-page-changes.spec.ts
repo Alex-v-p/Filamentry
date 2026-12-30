@@ -285,7 +285,7 @@ describe('the Filament page after a change', () => {
     );
 
     expect(labels()).toHaveLength(3);
-    expect(off).toEqual(expect.arrayContaining(['Add spool', 'Weigh a spool', 'Print labels']));
+    expect(off).toEqual(expect.arrayContaining(['Add a spool', 'Weigh', 'Print labels']));
   });
 
   it('leaves the samples out of the counts, and says so under the list', async () => {

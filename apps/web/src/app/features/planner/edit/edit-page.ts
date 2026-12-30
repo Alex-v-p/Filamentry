@@ -27,7 +27,6 @@ import { Button } from '../../../shared/ui/button/button';
 import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { QueueActions } from '../add-models/queue-actions';
-import { QueueApi } from '../add-models/queue-api';
 import { CalculateRun } from '../add-models/calculate-run';
 import {
   PartsChoice,
@@ -66,8 +65,6 @@ type EditProject = components['schemas']['EditProjectView'];
 export class EditPage {
   private readonly api = inject(ApiClient);
 
-  private readonly queueApi = inject(QueueApi);
-
   private readonly router = inject(Router);
 
   private readonly injector = inject(Injector);
@@ -92,7 +89,7 @@ export class EditPage {
 
   protected readonly queue = createResource({
     params: () => true,
-    load: () => this.queueApi.get('/api/v1/planner/queue'),
+    load: () => this.api.get('/api/v1/planner/queue'),
     keepPrevious: true,
   });
 

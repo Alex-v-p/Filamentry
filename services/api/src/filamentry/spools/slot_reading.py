@@ -4,7 +4,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, or_, select, true
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import (
@@ -117,7 +118,13 @@ def slot_states(
         place = (kind, channel)
 
         if place not in known:
-            return SlotState(*place, SlotContent.UNKNOWN, since=unknown_since.get(place))
+            last = unknown_since.get(place)
+            return SlotState(
+                *place,
+                SlotContent.UNKNOWN,
+                since=last.loaded_until if last else None,
+                since_unknown=last is not None and last.uncertain_end == last.loaded_until,
+            )
 
         return _state(*place, known[place])
 
@@ -140,19 +147,19 @@ def slot_states(
 
 def _last_known_until(
     session: Session, printer_id: UUID
-) -> dict[tuple[SlotKind, int | None], datetime]:
-    """When the last content of each place ended. A place that was never set isn't there."""
-    rows = session.execute(
-        select(SlotInterval.slot_kind, SlotInterval.channel, func.max(SlotInterval.loaded_until))
+) -> dict[tuple[SlotKind, int | None], SlotInterval]:
+    """The most recent end for each slot, including how certain that time was."""
+    rows = session.scalars(
+        select(SlotInterval)
         .where(
             SlotInterval.printer_id == printer_id,
             SlotInterval.voided_at.is_(None),
             SlotInterval.loaded_until.is_not(None),
         )
-        .group_by(SlotInterval.slot_kind, SlotInterval.channel)
+        .ext(distinct_on(SlotInterval.slot_kind, SlotInterval.channel))
+        .order_by(SlotInterval.slot_kind, SlotInterval.channel, SlotInterval.loaded_until.desc())
     )
-
-    return {(SlotKind(kind), channel): until for kind, channel, until in rows if until is not None}
+    return {(SlotKind(row.slot_kind), row.channel): row for row in rows}
 
 
 def _state(kind: SlotKind, channel: int | None, row: SlotInterval) -> SlotState:

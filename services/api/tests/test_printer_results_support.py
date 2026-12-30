@@ -100,6 +100,7 @@ class Workshop:
                 "model_id": str(self.models[model]),
                 "name": name,
                 "slicer_plate_id": name,
+                **more,
                 "contents": [
                     {"revision_id": str(self.revisions[part]), "copies": copies}
                     for part in parts or (model,)

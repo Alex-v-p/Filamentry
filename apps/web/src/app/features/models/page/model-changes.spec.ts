@@ -3,6 +3,9 @@ import { Router, provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { makeQuickFixtures } from '../../../core/api/quick-fixtures';
+import { DRAFT_FORM, effect, PRINT } from '../../../shared/prints/result-form/result-form-testing';
+import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import type { ModelHead, ModelPageView } from '../data/model-types';
 import { DetailsList } from '../details/details-list';
@@ -191,6 +194,82 @@ describe('the plan on the model page', () => {
       log,
     );
     http.expectNone('/api/v1/planner/queue');
+  });
+
+  it('scene 5 starts an independent copy then records a failure in three taps', async () => {
+    const { view, http } = await showHeader(false, [openBuild]);
+    const surfaces = TestBed.inject(FakeSurfaces);
+    surfaces.isPhone.set(true);
+    const taps: string[] = [];
+    async function tap(root: HTMLElement, label: string) {
+      const button = [...root.querySelectorAll('button')].find(
+        (one) => one.textContent?.trim() === label,
+      )!;
+      taps.push(label);
+      button.click();
+      await settle();
+    }
+    const { unknown, print } = makeQuickFixtures();
+    const log = '/api/v1/printer/attempts';
+    await tap(view, 'Log a print');
+    http.expectOne(DRAFT_FORM).flush(unknown);
+    await settle();
+    await tap(surfaces.current!.element, 'Started');
+    http
+      .match(DRAFT_FORM)
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush(unknown));
+    await settle();
+    http
+      .match(log + '/preview')
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush(effect()));
+    await settle();
+    const start = http.expectOne(log);
+    expect(start.request.body).toMatchObject({
+      status: 'started',
+      model_id: 'm1',
+      outside_plan: true,
+      planned_run_id: null,
+    });
+    const running = {
+      ...print,
+      id: 'print',
+      model_id: 'm1',
+      version: 3,
+      state: 'running',
+      owner_result: null,
+      usage_lines: [],
+      confirmed_at: null,
+      usage_confirmed: false,
+      settlement_complete: false,
+      settlement_number: null,
+      outside_plan: true,
+    };
+    start.flush(running);
+    await settle();
+    const facts = { ...unknown, attempt_id: 'print', version: 3 };
+    http
+      .match(PRINT + '/form')
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush(facts));
+    await settle();
+    await tap(view, 'Failed');
+    http.expectOne(PRINT).flush(running);
+    http.expectOne(PRINT + '/form').flush(facts);
+    await settle();
+    http.expectOne(PRINT + '/confirm/preview').flush(effect());
+    await settle();
+    const failure = http.expectOne(PRINT + '/confirm');
+    expect(failure.request.body).toMatchObject({
+      result: 'failed',
+      version: 3,
+      lines: [{ grams: null }],
+    });
+    expect(taps).toHaveLength(3);
+    http.expectNone(
+      (request) => request.url.endsWith('/record') || request.url === '/api/v1/planner/queue',
+    );
   });
 
   it('keeps the detailed parts form in More', async () => {

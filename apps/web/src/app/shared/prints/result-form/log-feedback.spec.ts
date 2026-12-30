@@ -116,6 +116,62 @@ it('1 open + 1 Save explains invalid grams at the field and the action, preservi
   expect(grams.hasAttribute('aria-invalid')).toBe(false);
 });
 
+it('opens an older print at its piece count and saves only the answered part', async () => {
+  const part = {
+    revision_id: 'clip',
+    good: null,
+    failed: null,
+    fit: null,
+  };
+  await open(
+    { use: 'change', printId: 'print', focus: 'pieces' },
+    facts({
+      parts: [
+        {
+          ...part,
+          model_name: 'Clip',
+          part_name: 'Clip',
+          revision_label: 'A',
+          copies: 4,
+          asks_fit: false,
+        },
+      ],
+      saved: {
+        result: 'good',
+        parts: [part],
+        saved_at: null,
+        before_the_end: false,
+        lines: [
+          {
+            spool_id: 'black-a',
+            channel: 1,
+            grams: '4',
+            provenance: 'manual',
+            after_weigh_in_g: null,
+            part_after_unknown: false,
+          },
+        ],
+      },
+    }),
+    { ...attempt, owner_result: 'good', usage_confirmed: true, settlement_number: 1 },
+  );
+  const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
+  expect(document.activeElement).toBe(field);
+  field.value = '3';
+  field.dispatchEvent(new Event('input'));
+  await settle();
+  await answerPreviews();
+  await press('Save change');
+  const body = saves()[0].request.body;
+  expect(body).toMatchObject({
+    patch: true,
+    corrects: 1,
+    contents: [{ revision_id: 'clip', good: 3, failed: 1 }],
+  });
+  expect(body.lines).toBeUndefined();
+  expect(body.times).toBeUndefined();
+});
+
 it('More + one piece entry + Save refuses an impossible count without clamping it', async () => {
   await open(
     confirm,

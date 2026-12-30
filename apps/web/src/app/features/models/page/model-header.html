@@ -35,6 +35,14 @@
     </div>
 
     <div class="col g8 min-w-0 min-[640px]:max-lg:max-w-[55%]">
+      @if (actions.active(); as print) {
+        <p class="b">Printing outside the queue</p>
+        <app-quick-print-actions
+          [input]="{ use: 'confirm', printId: print.id, version: print.version }"
+          (changed)="store.reload()"
+        />
+      }
+
       <app-queue-actions
         placement="model"
         [name]="data.model.name"

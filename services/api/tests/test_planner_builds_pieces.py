@@ -447,6 +447,7 @@ def test_a_taken_piece_that_fails_is_no_piece_for_the_calculation(scene: PartsSc
 
     assert good_piece_rows(scene.session) == []
     assert scene.part(project_id, "Frame").still_to_do == 1
+    assert scene.part(project_id, "Frame").failed_later
 
 
 def test_the_database_holds_a_piece_for_one_project(scene: PartsScene) -> None:
@@ -588,6 +589,8 @@ def test_the_failed_piece_is_one_of_the_chosen_build(scene: PartsScene) -> None:
 
     assert scene.part(first, "Drive rail").spare == 1
     assert scene.part(second, "Drive rail").ready == 0
+    assert scene.part(second, "Drive rail").failed_later
+    assert not scene.part(first, "Drive rail").failed_later
 
     with pytest.raises(ConflictError) as refused:
         fail_rail_of(scene, attempt_id, second)

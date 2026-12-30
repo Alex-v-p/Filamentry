@@ -167,7 +167,7 @@ describe('quick slot placement', () => {
     expect(document.activeElement).toBe(time);
   });
 
-  it('records an earlier swap, opens review on request and moves in five taps and one entry', async () => {
+  it('scene 9 records an earlier swap, opens review on request and moves in five taps and one entry', async () => {
     const replacement = spoolRef({ id: 'black-b', label: 'Black B' });
     const clip = {
       attempt_id: 'clip',

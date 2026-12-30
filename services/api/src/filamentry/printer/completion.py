@@ -85,6 +85,10 @@ class QuickConfirmation(Confirmation):
     """For print_acts.log/save_result. The untouched request distinguishes clear from omit."""
 
     request: ResultPatch
+    # The HTTP form also accepts new owner-supplied IDs and legacy rows without one.
+    prepared_lines: bool = False
+    # Only a rolled-back preview collects warnings. Saving always checks consent.
+    preview_tokens: list[str] | None = None
 
 
 def _quick_form(
@@ -93,6 +97,9 @@ def _quick_form(
     request = form.request
     failed = form.result in (OwnerResult.FAILED, OwnerResult.CANCELLED)
     omitted = "lines" not in request.model_fields_set
+    if form.prepared_lines and not omitted:
+        corrects = form.corrects if form.corrects is not None else attempt.settlement_number
+        return replace(form, corrects=corrects)
     if omitted and form.is_only_an_addition:
         return form
 
@@ -760,6 +767,7 @@ def _settle(
             form_showed=form_showed,
             books_again=has_earlier_lines,
             quick=form.request if isinstance(form, QuickConfirmation) else None,
+            preview_tokens=form.preview_tokens if isinstance(form, QuickConfirmation) else None,
         ),
     )
 

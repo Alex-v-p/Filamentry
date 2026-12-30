@@ -40,6 +40,9 @@ WITHOUT_A_KEY = {
 }
 
 READ_ONLY = {
+    "/api/v1/planner/queue/forecast": "projects the queue without holding stock",
+    "/api/v1/filament/slot-reviews": "reads unanswered swaps without moving usage",
+    "/api/v1/imports/drops/{drop_id}": "counts stored originals and refusals",
     "/api/v1/planner/estimate-reality": "compares saved settings with confirmed print results",
 }
 

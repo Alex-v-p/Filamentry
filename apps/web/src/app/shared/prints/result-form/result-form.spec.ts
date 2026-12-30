@@ -112,14 +112,16 @@ it('quick rule 2 sends explicitly cleared grams as unknown', async () => {
 it('only warns at first when a spool should not hold that much', async () => {
   await open(confirm);
   await type('240');
-  await answerPreviews(effect('57'));
+  await answerPreviews({ ...effect('57'), overdraw_tokens: ['shown-warning'] });
   await press('Primary action');
 
   expect(saves()).toEqual([]);
 
   await press('Do it anyway');
 
-  expect(saves()).toHaveLength(1);
+  const sent = saves();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].request.body.override_tokens).toEqual(['shown-warning']);
 });
 
 it('never lets an older "What this does" replace a newer one', async () => {
@@ -184,7 +186,7 @@ async function openLogOfModel(about: object): Promise<void> {
   await settle();
 }
 
-async function savedStillPrinting(): Promise<unknown> {
+async function savedStillPrinting(runId?: string): Promise<unknown> {
   await press('Still printing');
   previews(DRAFT_FORM).forEach((request) => request.flush(facts()));
   await settle();
@@ -192,6 +194,12 @@ async function savedStillPrinting(): Promise<unknown> {
   previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
   await settle();
 
+  if (runId) {
+    const recorded = http.expectOne(`/api/v1/planner/runs/${runId}/record`);
+    expect(recorded.request.body.action).toBe('started');
+    http.expectNone('/api/v1/printer/attempts');
+    return recorded.request.body;
+  }
   return http.expectOne('/api/v1/printer/attempts').request.body;
 }
 
@@ -205,7 +213,7 @@ it('names only the plate that is chosen: the server says which planned print it 
 it('names the planned print it was opened from', async () => {
   await openLogOfModel({ modelId: 'model-1', plateId: 'plate-6', plannedRunId: 'run-6' });
 
-  expect(await savedStillPrinting()).toMatchObject({
+  expect(await savedStillPrinting('run-6')).toMatchObject({
     plate_id: 'plate-6',
     planned_run_id: 'run-6',
   });
@@ -222,7 +230,7 @@ it('shows the plate it was opened from by its name, without a stray comma', asyn
 
   expect(field.querySelector<HTMLInputElement>('input')!.value).toBe('Front hood and grille');
   expect(note.textContent.trim()).toBe('From your library');
-  expect(await savedStillPrinting()).toMatchObject({
+  expect(await savedStillPrinting('run-6')).toMatchObject({
     name: 'Front hood and grille',
     plate_id: 'plate-6',
     planned_run_id: 'run-6',

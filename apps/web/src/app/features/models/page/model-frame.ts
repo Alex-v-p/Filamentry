@@ -199,7 +199,7 @@ export class ModelFrame {
     if (opened.ref) {
       opened.ref.beforeClosed(() => this.leaveAddress(opened));
     } else {
-      // Not built yet, or not possible: the model page is what there is.
+      // If the drawer cannot open, clear its address and keep the model visible.
       void this.leaveAddress(opened);
     }
   }

@@ -155,7 +155,7 @@ class FilamentQuestion(BaseModel):
     spool: SpoolRef
     from_material: str | None
     from_colour: str | None
-    to_material: str
+    to_material: str | None
     to_colour: str | None
     is_approved: bool
     # The grams that were for the old filament: text above the fields, never a value of one.

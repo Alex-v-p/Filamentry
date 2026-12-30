@@ -48,7 +48,13 @@ class PartCopies:
 
 
 def say_contents(
-    session: Session, actor: Actor, plate_id: UUID, version: int, wanted: Sequence[PartCopies]
+    session: Session,
+    actor: Actor,
+    plate_id: UUID,
+    version: int,
+    wanted: Sequence[PartCopies],
+    *,
+    dismiss_unassigned: bool = False,
 ) -> UUID | None:
     """Everything that is on the plate. Returns the entry, None when nothing had to change."""
     plate = manual.load_plate(session, plate_id, lock=True)
@@ -56,12 +62,24 @@ def say_contents(
     contents = _in_use_of(session, plate, before, wanted)
 
     # The channels are not asked, so they stay with the parts that were there.
-    if _copies(contents) == _copies(before) and not plate.unassigned_objects:
+    if _copies(contents) == _copies(before) and not (
+        plate.unassigned_objects and dismiss_unassigned
+    ):
         return None
 
     plate.check_version(version)
     old, new = _in_words(session, before, plate.unassigned_objects), _in_words(session, contents)
     links = _what_the_unknown_are(session, plate, before, contents)
+
+    if plate.unassigned_objects and not dismiss_unassigned:
+        unknown = _unknown_objects(session, plate)
+        missing = sum(one.copies for one in unknown) or len(plate.unassigned_objects)
+        added = sum(_copies(contents).values()) - sum(_copies(before).values())
+        if added < missing:
+            raise InvalidInputError(
+                "Include the unrecognised pieces in the counts, or keep the current counts.",
+                code="pieces_missing",
+            )
 
     if links is None:
         figure_events.change_contents(session, actor, plate, contents)

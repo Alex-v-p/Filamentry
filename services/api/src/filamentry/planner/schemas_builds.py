@@ -171,6 +171,7 @@ class PartProgressView(BaseModel):
     planned: int
     still_to_do: int
     spare: int
+    failed_later: bool = Field(default_factory=bool)
 
 
 class RevisionQuestionView(BaseModel):

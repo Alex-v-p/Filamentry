@@ -49,8 +49,7 @@ _MAY_CHANGE = {
     "spools_slot_intervals",
 }
 
-# 0013 gives this one a column, so the present model can't read it here. No test fills it.
-_TABLES = [table for table in Base.metadata.sorted_tables if table.name != "ai_trial_pictures"]
+_TABLES = Base.metadata.sorted_tables
 
 
 class Before:
@@ -169,7 +168,7 @@ class Before:
         with self.factory() as session:
             rows_before = everything(session)
 
-        command.upgrade(self._config, "0012_own_slots")
+        self.upgrade_again()
 
         with self.factory() as session:
             assert everything(session) == rows_before
@@ -178,9 +177,10 @@ class Before:
             )
 
     def upgrade_again(self) -> None:
-        """Back to the version before it, and to this one again."""
+        """Run 0012 on the actual 0011 schema, then restore the columns used by the ORM."""
         command.downgrade(self._config, "0011_storage")
         command.upgrade(self._config, "0012_own_slots")
+        command.upgrade(self._config, "head")
 
     # --- After it ---
 
@@ -250,7 +250,9 @@ def before(monkeypatch: pytest.MonkeyPatch) -> Iterator[Before]:
     engine = create_engine(url)
 
     try:
-        command.upgrade(config, "0011_storage")
+        # Use the current ORM to seed. Before.upgrade then takes this populated
+        # database back to 0011 and compares every unaffected row across the upgrade.
+        command.upgrade(config, "head")
         yield Before(sessionmaker(engine), config)
     finally:
         engine.dispose()

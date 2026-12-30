@@ -5,6 +5,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -16,6 +17,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
+import { QuickUploads } from '../../../core/uploads/quick-uploads';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
 import { ShellSearch } from '../../../core/shell/shell-search';
@@ -268,6 +270,28 @@ export class LibraryPage {
   );
 
   constructor() {
+    // Coalesce bursts of receipts, including Undo. A long transfer refreshes as it goes.
+    const uploads = inject(QuickUploads);
+    const received = computed(() =>
+      uploads
+        .drops()
+        .map((drop) => [drop.id, drop.saved, drop.write?.result?.undone].join('/'))
+        .join(','),
+    );
+    let previous = received();
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    effect(() => {
+      const current = received();
+      if (current !== previous && !refresh) {
+        refresh = setTimeout(() => {
+          refresh = undefined;
+          this.store.refresh();
+        }, 500);
+      }
+      previous = current;
+    });
+    inject(DestroyRef).onDestroy(() => clearTimeout(refresh));
+
     inject(PageChrome).describe(() =>
       this.place().kind === 'all'
         ? {}

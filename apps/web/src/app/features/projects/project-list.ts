@@ -19,7 +19,7 @@ import { Icon } from '../../shared/ui/icon/icon';
 import { ShowMore } from '../../shared/ui/lists/show-more';
 import { DemoMark } from '../../shared/ui/numbers/demo-mark';
 import { QueueActions } from '../planner/add-models/queue-actions';
-import { QueueApi } from '../planner/add-models/queue-api';
+import { ApiClient } from '../../core/api/api-client';
 import { plannerLinks } from '../planner/data/planner-links';
 import { keepProjectsFresh, type PlanItem } from '../planner/data/read-projects';
 import { isDemo, openStatus, printsText } from '../planner/states/waiting-words';
@@ -58,7 +58,7 @@ export class ProjectList {
   // Set by "Show 24 more": the first row that wasn't there yet.
   private focusFrom: number | null = null;
 
-  private readonly queueApi = inject(QueueApi);
+  private readonly queueApi = inject(ApiClient);
   private readonly queue = createResource({
     params: () => (this.items().some((row) => row.state === 'open') ? true : undefined),
     load: () => this.queueApi.get('/api/v1/planner/queue'),

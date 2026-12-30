@@ -138,7 +138,7 @@ def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> 
                 )
                 raise InvalidInputError(issue.message, code=issue.code, issues=[issue])
             touched.add(match)
-        changed.append(_edit(old, edit, patch=patch))
+        changed.append(edit_line(old, edit, patch=patch))
 
     # Request order first, so that warning paths still point at the owner's entries.
     if patch:
@@ -162,7 +162,7 @@ def on_other_spool(line: UsageLine, spool_id: UUID | None, *, is_unclear: bool) 
     return replace(line, spool_id=spool_id, after_weigh_in_g=None, part_after_unknown=is_unclear)
 
 
-def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
+def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     fields = edit.model_fields_set
     base = old if old is not None and patch else BLANK
     spool = edit.spool_id if "spool_id" in fields else base.spool_id
@@ -187,7 +187,9 @@ def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     elif grams != base.grams or (changed_spool and origin is Provenance.MEASURED):
         origin = Provenance.MANUAL
 
-    owner_named = "spool_id" in fields or "grams" in fields or grams is not None
+    # The full form echoes untouched suggestions. Only an actual edit may turn a
+    # generated gap into an independent hold that survives a corrected swap time.
+    owner_named = changed_spool or grams != base.grams or grams is not None
     return replace(
         base,
         from_slot_history=base.from_slot_history and not owner_named,
@@ -261,5 +263,8 @@ def check_overdraw(
         if warning:
             warnings.append(warning)
 
+    if settlement.preview_tokens is not None:
+        settlement.preview_tokens.extend(w.token for w in warnings if w.token)
+        return
     if warnings:
         raise ConflictError(warnings[0].message, code=warnings[0].code, issues=warnings)

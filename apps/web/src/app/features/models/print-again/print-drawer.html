@@ -192,7 +192,7 @@
                     @if (!question.is_approved) {
                       <p class="b">
                         Print it in {{ question.to_colour ?? 'this colour' }}
-                        {{ question.to_material }}, not
+                        {{ question.to_material ?? 'Material unknown' }}, not
                         {{ question.from_colour ?? 'the colour it was sliced in' }}
                         {{ question.from_material }}?
                       </p>
@@ -207,7 +207,8 @@
 
                       <div class="row wrap g8">
                         <button type="button" class="btn sm pri" (click)="approve(row, question)">
-                          Use {{ question.to_colour ?? question.to_material }}
+                          Use
+                          {{ question.to_colour ?? question.to_material ?? question.spool.label }}
                         </button>
 
                         <button type="button" class="btn sm" (click)="approve(row, null)">
@@ -216,8 +217,9 @@
                       </div>
                     } @else {
                       <p class="s">
-                        {{ question.to_colour ?? question.to_material }} instead of
-                        {{ question.from_colour ?? question.from_material }}, approved by you.
+                        {{ question.to_colour ?? question.to_material ?? question.spool.label }}
+                        instead of {{ question.from_colour ?? question.from_material }}, approved by
+                        you.
                         @if (question.old_grams) {
                           The figures for the old filament were
                           {{ words.grams(question.old_grams) }}.

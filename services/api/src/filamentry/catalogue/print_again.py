@@ -472,7 +472,9 @@ def _question(
     plate: _Plate, line: _Line, spool: SpoolStock, *, is_approved: bool
 ) -> FilamentQuestion:
     own = line.filament
-    is_material = own.material is not None and own.material.casefold() != spool.material.casefold()
+    is_material = spool.material is None or (
+        own.material is not None and own.material.casefold() != spool.material.casefold()
+    )
 
     return FilamentQuestion(
         plate_id=plate.key,

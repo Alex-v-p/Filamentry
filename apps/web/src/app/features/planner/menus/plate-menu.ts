@@ -23,14 +23,6 @@ export interface PlateDoes {
 
 const ENDED = new Set(['finished', 'partly_good', 'failed', 'cancelled']);
 
-/** Without figures the printer can't be told when it ends, so only "Mark as printed" is there. */
-const WITHOUT_FIGURES = new Set([
-  'no_estimate',
-  'needs_new_slice',
-  'old_estimate',
-  'not_confirmed',
-]);
-
 /** Plates that a new slice helps; "Enter" and "Check" are their row's button instead. */
 const TAKES_A_FILE = new Set(['no_estimate', 'not_confirmed']);
 
@@ -90,16 +82,7 @@ export function plateMenu(
   const marks: MenuEntry[] = [];
 
   if (!isProposal) {
-    const noFigures = WITHOUT_FIGURES.has(status) && !server.is_in_accepted_plan;
-
-    if (!noFigures) {
-      marks.push(
-        item('Mark as started', () => does.markStarted(server), {
-          unavailable: status === 'waits_for_slice' ? 'Add the new slice first.' : undefined,
-        }),
-      );
-    }
-
+    marks.push(item('Mark as started', () => does.markStarted(server)));
     marks.push(item('Mark as printed', () => does.markPrinted(server)));
   }
 

@@ -420,6 +420,7 @@ class PartProgress:
     planned: int
     still_to_do: int
     spare: int
+    failed_later: bool = False
 
 
 @dataclass(frozen=True)

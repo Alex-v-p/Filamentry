@@ -79,6 +79,16 @@ _FILAMENT_CHANGES = {
     ("POST", "/api/v1/filament/used-up"),
 }
 
+# Queue changes describe requested copies. Recording a run writes a print in this database.
+# Finishing a drop accounts for local files and undo archives only new entries.
+_QUICK_CHANGES = {
+    ("POST", "/api/v1/planner/queue"),
+    ("PATCH", "/api/v1/planner/queue/{item_id}"),
+    ("POST", "/api/v1/planner/runs/{run_id}/record"),
+    ("POST", "/api/v1/imports/drops/{drop_id}/finish"),
+    ("POST", "/api/v1/imports/drops/{drop_id}/undo"),
+}
+
 # Whole words of a path, so that "remove" is not "move". Longer forms are listed one by one.
 _CONTROL_WORDS = re.compile(
     r"(?<![a-z])"
@@ -92,7 +102,7 @@ _CONTROL_WORDS = re.compile(
 _HARMLESS_ELSEWHERE = {
     # Stops the app's own question to its AI.
     ("POST", "/api/v1/ai/runs/{run_id}/cancel"),
-    # The same, from the page of the question. Until it is built it only answers "not built yet".
+    # Stops only the background job for an AI question.
     ("POST", "/api/v1/ai/questions/{run_id}/cancel"),
     # Ends the app's own saving of camera pictures: it changes that row, and the print goes on.
     ("POST", "/api/v1/ai/saved-prints/{saved_print_id}/stop"),
@@ -152,6 +162,12 @@ def test_no_route_can_tell_a_printer_to_do_anything(
     assert {
         (method, path) for method, path in elsewhere if path.startswith("/api/v1/filament")
     } == _FILAMENT_CHANGES
+    assert {
+        (method, path)
+        for method, path in elsewhere
+        if path.startswith(("/api/v1/planner/queue", "/api/v1/imports/drops"))
+        or (path.startswith("/api/v1/planner/runs/") and path.endswith("/record"))
+    } == _QUICK_CHANGES
     assert not any(_CONTROL_WORDS.search(path) for _, path in own)
     assert not {
         (method, path)

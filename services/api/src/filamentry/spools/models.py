@@ -241,6 +241,9 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     spool_id: Mapped[UUID | None] = mapped_column(ForeignKey("spools_spools.id"))
     loaded_from: Mapped[datetime]
     loaded_until: Mapped[datetime | None]
+    # The recorded boundary for a clear whose physical time the owner did not know.
+    # Matching the instant lets Undo restore an earlier boundary without losing the flag.
+    uncertain_end: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
     start_given: Mapped[str | None]
     came_back_from: Mapped[datetime | None]

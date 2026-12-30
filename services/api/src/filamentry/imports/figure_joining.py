@@ -63,7 +63,11 @@ def store_plates(
         on_plate = objects_on_plate(parsed_plate)
         # A plate that has a layout only gets another one from the file that is its project.
         plate.objects = plate.objects or on_plate
-        _refresh_contents(session, plate, rows, rules, derived_plate_ids)
+        if not parsed_plate.contents_incomplete or plate.objects:
+            _refresh_contents(session, plate, rows, rules, derived_plate_ids)
+        elif not plates.contents_of(session, plate.id):
+            # Do not infer one copy from the model's only revision.
+            plate.unassigned_objects = ["Unrecognised piece"]
 
         if parsed_plate.has_slice or parsed_plate.payload_sha256:
             plates.add_slice(

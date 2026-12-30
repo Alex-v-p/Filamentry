@@ -54,6 +54,7 @@ class LayoutPlate:
     plate_id: str = ""
     name: str | None = None
     gcode_file: str | None = None
+    incomplete: bool = False
     instances: list[tuple[str, int]] = field(default_factory=list)  # (object id, instance)
     settings: dict[str, str] = field(default_factory=dict)
 
@@ -206,12 +207,12 @@ class _ModelSettingsReader:
 
         object_id = instance.get("object_id")
         number = instance.get("instance_id", "")
-        if not object_id or not number.isdecimal():
+        if not object_id or not number.isdecimal() or len(self.plate.instances) >= MAX_PLATE_ITEMS:
+            self.plate.incomplete = True
             self.incomplete = True
             return
 
-        if len(self.plate.instances) < MAX_PLATE_ITEMS:
-            self.plate.instances.append((object_id, int(number)))
+        self.plate.instances.append((object_id, int(number)))
 
 
 def read_model_settings(archive: Archive, budget: XmlBudget) -> ModelSettings:

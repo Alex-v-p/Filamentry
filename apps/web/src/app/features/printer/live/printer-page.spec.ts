@@ -529,7 +529,7 @@ describe('the previous print on a phone', () => {
   });
 
   it.each([false, true])(
-    'confirms, taps saved grams, edits once, saves and undoes in four taps (lost reply %s)',
+    'scene 3 confirms, taps saved grams, edits once, saves and undoes in four taps (lost reply %s)',
     async (lost) => {
       const { element, http, lookUps } = start();
       const usage = {
@@ -550,7 +550,9 @@ describe('the previous print on a phone', () => {
         usage_lines: [usage],
         undo_id: 'first',
       };
+      let taps = 0;
       const tap = async (root: HTMLElement, selector: string) => {
+        taps++;
         root.querySelector<HTMLButtonElement>(selector)!.click();
         await settle();
       };
@@ -609,6 +611,7 @@ describe('the previous print on a phone', () => {
       await settle();
       expect(element.querySelector('[data-saved-grams]')!.textContent).toContain('18 g');
       await tap(element, '[data-saved-undo]');
+      expect(taps).toBe(4);
       const undo = http.expectOne('/api/v1/printer/undo');
       expect(undo.request.body).toEqual({ undo_id: 'correction' });
       undo.flush({ attempt_ids: [PRINT.id] });

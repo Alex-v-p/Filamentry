@@ -172,6 +172,7 @@ class PlanFilament:
             stock
             for stock in self.stock.values()
             if stock.simulated == run.is_demo
+            and stock.material is not None
             and (
                 stock.material.casefold(),
                 (imports.colour_name(stock.colour_name, stock.colour_hex) or "").casefold(),

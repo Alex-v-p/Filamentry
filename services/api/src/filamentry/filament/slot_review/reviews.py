@@ -15,6 +15,7 @@ from filamentry.filament.reading import spool_refs
 from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.slot_review.models import SlotReview
 from filamentry.printer import service as printer
+from filamentry.printer.result_contracts import ReviewsAsked
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import AttemptToReview
 from filamentry.spools.print_contracts import UsageMove
@@ -130,6 +131,10 @@ def current_reviews(session: Session, rows: Sequence[SlotReview]) -> list[SlotRe
             latest[key] = (placed, row)
 
     return [row for _, row in latest.values() if unanswered(session, row)]
+
+
+def answer_reviews(session: Session, asked: ReviewsAsked) -> None:
+    asked.reviews.extend(pending_reviews(session, attempt_id=asked.attempt_id))
 
 
 def pending_reviews(session: Session, *, attempt_id: UUID | None = None) -> list[SlotReviewOut]:

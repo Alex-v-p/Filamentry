@@ -128,17 +128,14 @@ def stored_lines(attempt: Attempt) -> list[dict[str, Any]]:
 @contextmanager
 def submitted(attempt: Attempt, form: Confirmation) -> Iterator[Confirmation]:
     """Book once, then keep the editable breakdown beside the matching returned total."""
-    lines, entries = print_entries.for_save(form.lines or ())
     previous = stored_lines(attempt)
-    yield replace(form, lines=lines) if form.lines else form
+    yield form
 
-    if not entries and not any(row.get("entries") for row in previous):
+    if not any(row.get("entries") for row in previous):
         return
 
     rows = stored_lines(attempt)
-    annotated = (
-        print_entries.attach(rows, entries) if entries else print_entries.retain(previous, rows)
-    )
+    annotated = print_entries.retain(previous, rows)
     if attempt.usage_confirmed:
         attempt.usage_lines = annotated
     elif attempt.waiting_result and rows:
@@ -157,13 +154,7 @@ def waiting_form(attempt: Attempt, *, editable: bool = False) -> WaitingForm | N
 
 
 def keep_form(attempt: Attempt, form: WaitingForm, because: WaitingBecause | None) -> None:
-    lines, entries = print_entries.for_save(form.lines or ())
-    kept = replace(form, lines=lines) if entries else form
-    stored: dict[str, Any] = _FORMS.dump_python(kept, mode="json")
-    if entries:
-        stored["lines"] = print_entries.attach(stored["lines"], entries)
-
-    attempt.waiting_result = stored
+    attempt.waiting_result = _FORMS.dump_python(form, mode="json")
     attempt.waiting_because = because
 
 
@@ -202,8 +193,8 @@ def saved_form(session: Session, attempt: Attempt, *, editable: bool = False) ->
 
 
 def line_identity(identity: UUID | None) -> dict[str, Any]:
-    """The settlement adapter supplies the allocation identity when the ledger supports it."""
-    if identity is not None and "line_id" in UsageLine.__dataclass_fields__:
+    """Earlier entries can lack an allocation identity."""
+    if identity is not None:
         return {"line_id": identity}
     return {}
 

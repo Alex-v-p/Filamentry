@@ -1,10 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import type { ForecastRow, QueueForecast } from '../../../core/api/quick-contracts';
+import type { ForecastRow } from '../../../core/api/quick-contracts';
 import { createResource } from '../../../core/data/resource';
 import { formatDuration } from '../../../core/format/duration';
 import { SaveActions } from '../../../core/saves/save-actions';
@@ -29,9 +28,6 @@ import { plateName } from '../plates/plate-row';
 
 type FitPlate = components['schemas']['FitPlateView'];
 type Verdict = 'fits' | 'does_not_fit';
-type QueueRow = ForecastRow & { attempt_id?: string | null };
-type PlannerForecast = Omit<QueueForecast, 'rows'> & { rows: QueueRow[] };
-
 interface Card {
   row: ForecastRow;
   title: string;
@@ -72,8 +68,7 @@ export class QueuePanel {
 
   protected readonly forecast = createResource({
     params: () => this.plan.updatedAt() ?? undefined,
-    load: () =>
-      this.api.get('/api/v1/planner/queue/forecast') as unknown as Observable<PlannerForecast>,
+    load: () => this.api.get('/api/v1/planner/queue/forecast'),
     keepPrevious: true,
   });
 
@@ -139,9 +134,9 @@ export class QueuePanel {
       });
       return {
         row,
-        title: known?.title || (plate ? plateName(plate) : 'Queued work'),
-        demo: plate?.is_demo ?? known?.demo ?? false,
-        plateId: plate?.plate_id ?? known?.plateId,
+        title: known?.title || (plate ? plateName(plate) : (row.plate_name ?? 'Queued work')),
+        demo: row.is_demo ?? plate?.is_demo ?? known?.demo ?? false,
+        plateId: row.plate_id ?? plate?.plate_id ?? known?.plateId,
         name: plate?.name ?? known?.name,
         attempt: row.attempt_id === undefined ? (one?.attempt_id ?? null) : row.attempt_id,
         spools: spools?.length

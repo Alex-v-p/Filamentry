@@ -120,10 +120,16 @@ def test_parallel_patch_replays_and_changed_body_is_refused(
         ("POST", "imports/drops/{id}/undo"),
     ],
 )
-def test_reserved_routes_explain_they_are_unbuilt(
+def test_quick_routes_reach_real_reads_or_require_a_valid_write(
     client: TestClient, method: str, path: str
 ) -> None:
-    response = client.request(method, "/api/v1/" + path.format(id=uuid4()))
-    assert response.status_code == 501
-    assert response.json()["code"] == "not_built_yet"
-    assert "not built yet" in response.json()["detail"]
+    url = "/api/v1/" + path.format(id=uuid4())
+    response = client.request(method, url, headers={"Idempotency-Key": str(uuid4())})
+    if method != "GET":
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]
+    elif path.startswith("imports/drops"):
+        assert response.status_code == 404, response.text
+    else:
+        assert response.status_code == 200, response.text
+        assert isinstance(response.json(), dict if path.endswith("forecast") else list)

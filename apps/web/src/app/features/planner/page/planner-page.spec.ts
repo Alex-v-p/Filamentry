@@ -4,10 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { makeQuickFixtures } from '../../../core/api/quick-fixtures';
-import {
-  QUICK_RESULT_PORT,
-  mockQuickResultPort,
-} from '../../../shared/prints/result-form/quick-result-port';
+import { QUICK_RESULT_PORT } from '../../../shared/prints/result-form/quick-result-port';
+import { mockQuickResultPort } from '../../../shared/prints/result-form/quick-result-testing';
 import type { PlanItem } from '../data/planner-store';
 import { LIST_REFRESH_MS } from '../data/planner-store';
 import { PlannerPage } from './planner-page';

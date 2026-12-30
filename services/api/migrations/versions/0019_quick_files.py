@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "0014_quick_files"
-down_revision = "0013_trial_uploads"
+revision = "0019_quick_files"
+down_revision = "0018_slot_reviews"
 branch_labels = None
 depends_on = None
 

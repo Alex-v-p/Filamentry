@@ -6,6 +6,17 @@ A private, self-hosted 3D model library that also knows your filament, your prin
 - How it is put together: [docs/architecture](docs/architecture/README.md)
 - Working on it: [CLAUDE.md](CLAUDE.md) and [docs/development](docs/development/containers.md)
 
+## At the printer
+
+Open **Library** to see the last printer report and the next plate. **Started**, **Done** and **Failed** record what you did. Filamentry never sends a command to the printer.
+
+- **Log a print** works without a model. You can leave the result or grams open and fill them in later.
+- **Print next** moves a build up the queue. **Add to queue** keeps it for later. Planner shows what is ready and what needs a slice, a fit check or filament.
+- **Add a spool** can save just a code. **Weigh** records a weight. Applying measured use and confirming a print are separate choices.
+- **Add files** saves originals while you browse. Keep the tab open until transfers finish.
+
+See the [guide](docs/guide.md) for corrections, late spool changes and setup.
+
 ## Install and first use
 
 Commands are typed in a terminal on the server, in the Filamentry folder. More detail, also on passwords, backups and folders, is in the [setup guide](docs/guide.md), which the app shows at `/guide`.
@@ -24,7 +35,7 @@ Filamentry works without a printer and without AI.
 ./scripts/up-dev
 ```
 
-Open http://localhost:4600 on the same computer. The setup code is shown by this command among its other lines. At the first setup choose "Demo data" for sample models and spools and a simulated printer. All of it is made up.
+Open http://localhost:4600 on the same computer. The setup code is shown by this command among its other lines. Enter the setup code and choose a password. You can then load sample models, spools and a simulated printer from Settings. All of it is made up.
 
 This is the development version with a known database password. Do not use it for real. It keeps its data in the same place as a real installation in this folder, so before you install for real, throw the demo away. **This deletes all data of this Filamentry:**
 
@@ -90,7 +101,7 @@ Start again with the same command as above. Without the right proxy address the 
 
 You can upload files in the app. To have new files picked up from a folder, set `FILAMENTRY_WATCHED_PATH` to a full path such as `/path/to/models`, and start again. The folder must exist, and user 10001 (which Filamentry runs as) must be able to read it, for example after `chmod -R o+rX /path/to/models`. Filamentry never changes or deletes anything in it.
 
-In the app, open `/folders` and choose "Watch a folder". You choose a folder **inside** `/path/to/models`; files that lie directly in it are not picked up.
+In the app, open `/folders` and choose "Watch a folder". Choose the entire model folder to include files directly in `/path/to/models`, or select a subfolder.
 
 ### Printer
 
@@ -98,7 +109,7 @@ Filamentry only watches a printer: it cannot start, pause, stop, heat or send fi
 
 ### Demo data
 
-Choose it at the first setup, or load and remove it later under Settings. The simulated printer only runs when you add `--profile demo` to the start command, before `up`.
+Load or remove sample data in Settings after setup. The simulated printer only runs when you add `--profile demo` to the start command, before `up`.
 
 ### Backup and restore
 

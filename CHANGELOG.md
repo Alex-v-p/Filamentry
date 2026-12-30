@@ -2,49 +2,45 @@
 
 ## Unreleased
 
-First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
-
-- Print next and Add to queue keep your place even when a file or estimate is missing.
-- Change sets, skip a build, resume it or undo a queue change in What to print.
-- Print next reuses matching work. Undo keeps later copies and reservations safe.
-- Queue changes carry through to draft quantities. Plate previews count the selected alternatives.
-- The Library shows printer status, the next plate, and shortcuts for prints, spools and files.
+- Library shows the last printer report, the next plate and shortcuts for prints, spools and files.
+- Log a print without a model. Leave the result, pieces or grams open for later.
+- Started, Done and Failed record one print. A failed queued plate gets one retry.
+- Log a separate print on a model without using its queued copy.
+- Confirm a printer report, correct saved grams or undo a correction from the print.
+- Print next reuses matching work. Add to queue keeps builds with missing figures.
+- Change sets, skip or resume a build, and undo queue edits.
+- Planner shows ready plates, missing slices, fit checks and stock shortages before scheduling.
+- Edit the time or one colour without losing the other plate figures.
+- Keep unrecognised pieces for review without changing older print counts.
+- Add a spool with no details and get a unique code. Full uses the capacity you enter.
+- Weigh a spool without confirming a print. Apply measured use separately and undo either step.
+- Record a late spool change now and review each affected print later. Moving grams offers Undo.
+- Add files keeps transferring while you browse. See each refusal or undo the batch.
+- Watch the entire model folder, including files at the top level.
+- Save explains missing details beside each field and at the button. Tap a reason to go there.
+- Unchanged edits close without saving again.
+- Start empty with a setup code and password. Sample data is optional.
 - The alerts bell counts items to check. A question mark shows when the count fails to load.
 - Mark all as seen covers the displayed snapshot across pages and offers Undo. Alerts waiting to be shown stay unread.
 - Library keeps the running print actions visible when a printer alert comes in.
-- First setup takes a setup code and one password. Start empty or try sample data separately.
-- Model and library forms explain what’s missing beside Save. Unchanged model and file edits close without saving.
+- Search a collection without saving the selection. Check a pending monitoring change after leaving Settings.
+- Printer keeps unfinished answers when a new print comes in.
+- Replacing a failed test plate’s slice lets you try its fit again.
 - Add a part with a suggested name and quantity of one. File renames and moves offer Undo when available.
 - Save searches with zero matches and name the filament channels you know.
 - Edit parts recovers an unanswered save after reload. Plate counts stay open for review if the plate changed elsewhere.
-- Search inside a collection picker without submitting its selections. A pending monitoring change can be checked after leaving Settings.
-- Planner shows ready and waiting plates, estimates and held grams before you choose a schedule.
 - A schedule can include time for fit checks. Plates stay waiting until the fit is confirmed.
 - Save a fit answer without a reason, or clear the last swap hours.
-- Done and Failed use the existing print even without a schedule. A matching filename now suggests a link you can decline.
-- A failed queued print gets one retry even if you leave grams for later. New figures can release a failed fit check for another try.
 - Planner estimates keep milligrams when you paste a unit. Spool checks consider which plates can fit together.
-- Keep unfinished answers on Printer while a new print comes in. Tap saved grams there to correct them.
 - Ask before dropping entered details on Started or after a plate change.
 - Reopen full-print estimates on failure and keep actual use. Show individual estimates even outside group confirmation.
-- Log an unnamed print, leave grams or results open, and add details later.
 - Keep separate gram entries when the spool is unknown. Assign each one later.
-- Confirm a printer report inline. Tap saved grams to correct them, with Undo on the print.
 - Reopen a print to undo a group of accepted estimates after the notification disappears.
-- Record a planned start, a missed start or a failure without controlling the printer.
-- Save a spool with its details and amount unknown. Full uses the capacity you enter.
-- Save a weight without answering print questions. Apply measured use separately and undo either step.
 - If a print disappears while weighing, the preview keeps the timing uncertain.
 - Weighing keeps your timing answer when a print ends. Weigh again or replace the weight to clear that answer.
 - Spool weights reject a third decimal so 1.234 g can’t become 1,234 g.
 - Retrying an unanswered spool save keeps the same request and copied empty weight.
-- Spool forms show what needs fixing beside the field and the save button.
-- Add files opens the picker. Originals appear as they arrive, and transfers continue while you browse.
-- File transfers show each refusal and offer batch Undo for unchanged uploads, including when a file exceeds the proxy limit.
 - A web address is enough to save a link. If it’s already saved, you can reopen your draft and keep its details in another copy.
-- Watch a folder adds stable files as they arrive, including from the entire model folder.
-- Log a print shows missing details beside each field and at Save. Tap a reason to go there.
-- Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.
 - The planner keeps a first plan ready while it looks for an earlier finish or fewer visits.
 - The time allowed to save a visit now counts from the fastest finish found during planning.
@@ -53,7 +49,7 @@ First version in progress. The library, filament, the live printer page, activit
 - Better deadlines and earlier finishes found while refining a plan now count before plate order.
 - When every plate is optional, the planner keeps as many as fit before the deadline.
 - Library fits explain why an optional part was left out, including shortages across channels that share a spool.
-- What’s left shows failed prints for the build they were made for.
+- What’s left shows which build lost a piece that failed later.
 - The planner names the print still on the bed and keeps recorded slots for spools used by hand-started plates after confirmation.
 - Library tag filters mark tags applied automatically by AI.
 - Logging a print as still printing allows five minutes of clock difference. If the start is still in the future, correct it before saving the result.
@@ -66,29 +62,20 @@ First version in progress. The library, filament, the live printer page, activit
 - Correcting the empty weight recalculates past weighings. Undo restores each earlier weight.
 - Merging a hand log with a printer report asks once about the same unknown spool on the holder.
 - Each colour keeps its own answer. A single zero leaves the other colours open.
-- Correcting a slot keeps the original weighing split and the holder’s grams on the right spool.
 - Undo keeps unknown amounts you entered. A resolved swap clears its own question.
 - An unknown swap time no longer changes the previous spool’s displayed balance.
 - Prints can keep a total without a spool. Fill in one filament line later or undo a correction.
-- Save a spool with just its code. Uncertain readings wait before changing stock.
-- Measured grams can be applied separately without confirming how a print turned out.
-- Applying all the measured grams releases stock even before you choose a print result.
-- Log a print shows missing details beside each field and at Save. Tap a reason to go there.
-- Unchanged edits in shared forms close without another save.
 - Correcting one colour keeps a single “Unknown spool” line for the other when no slot was reported.
-- A swap keeps other unknown filament held, even when the printer gave no slot.
 - Giving a missing swap time now settles weighings and keeps any split you entered.
 - Withdrawing a swap time after Empty keeps the hold. Editing the print’s end time still lets you clear it.
 - Swap questions work after a hold closes and when swapping the holder with a feeder.
-- Filament holds possible spools even when the printer gave no slot. Correcting a swap time releases ruled-out suggestions, including older holds, and keeps spools you named.
+- Correcting a swap time releases ruled-out spools and keeps the ones you named.
 - Correcting a known swap time keeps confirmed grams on the same side of a weighing.
 - When two slots swap, you can save both changes and answer their questions in either order.
 - Library browsing reads fewer rows, refreshes nearby tiles and saves offline previews in the background.
 - Model and print history lookups are indexed. Filament and Planner do less work on refresh.
 - Planner refreshes the displayed swap hours along with the accepted plan.
-- Choose a spool directly from a slot, or record when it went in.
-- Review a late swap later. Moving its saved grams offers Undo.
-- What’s left and Plates show known failures, including while a retry is planned.
+- Plates shows known failures while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
 - Sample-spool weighing questions use the recording’s clock and show the real weighing time.
@@ -151,7 +138,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.
 - **Camera detection:** Alerts and Settings agree on which printer is watched and why detection is blocked. Sample trials explain what happened in the pictures and link to AI settings when needed. A full disk message leads to Storage.
-- **Print results:** Your saved fit appears while the page reloads. Spool effects wait until a print logged by hand has a name or is linked to a model. Slot names and filament follow the print’s own printer and update together when it ends.
+- **Print results:** Your saved fit appears while the page reloads. Slot names and filament follow the print’s own printer and update together when it ends.
 - **Removing sample data:** Queued preview jobs stop and previews still being made are discarded.
 
 - **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
@@ -180,7 +167,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Model page:** one model with its 3D view, revisions to compare, files, sources, details and print history. Changes made on another device are shown before yours are saved.
 - **Prints pages:** all prints, prints to confirm, one print with its result and filament, linking a print to a model and logging one by hand. A print that ended before you accepted your plan leaves the plate planned and its filament reserved. Typed grams no longer disappear when you change the answer about a weighing. A photo of a print is shown without the place where it was taken.
 - **Projects page:** the open, finished and stopped projects. Stop a project, open it again, or take a plate out with Undo; a print that runs or waits for its result is left alone and keeps its filament.
-- **Planner, on the server:** calculates a plan for the open projects within your hours, filament, order and deadlines, and says what doesn't fit and why. Accepting it reserves the filament of every plate, or of none, and can be undone until a print of it starts. While it runs you can mark plates as started, set reminders, get a calendar file, and see what a failure, a weighing or a print outside the plan changes. A plan is advice: Filamentry never starts a print. In the web app the planner page only lists your open projects so far.
+- **Planner, on the server:** calculates a plan for the open projects within your hours, filament, order and deadlines, and says what doesn't fit and why. Accepting it reserves the filament of every plate, or of none, and can be undone until a print of it starts. While it runs you can mark plates as started, set reminders, get a calendar file, and see what a failure, a weighing or a print outside the plan changes. A plan is advice: Filamentry never starts a print.
 - **Planner page:** your accepted plan on one page: when to be back and what to do then, a timeline day by day, the plates in order, the filament it reserves and your rules. A plan made beside another printer source keeps its own dates and says that it needs a new plan.
 - **What to print:** choose models from your library for the plan, also models with several parts, and set copies, order, filament and deadlines. Every change is kept until you accept a new plan. Answers about parts and colours are kept, and typed changes stay when something changed on another device.
 - **A new plan is a proposal:** see what moves, what it reserves and what doesn't fit, with the smallest changes that would help. You accept it, change it or keep the plan you had. When a deadline can't be met, it only offers to leave out a plate that really solves it.
@@ -206,7 +193,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
 - **Storage and backup:** what takes room, whether everything works, and how the last backup went. `./scripts/backup` and `./scripts/restore` run on the server. A backup that fails always says why, in the terminal, in the history and on the page, and the page tells when a restore was stopped halfway or a backup holds other data.
-- **Adding a model:** drop or choose files, see what adding them will do, answer the questions about where they belong and what is on a new plate, enter your own grams and time, save a link for later, and look through all imports, also several at once.
+- **Adding a model:** organise saved files, review plate contents, enter your own grams and time, save a link for later, and look through all imports, also several at once.
 - **Watched folders:** choose one or more folders, look through what is in them first, and add only what you tick. What you leave out stays on a list, from which you can bring it back. Settings, storage and the model page say when one of them is offline.
 - **What a print cost:** in total and per filament on the page of a print, in the print history of a model and on the page of a spool. A confirmed print keeps its note about colour-change waste. Before you remove a print, the question says what goes back on which spool.
 - **Two swapped spools in one print:** moving grams afterwards moves only those of the slot you corrected, a second correction asks again, and a spool stays held when a merge is undone after a slot change was undone.
@@ -215,7 +202,6 @@ First version in progress. The library, filament, the live printer page, activit
 - **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.
 - **A clear match** lists the revisions to avoid.
 - **The kept library** appears quickly when the server can't be reached.
-- **Weighing:** it goes through one route, and a "Yes" can still be undone after a newer weighing.
 - **Moving a print to another spool:** can always be undone, also with unknown grams, and grams that were confirmed stay: "at least" so much when the rest is unknown.
 - **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
 - **Files and plates of a model:** the model page shows its files and its plates with their estimates, and takes new files, revisions and sliced files. The form shows what adding will do, and "Add" waits while that is being worked out.
@@ -223,7 +209,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Parts:** check the parts of a file while adding it. On the model page you can rename, merge, split, remove and add parts, and say what is on each plate.
 - **Builds:** a model with several parts shows how far each build is and what is left. Print more of a part, build another one, or mark a piece that doesn't work. After a new revision it asks whether the pieces you have still count.
 - **Alerts page:** all alerts with their pictures, search and filters, answers with Undo, and which kinds you get.
-- **Loading and removing demo data:** at the first setup, in Settings or from the empty library, beside your own things. Removing it shows first what goes along and leaves everything of yours. It comes with an accepted plan, unless you have one of your own.
+- **Loading and removing demo data:** in Settings or from the empty library, beside your own things. Removing it shows first what goes along and leaves everything of yours. It comes with an accepted plan, unless you have one of your own.
 - **Your plan elsewhere, on the server:** the answers for the library, spools, prints, results and weighings say what the accepted plan means for them.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.

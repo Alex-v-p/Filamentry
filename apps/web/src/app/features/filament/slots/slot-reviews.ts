@@ -23,14 +23,14 @@ import { usedGrams } from './slot-words';
 const REVIEWS = '/api/v1/filament/slot-reviews';
 const ANSWER = '/api/v1/filament/slot-reviews/{review_id}/answer';
 
-function useReviews() {
+function useReviews(attemptId?: string) {
   const api = inject(ApiClient);
   const changes = inject(SpoolChanges);
   const store = inject(FilamentStore);
 
   const reviews = createResource({
     params: () => ({ revision: changes.revision(), printerId: store.slots()?.printer_id }),
-    load: () => api.get(REVIEWS),
+    load: () => api.get(REVIEWS, { query: { attempt_id: attemptId } }),
   });
   keepFresh(reviews, { everyMs: null });
   return reviews;
@@ -166,8 +166,8 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
   `,
 })
 class SlotReviews {
-  protected readonly surface = injectSurface();
-  protected readonly reviews = useReviews();
+  protected readonly surface = injectSurface<{ attemptId?: string }>();
+  protected readonly reviews = useReviews(this.surface.data?.attemptId);
 
   private readonly api = inject(ApiClient);
   private readonly pending = inject(PendingSaves);
@@ -384,6 +384,15 @@ class SlotReviews {
   }
 }
 
-export function openSlotReviews(surfaces: Surfaces, origin?: HTMLElement): void {
-  surfaces.open(SlotReviews, { kind: 'drawer', title: 'Review swaps', origin });
+export function openSlotReviews(
+  surfaces: Surfaces,
+  origin?: HTMLElement,
+  attemptId?: string,
+): void {
+  surfaces.open(SlotReviews, {
+    kind: 'drawer',
+    title: 'Review swaps',
+    origin,
+    data: { attemptId },
+  });
 }

@@ -30,7 +30,7 @@ from filamentry.planner.builds.stored import FINISHED, OPEN, runs_in_accepted_pl
 from filamentry.planner.contracts import PlannedSpool
 from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.items import read_spool
-from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, QueueRow, RunRow
 from filamentry.planner.plan_contracts import FitCheckAnswer, LinkKind
 from filamentry.planner.plan_models import (
     FitAnswerRow,
@@ -222,6 +222,15 @@ class BookReader:
             .order_by(ProjectRow.created_at, ProjectRow.id)
             .execution_options(populate_existing=True)
         ).all()
+        self._queue = {
+            wish.id: wish
+            for wish in self._session.scalars(
+                select(QueueRow)
+                .where(QueueRow.id.in_([row.id for row in rows]))
+                .order_by(QueueRow.promoted_at.desc().nulls_last(), QueueRow.id)
+                .execution_options(populate_existing=True)
+            )
+        }
         self._load(rows)
 
         for row in rows:
@@ -349,7 +358,11 @@ class BookReader:
             is_finished=is_finished,
         )
 
+        wish = self._queue.get(row.id)
         for run in runs:
+            # Skip affects future proposals. Keep accepted reservations and live work intact.
+            if wish and (wish.skipped or wish.removed) and run.is_open:
+                run = replace(run, is_left_out=True)
             self._book.runs[run.run_id] = run
 
         self._add_filament_rules(row, plates)
@@ -853,6 +866,17 @@ class BookReader:
                 self._book.runs[run.run_id] = run
 
     def _add_first_project(self) -> None:
+        for wish in self._queue.values():
+            if (
+                wish.promoted_at is not None
+                and not wish.skipped
+                and not wish.removed
+                and wish.id in self._book.projects
+                and any(run.project_id == wish.id for run in self._book.open_runs)
+            ):
+                self._book.first_project_id = wish.id
+                return
+
         change = self._wishes.get(ProjectFirstChange)
 
         if change is not None and change.project_id in self._book.projects:

@@ -3,6 +3,11 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { ApiClient } from '../../../core/api/api-client';
+import { createResource } from '../../../core/data/resource';
+import { keepFresh } from '../../../core/data/freshness';
+import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
+import { formatDuration } from '../../../core/format/duration';
 import { formatTime, parseInstant } from '../../../core/format/instant';
 import { CAMERA_THRESHOLDS } from '../../../core/live/reading';
 import { shownMinutes } from '../../../core/format/duration';
@@ -88,6 +93,7 @@ function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: nu
     ModelLinkCard,
     MovesFocusOn,
     NextInPlan,
+    QuickPrintActions,
     NgTemplateOutlet,
     NoPrinter,
     PlateBlock,
@@ -146,6 +152,37 @@ export class PrinterPage {
 
   protected readonly editing = signal<PrintData | null>(null);
   protected readonly messages = inject(SavedMessages);
+  private readonly api = inject(ApiClient);
+  protected readonly duration = formatDuration;
+  protected readonly grams = printGramsText;
+  protected readonly forecast = createResource({
+    params: () => ({
+      saved: this.messages.lastSaved()?.version,
+      revision: this.messages.revision(),
+    }),
+    load: () => this.api.get('/api/v1/planner/queue/forecast'),
+    keepPrevious: true,
+  });
+  protected readonly nextQueued = computed(() => {
+    const queue = this.forecast.data();
+    return queue?.rows.find((row) => row.run_id && row.run_id === queue.next_run_id);
+  });
+  protected readonly scheduled = computed(() => {
+    const planned = this.page()?.next_in_plan;
+    return !this.forecast.data() || planned?.planned_run_id === this.nextQueued()?.run_id
+      ? planned
+      : null;
+  });
+
+  constructor() {
+    keepFresh(this.forecast);
+  }
+
+  protected refreshPrints(): void {
+    this.data.reload();
+    this.forecast.reload();
+  }
+
   private readonly forms = inject(PrintForms);
   private readonly savedHere = signal<{ id: string; revision: number } | null>(null);
   protected readonly saved = computed(() => {

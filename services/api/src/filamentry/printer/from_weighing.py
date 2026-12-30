@@ -20,7 +20,7 @@ from filamentry.core.idempotency import fingerprint
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.printer import filament_use, history, history_text, same_print, start_estimates
-from filamentry.printer.completion import confirm, take_back
+from filamentry.printer.completion import confirm, take_back, undo_measured_use
 from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import AttemptState, OwnerResult, WeighedPrint
@@ -455,6 +455,8 @@ def undo_with_print(
     was done. The print gets the answers it had. Raises what ``spools.service.undo`` raises.
     """
     measured = _undo_measurement(session, actor, event_id)
+    if measured is None:
+        measured = undo_measured_use(session, actor, event_id)
     if measured is not None:
         return measured
 

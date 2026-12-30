@@ -116,6 +116,13 @@ export class ResultSheet implements OnInit {
 
   private readonly surfaces = inject(Surfaces);
 
+  protected async reviewSwap(event: MouseEvent): Promise<void> {
+    const origin = event.currentTarget as HTMLElement;
+    const id = this.context().attempt?.id;
+    const { openSlotReviews } = await import('../../../features/filament/slots/slot-reviews');
+    if (id && origin.isConnected) openSlotReviews(this.surfaces, origin, id);
+  }
+
   private readonly surface = inject(OpenSurface, { optional: true });
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -259,7 +266,7 @@ export class ResultSheet implements OnInit {
       const targets = {
         name: '[data-printed-name]',
         grams: '[data-grams]',
-        pieces: 'app-parts-question input, app-parts-question button',
+        pieces: 'app-parts-question input, app-parts-question .seg button',
         spool: '[data-change-spool]',
       };
 

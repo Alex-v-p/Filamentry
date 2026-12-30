@@ -1,13 +1,13 @@
 """Indexes for the model page and its print history.
 
-Revision ID: 0014_page_read_indexes
-Revises: 0013_trial_uploads
+Revision ID: 0020_page_read_indexes
+Revises: 0019_quick_files
 """
 
 from alembic import op
 
-revision = "0014_page_read_indexes"
-down_revision = "0013_trial_uploads"
+revision = "0020_page_read_indexes"
+down_revision = "0019_quick_files"
 branch_labels = None
 depends_on = None
 

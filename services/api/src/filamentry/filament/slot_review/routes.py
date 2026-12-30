@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, UndoRule
+from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, UndoRule
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import ConflictError, Issue, NotFoundError
@@ -16,7 +16,6 @@ from filamentry.filament.schemas_slots import LateSwapMove, LateSwapRequest, Lat
 from filamentry.filament.slot_changes import move_late_swap
 from filamentry.filament.slot_review.models import SlotReview
 from filamentry.filament.slot_review.reviews import (
-    KEPT,
     SlotReviewOut,
     current_evidence,
     current_reviews,
@@ -31,8 +30,8 @@ router = APIRouter(prefix="/filament/slot-reviews", tags=["filament"])
 
 
 @router.get("")
-def list_slot_reviews(session: SessionDep) -> list[SlotReviewOut]:
-    return pending_reviews(session)
+def list_slot_reviews(session: SessionDep, attempt_id: UUID | None = None) -> list[SlotReviewOut]:
+    return pending_reviews(session, attempt_id=attempt_id)
 
 
 @router.post("/{review_id}/answer")
@@ -91,14 +90,16 @@ def _answer(
         return LateSwapResult(event_ids=[], moved=[], left_out=[], spools=[])
 
     if body.decision == "keep":
+        name = printer.print_answers(session, {review.attempt_id})[review.attempt_id].name
+        printed = LinkedItem("attempt", review.attempt_id, name or "this print")
         event_id = activity.record(
             session,
             ActivityEvent(
                 actor=actor,
-                action=KEPT,
+                action="slot.review_kept",
                 target_type="attempt",
                 target_id=review.attempt_id,
-                sentence="Kept this print on its spool",
+                sentence=t"Kept {printed} on its original spool",
                 facts={"review_id": str(review.id)},
                 undo=UndoRule(possible=True),
             ),

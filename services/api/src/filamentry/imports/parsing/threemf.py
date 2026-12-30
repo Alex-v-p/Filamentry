@@ -265,6 +265,8 @@ def _assign_objects(
             instances = from_layout.get(key, [])
             numbers = [objects.number_of(*instance) for instance in instances]
             source.items = [number for number in numbers if number is not None]
+            if source.layout and any(number is None for number in numbers):
+                source.layout.incomplete = True
             object_ids = {object_id for object_id, _ in instances}
             source.used_slots = used_slots(own.layout, object_ids, own.painted_slots)
 

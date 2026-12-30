@@ -184,6 +184,7 @@ class ParsedPlate(BaseModel):
 
     slicer_plate_id: str
     name: str | None = None
+    contents_incomplete: bool = False
     object_names: tuple[str, ...] = ()
     objects: tuple[ParsedPlateObject, ...] = ()
     # False in a sliced export that lists the plate without holding its slice: "not in this file".

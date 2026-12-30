@@ -66,6 +66,7 @@ def standings_of(session: Session, projects: Sequence[ProjectRow]) -> dict[UUID,
 
 @dataclass
 class _PartCount:
+    failed_later: bool = False
     ready: int = 0
     printing: int = 0
     to_confirm: int = 0
@@ -443,6 +444,7 @@ class ProjectStanding:
             planned=count.planned,
             still_to_do=max(needed - count.ready, 0),
             spare=max(count.ready - needed, 0),
+            failed_later=count.failed_later,
         )
 
     def _count_parts(self) -> defaultdict[UUID, _PartCount]:
@@ -450,6 +452,10 @@ class ProjectStanding:
 
         for part_id, ready in self.ready().items():
             counts[part_id].ready = ready
+
+        for revision_id in self.counted.failed_later.get(self.project.id, set()):
+            if (part := self.part_of(revision_id)) is not None:
+                counts[part.part_id].failed_later = True
 
         for run in self.runs:
             attempt = self.attempts.get(run.id)

@@ -3,15 +3,12 @@
  * started in OrcaSlicer: nothing here talks to the printer.
  */
 import { Component, computed, inject, linkedSignal } from '@angular/core';
-import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
 import { formatDateTime } from '../../../core/format/instant';
-import { SaveActions } from '../../../core/saves/save-actions';
-import { RecordApi } from '../../../shared/prints/result-form/record-api';
 import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import type { AttemptView } from '../../../shared/prints/result-form/api-types';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
@@ -29,7 +26,6 @@ import {
   type LocalMoment,
 } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
-import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
 import { plateName, spoolName } from '../plates/plate-row';
 import { createDialogSave } from './dialog-save';
@@ -154,14 +150,9 @@ export class MarkStartedDialog {
 
   private readonly api = inject(ApiClient);
 
-  private readonly toasts = inject(Toasts);
-
-  private readonly saves = inject(SaveActions);
-
   private readonly changes = inject(ProjectChanges);
 
   private readonly forms = inject(PrintResultForms);
-  private readonly records = inject(RecordApi);
   private readonly messages = inject(SavedMessages);
 
   protected readonly save = createDialogSave();
@@ -305,43 +296,22 @@ export class MarkStartedDialog {
       spool_id: this.picked()[colour.channel] ?? colour.first,
     }));
 
-    if (!this.facts.data()?.can_start || !spools.length) {
-      await this.save.run<AttemptView>({
-        refused: 'Nothing was saved',
-        refusedLater: `${name} isn’t marked as started.`,
-        send: (idempotencyKey) =>
-          this.records.post('/api/v1/planner/runs/{run_id}/record', {
-            path: { run_id: runId },
-            body: {
-              action: 'started',
-              started_at: startedAt,
-              ...(spools.length && { lines: spools }),
-            },
-            idempotencyKey,
-          }),
-        done: (saved) => {
-          this.changes.changed();
-          this.messages.withUndo(`${name} marked as started`, name, saved?.undo_id ?? null);
-        },
-      });
-      return;
-    }
-
-    await this.save.run<components['schemas']['MarkedView']>({
+    await this.save.run<AttemptView>({
       refused: 'Nothing was saved',
       refusedLater: `${name} isn’t marked as started.`,
       send: (idempotencyKey) =>
-        this.api.post('/api/v1/planner/runs/{run_id}/started', {
+        this.api.post('/api/v1/planner/runs/{run_id}/record', {
           path: { run_id: runId },
-          body: { started_at: startedAt, spools },
+          body: {
+            action: 'started',
+            started_at: startedAt,
+            ...(spools.length && { lines: spools }),
+          },
           idempotencyKey,
         }),
-      readSaved: (result) => of(result as components['schemas']['MarkedView']),
-      done: (marked) => {
+      done: (saved) => {
         this.changes.changed();
-        this.toasts.success(`${name} marked as started`, {
-          action: marked ? { label: 'Undo', run: () => this.undo(marked.event_id) } : undefined,
-        });
+        this.messages.withUndo(`${name} marked as started`, name, saved?.undo_id ?? null);
       },
     });
   }
@@ -355,20 +325,5 @@ export class MarkStartedDialog {
         .then(() => this.changes.changed());
       this.surface.close();
     }
-  }
-
-  /** Without an answer nobody knows whether it was undone: then it is looked up. */
-  private undo(eventId: string): void {
-    void this.saves.run({
-      doing: 'undoing “Mark as started”',
-      notDone: 'Couldn’t undo this.',
-      send: (idempotencyKey) =>
-        this.api.post('/api/v1/planner/undo/{event_id}', {
-          path: { event_id: eventId },
-          idempotencyKey,
-        }),
-      done: () => this.changes.changed(),
-      refused: () => this.changes.changed(),
-    });
   }
 }

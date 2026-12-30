@@ -15,6 +15,8 @@ from filamentry.library import service as library
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState, WeighedPrint
 from filamentry.printer.models import Attempt, AttemptContentRow
+from filamentry.printer.result_contracts import NeedsNumber
+from filamentry.printer.to_confirm import StillThere, why_it_needs_a_number
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.history_contracts import UndoOutcome
@@ -69,7 +71,7 @@ def undo(session: Session, event_id: UUID) -> UndoOutcome:
     return outcome
 
 
-def test_yes_saves_the_weighing_the_use_the_result_and_ends_the_reservation(
+def test_yes_saves_only_the_weighing_and_use_and_ends_the_reservation(
     scene: Scene, plate_06: Attempt
 ) -> None:
     """D4, criterion 6."""
@@ -82,7 +84,7 @@ def test_yes_saves_the_weighing_the_use_the_result_and_ends_the_reservation(
     assert (line["grams"], line["provenance"], line["channel"]) == ("44", "measured", 1)
 
 
-def test_the_parts_get_the_usual_answer_and_the_undo_takes_it_back(
+def test_weighing_and_undo_preserve_the_report_without_confirming_parts(
     scene: Scene, plate_06: Attempt, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(library, "record_prints", lambda *_, **__: None)
@@ -91,10 +93,14 @@ def test_the_parts_get_the_usual_answer_and_the_undo_takes_it_back(
     scene.session.flush()
 
     say_yes(scene, "Black B", 315, plate_06)
-    assert (part.good, part.failed) == (0, 2)
+    assert (part.good, part.failed, plate_06.owner_result) == (None, None, None)
+    assert plate_06.usage_confirmed and plate_06.state == AttemptState.FAILED
+    reason = why_it_needs_a_number(scene.session, plate_06, [], StillThere(scene.session))
+    assert reason == NeedsNumber.RESULT_NOT_KNOWN
 
     undo(scene.session, newest(scene.session, "spool.weighed").id)
     assert (part.good, part.failed) == (None, None)
+    assert plate_06.owner_result is None and not plate_06.usage_confirmed
 
 
 @pytest.mark.parametrize("entry", ["spool.weighed", "ledger.consumed"])

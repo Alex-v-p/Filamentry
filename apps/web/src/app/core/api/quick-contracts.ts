@@ -1,4 +1,4 @@
-/** Additive wire types until the integrated API client is generated. Grams stay decimal strings. */
+/** Shared view and request types. Grams stay decimal strings. */
 import type { components } from './generated/api';
 
 type Schema = components['schemas'];
@@ -91,17 +91,14 @@ export interface QueuePatch extends QuickWrite {
   piece_ids?: string[] | null;
 }
 
-export interface QueueItem extends QuickResult {
-  item_id: string;
-  project_id: string | null;
-  run_ids: string[];
-  missing_part_ids: string[];
-  state: string;
-  reasons: string[];
-  version: number;
-}
+export type QueueItem = Schema['QueueItem'];
 
 export interface ForecastRow {
+  attempt_id?: string | null;
+  plate_id?: string | null;
+  plate_name?: string | null;
+  copy_number?: number | null;
+  is_demo?: boolean;
   item_id: string;
   run_id: string | null;
   state: string;

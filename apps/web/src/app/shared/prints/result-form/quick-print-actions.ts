@@ -7,13 +7,11 @@ import { formState } from './form-state';
 import { PrintResultForms } from './print-result-forms';
 import { draftRequest } from './request';
 import { startingAnswers } from './result-controller';
-import { QUICK_PRINT_PROVIDERS } from './quick-prints';
 import type { ResultAction, ResultFormInput } from './result-form-types';
 
 @Component({
   selector: 'app-quick-print-actions',
   imports: [Button],
-  providers: QUICK_PRINT_PROVIDERS,
   host: { class: 'row g8 wrap' },
   template: `
     @if (summary(); as words) {

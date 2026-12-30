@@ -276,7 +276,8 @@ def figures_of(
         duration_s=plate.duration_s,
         has_conflict=any(one.kind is ConflictKind.PLATE_TOTAL for one in plate.conflicts),
         has_time_conflict=any(one.kind is ConflictKind.DURATION for one in plate.conflicts),
-        holds_shape=holds_shape(parsed),
+        # A partial layout cannot certify the slice, even in the same file.
+        holds_shape=holds_shape(parsed) and not plate.contents_incomplete,
         misses_waste=plate.colour_change_waste is not None,
         sliced_at=None if is_in_future else sliced_at,
         is_sliced_later_than_now=is_in_future,

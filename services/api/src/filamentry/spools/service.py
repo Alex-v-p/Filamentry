@@ -32,7 +32,7 @@ from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.late_swaps import moves_that_apply
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.measuring import measured_use
-from filamentry.spools.partial_usage import usage_lines, without_estimates
+from filamentry.spools.partial_usage import edit_line, usage_lines, without_estimates
 from filamentry.spools.planning_stock import (
     HeldForRun,
     PlanningStock,
@@ -115,6 +115,7 @@ __all__ = [
     "contents_so_far",
     "correct_tare",
     "delete_spool",
+    "edit_line",
     "end_slots",
     "explain_balance",
     "filament_cost",

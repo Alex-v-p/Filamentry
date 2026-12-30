@@ -1,19 +1,20 @@
 """Save late slot reviews independently of their ledger answers.
 
-Revision ID: 0014_slot_reviews
-Revises: 0013_trial_uploads
+Revision ID: 0018_slot_reviews
+Revises: 0017_quick_forecast
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0014_slot_reviews"
-down_revision = "0013_trial_uploads"
+revision = "0018_slot_reviews"
+down_revision = "0017_quick_forecast"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
+    op.add_column("spools_slot_intervals", sa.Column("uncertain_end", sa.DateTime(timezone=True)))
     op.create_table(
         "filament_slot_reviews",
         sa.Column("id", sa.Uuid(), primary_key=True),
@@ -33,4 +34,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("spools_slot_intervals", "uncertain_end")
     op.drop_table("filament_slot_reviews")

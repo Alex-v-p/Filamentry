@@ -235,7 +235,7 @@ describe('the Filament page', () => {
     await open(false, list({ items: [], total: 0, spools_in_use: 0, matching: 0 }));
 
     expect(text()).toContain('Add your first spool');
-    expect(text()).not.toContain('Weigh a spool');
+    expect(text()).not.toContain('Weigh');
   });
 
   it('keeps the page and says so when every spool is used up', async () => {

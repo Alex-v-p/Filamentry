@@ -499,11 +499,12 @@ export class ModelParts {
       {
         plateName: title,
         record: this.contentsRecord(plate),
-        send: (rows, version, idempotencyKey) =>
+        send: (rows, version, idempotencyKey, dismissUnassigned) =>
           this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
             path: { plate_id: plate.plate_id },
             body: {
               version,
+              ...(dismissUnassigned && { dismiss_unassigned: true }),
               contents: rows.map((row) => ({
                 part_id: row.partId,
                 revision_id: row.revisionId,

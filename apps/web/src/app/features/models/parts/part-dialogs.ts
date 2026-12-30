@@ -314,7 +314,12 @@ export interface PlateContentsRecord {
 interface ContentsData {
   plateName: string;
   record: PlateContentsRecord;
-  send: (rows: PlateRow[], version: number, key: string) => Observable<ContentsSaid>;
+  send: (
+    rows: PlateRow[],
+    version: number,
+    key: string,
+    dismissUnassigned?: boolean,
+  ) => Observable<ContentsSaid>;
   readLatest: () => Observable<PlateContentsRecord>;
   saved: (result: ContentsSaid | null) => void;
 }
@@ -330,7 +335,7 @@ function unrecognisedText(count: number): string {
   const pieces =
     count === 1 ? '1 piece on this plate isn’t' : `${count} pieces on this plate aren’t`;
 
-  return `${pieces} recognised. Saving counts everything as named, so include it in the numbers below.`;
+  return `${pieces} recognised. Include it in the counts or leave the counts unchanged for later.`;
 }
 
 /** "What's on plate 06" (D10, Q20.5). */
@@ -366,6 +371,14 @@ function unrecognisedText(count: number): string {
 
         @if (unrecognisedText(); as text) {
           <p class="m">{{ text }}</p>
+          <label class="row g8 min-h-11">
+            <input
+              type="checkbox"
+              [checked]="dismissUnassigned()"
+              (change)="dismissUnassigned.set($any($event.target).checked)"
+            />
+            Ignore unrecognised pieces on this plate
+          </label>
         }
 
         @for (line of removedEdits(); track $index) {
@@ -422,11 +435,14 @@ class PlateContentsDialog {
   );
 
   protected readonly removedEdits = signal<string[]>([]);
+  protected readonly dismissUnassigned = signal(false);
 
   private needsRefresh = false;
 
-  protected readonly isChanged = computed(() =>
-    this.record().rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
+  protected readonly isChanged = computed(
+    () =>
+      this.dismissUnassigned() ||
+      this.record().rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
   );
 
   protected readonly unrecognisedText = computed(() =>
@@ -461,8 +477,11 @@ class PlateContentsDialog {
       return copies && copies > 0 ? [{ ...row, copies }] : [];
     });
     const save = this.pending.startQuick(
-      { contents, version },
-      (body, key) => this.surface.data.send(body.contents, body.version, key),
+      { contents, version, dismiss: this.dismissUnassigned() },
+      (body, key) =>
+        body.dismiss
+          ? this.surface.data.send(body.contents, body.version, key, true)
+          : this.surface.data.send(body.contents, body.version, key),
       (stored) => of(stored as unknown as ContentsSaid),
     );
     this.current.set(save);
@@ -521,6 +540,7 @@ class PlateContentsDialog {
           .filter((row) => !available.has(keyOf(row)))
           .map((row) => `${row.name} was removed. You entered ${typed[keyOf(row)] ?? 'no count'}.`),
       ]);
+      this.dismissUnassigned.set(false);
       this.record.set(latest);
       this.needsRefresh = false;
       this.feedback.refuse(
