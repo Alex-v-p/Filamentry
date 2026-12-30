@@ -269,7 +269,9 @@ def update_spool(
 
     restated = None
     if "tare_g" in changed:
-        restated = tares.restate_readings(session, load_book(session, spool.id), after["tare_g"], reason=None)
+        restated = tares.restate_readings(
+            session, load_book(session, spool.id), after["tare_g"], reason=None
+        )
 
     for name in changed - {"tare_g"}:
         setattr(spool, name, after[name])

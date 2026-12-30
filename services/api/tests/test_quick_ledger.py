@@ -765,7 +765,10 @@ def test_edit_one_waiting_answer_then_count_both_only_after_review(workshop: Wor
         printer_id=str(workshop.printer_id),
         started_at="18:01",
         ended_at="18:40",
-        lines=[workshop.line("Black A", "5", channel=None), workshop.line("Black C", "7", channel=None)],
+        lines=[
+            workshop.line("Black A", "5", channel=None),
+            workshop.line("Black C", "7", channel=None),
+        ],
     )
     assert logged["waiting_because"] == "same_print"
     with workshop.factory.begin() as session:
@@ -785,7 +788,9 @@ def test_edit_one_waiting_answer_then_count_both_only_after_review(workshop: Wor
         assert attempt.waiting_because == WaitingBecause.SAME_PRINT
         assert not session.scalar(select(LedgerEntry.id).where(LedgerEntry.spool_id.in_([a, b])))
 
-    assert workshop.send(logged["id"], "not-the-same", other_attempt_id=str(other)).status_code == 200
+    assert (
+        workshop.send(logged["id"], "not-the-same", other_attempt_id=str(other)).status_code == 200
+    )
     with workshop.factory() as session:
         assert balance(session, a)[0] == 177
         assert balance(session, b)[0] == 169
@@ -835,7 +840,9 @@ def test_unassigning_the_spool_keeps_the_minimum_on_the_print(session: Session) 
 def test_tare_edit_restates_existing_gross_and_undo_restores_both_fields(
     client: TestClient, session: Session
 ) -> None:
-    before = client.post("/api/v1/spools", json={"reading": {"gross_g": "600", "tare_g": "200"}}).json()
+    before = client.post(
+        "/api/v1/spools", json={"reading": {"gross_g": "600", "tare_g": "200"}}
+    ).json()
     spool = UUID(before["id"])
     url = f"/api/v1/spools/{spool}"
     assert before["net_g"] == "400"
@@ -860,7 +867,11 @@ def test_undo_restores_the_individual_empty_weight_of_each_reading(session: Sess
     before = spools.get_spool(session, spool)
     assert [one.net_g for one in session.scalars(readings)] == [Decimal(400), Decimal(390)]
     event = spools.update_spool(
-        session, OWNER, spool, before.description, version_read=before.version,
+        session,
+        OWNER,
+        spool,
+        before.description,
+        version_read=before.version,
         reading=NewReading(tare_g=Decimal(220)),
     )
     assert event
@@ -883,18 +894,27 @@ def test_channel_patch_does_not_transfer_a_split_to_an_earlier_weighing(session:
     assert balance(session, spool)[2] == 94
     edit = Line(line_id=first.lines[0].line_id, channel=2)
     save(session, attempt, ResultPatch(patch=True, corrects=1, lines=[edit]))
-    [active] = session.scalars(select(SettlementLine).where(SettlementLine.superseded_by_id.is_(None)))
+    [active] = session.scalars(
+        select(SettlementLine).where(SettlementLine.superseded_by_id.is_(None))
+    )
     assert active.channel == 2 and active.split_at == split and active.after_weigh_in_g == 4
     assert balance(session, spool)[2] == 94
 
 
-def test_separate_measured_steps_preserve_equal_amounts_and_undo_without_a_result(session: Session) -> None:
+def test_separate_measured_steps_preserve_equal_amounts_and_undo_without_a_result(
+    session: Session,
+) -> None:
     scene = empty_scene(session)
     a, b = scene.add("A", 100), scene.add("B", 100)
     scene.load(1, "A")
     scene.load(2, "B")
     printed = scene.end(scene.start_print("Clip", 1, 2, started="10:00", seen="10:15"), "11:00")
-    lines = [Line(spool_id=a, channel=1), Line(spool_id=b, channel=2), Line(grams="7"), Line(grams="7")]
+    lines = [
+        Line(spool_id=a, channel=1),
+        Line(spool_id=b, channel=2),
+        Line(grams="7"),
+        Line(grams="7"),
+    ]
     form = completion.QuickConfirmation(request=ResultPatch(lines=lines))
     completion.confirm(session, OWNER, printed, form, "four-lines")
     original = spools.attempt_usage(session, printed.id)

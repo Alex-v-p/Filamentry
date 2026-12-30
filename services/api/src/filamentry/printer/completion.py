@@ -108,7 +108,10 @@ def _quick_form(
         lines = _suggested_usage(session, attempt, form.result, places)
     else:
         lines = spools.usage_lines(
-            session, attempt.id, request, failed=failed,
+            session,
+            attempt.id,
+            request,
+            failed=failed,
             waiting=waiting_answer.lines if waiting_answer else None,
         )
 
@@ -136,7 +139,10 @@ def _suggested_usage(
         if stock and stock.material is None and not draft.in_slot and not draft.saved:
             stock = None
         line = draft.saved or UsageLine(
-            stock.spool_id if stock else None, draft.channel, None, Provenance.MANUAL,
+            stock.spool_id if stock else None,
+            draft.channel,
+            None,
+            Provenance.MANUAL,
             from_slot_uncertainty=bool(draft.in_slot and draft.in_slot.from_uncertain_swap),
         )
         if line.grams is None and draft.is_measured:
@@ -883,7 +889,10 @@ def _measured_lines(
         if place.spool_id == offer.spool_id:
             continue
         line = UsageLine(
-            place.spool_id, place.channel, None, Provenance.MANUAL,
+            place.spool_id,
+            place.channel,
+            None,
+            Provenance.MANUAL,
             from_slot_uncertainty=place.from_uncertain_swap,
         )
         # A known spool and channel can recur. Each unknown colour needs its own answer.

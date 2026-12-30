@@ -63,7 +63,9 @@ def preview_tare_correction(session: Session, spool_id: UUID, tare_g: Decimal) -
     with leaving_nothing(session):
         lock_spool(session, spool_id)
 
-        return restate_readings(session, load_book(session, spool_id), tare_g, reason=None).correction
+        return restate_readings(
+            session, load_book(session, spool_id), tare_g, reason=None
+        ).correction
 
 
 def correct_tare(
@@ -109,7 +111,9 @@ class _Corrected:
         return ends
 
 
-def restate_readings(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | None) -> _Corrected:
+def restate_readings(
+    session: Session, book: SpoolBook, tare_g: Decimal, reason: str | None
+) -> _Corrected:
     """Correct an empty weight under the spool lock. The caller records the whole edit once."""
     not_negative_grams(tare_g, "empty weight")
     spool_id = book.spool.id

@@ -45,7 +45,11 @@ def as_usage(line: SettlementLine) -> UsageLine:
 
 
 def usage_lines(
-    session: Session, attempt_id: UUID, request: ResultPatch, *, failed: bool = False,
+    session: Session,
+    attempt_id: UUID,
+    request: ResultPatch,
+    *,
+    failed: bool = False,
     waiting: Sequence[UsageLine] | None = None,
 ) -> tuple[UsageLine, ...]:
     """Expand F1 lines under the caller's print lock. Pass the original request to Settlement.quick.
@@ -145,7 +149,9 @@ def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> 
 
 def with_minimum(line: UsageLine, known_g: Decimal | None) -> UsageLine:
     """Keep the known part, without attaching it to a different scale reading."""
-    return replace(line, grams=None, after_weigh_in_g=known_g or None, part_after_unknown=bool(known_g))
+    return replace(
+        line, grams=None, after_weigh_in_g=known_g or None, part_after_unknown=bool(known_g)
+    )
 
 
 def on_other_spool(line: UsageLine, spool_id: UUID | None, *, is_unclear: bool) -> UsageLine:
