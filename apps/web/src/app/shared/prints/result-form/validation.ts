@@ -8,6 +8,7 @@ import { MomentProblem, instantOf, momentProblem, shownMoment } from './print-ti
 
 export interface Problems {
   name?: string;
+  kept?: string;
 
   samePrint?: string;
 
@@ -46,6 +47,10 @@ export function problemsOf(
   const problems: Problems = { weighing: {}, lines: {} };
   if ((answers.printed?.name.length ?? 0) > 300) {
     problems.name = 'Use at most 300 characters for the name.';
+  }
+
+  if (state.leftOver.length) {
+    problems.kept = 'Re-enter the earlier grams on the right line or change back. Discard any amount you no longer need.';
   }
 
   const counts = state.parts.map((part) => ({

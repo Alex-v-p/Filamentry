@@ -39,13 +39,13 @@ export function carriedOver(answers: Answers, server: readonly FormLine[]): Answ
   }
 
   for (const line of answers.added) {
-    const { id: _, spool, ...answer } = line;
+    const { id, spool, ...answer } = line;
 
     if (
       spool &&
       linesOfSpool(spool.spool_id, given).some((index) => !answer.of?.lines.includes(keys[index]))
     ) {
-      homeless.push({ key: `${spool.spool_id}:-:1`, answer });
+      homeless.push({ key: `${spool.spool_id}:-:1`, answer: { ...answer, lineId: id } });
     } else {
       added.push(line);
     }
@@ -153,6 +153,7 @@ function answerOn({ answer }: KeptAnswer, index: number, lines: Lines): LineAnsw
   const label = (isChosenHere ? spool : spoolOn(index, lines))?.label ?? 'Unknown spool';
 
   return {
+    ...(answer.lineId && { lineId: answer.lineId }),
     ...(amount && { amount }),
     ...(weighed && { weighed }),
     ...(isChosenHere && { spool }),

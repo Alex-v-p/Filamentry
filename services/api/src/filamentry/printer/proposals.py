@@ -41,11 +41,18 @@ def keep_if_disputed(session: Session, actor: Actor, attempt: Attempt, form: Con
     if form.photo is not None:
         attach_photo(session, attempt, form.photo)
 
+    result = form.result
+    if not form.result_given:
+        if previous is not None:
+            result = previous.result
+        elif running:
+            result = None
+
     waiting.keep_waiting(
         session,
         attempt,
         WaitingForm(
-            form.result if form.result_given or not running else None,
+            result,
             parts,
             lines,
             before_the_end=live,

@@ -160,28 +160,12 @@ function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined)
 }
 
 function linesOf(state: FormState): UsageLineRequest[] {
-  const lines = state.lines.map(({ state: line, source }) => {
+  return state.lines.map(({ state: line, source }) => {
     const request = usageLine(line, source);
 
     // While it prints only the spool is known.
     return state.shown.spoolOnly ? { ...request, grams: null } : request;
   });
-
-  return lines.filter((line, index) => !isSaidBefore(line, lines.slice(0, index)));
-}
-
-/**
- * The server takes a spool and slot once. Two colours whose spool and grams are both unknown say
- * the same thing, so they go as one line; with grams nothing is left out.
- */
-function isSaidBefore(line: UsageLineRequest, earlier: readonly UsageLineRequest[]): boolean {
-  const saysNothing = (one: UsageLineRequest) => one.spool_id === null && one.grams === null;
-
-  return (
-    !line.line_id &&
-    saysNothing(line) &&
-    earlier.some((one) => !one.line_id && saysNothing(one) && one.channel === line.channel)
-  );
 }
 
 function contentsOf(state: FormState, patch?: Answers): ContentResultRequest[] {

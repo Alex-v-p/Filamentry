@@ -4,6 +4,9 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Keep unfinished answers on Printer while a new print comes in. Tap saved grams there to correct them.
+- Ask before dropping entered details on Started or after a plate change.
+- Reopen full-print estimates on failure and keep actual use. Show individual estimates even outside group confirmation.
 - Log an unnamed print, leave grams or results open, and add details later.
 - Keep separate gram entries when the spool is unknown. Assign each one later.
 - Confirm a printer report inline. Tap saved grams to correct them, with Undo on the print.

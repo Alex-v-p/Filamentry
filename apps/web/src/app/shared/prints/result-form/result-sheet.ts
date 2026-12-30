@@ -97,6 +97,7 @@ export class ResultSheet implements OnInit {
   readonly factsProblem = input<string | null>(null);
 
   readonly outcome = output<ResultFormOutcome>();
+  readonly editing = output<void>();
 
   /** The facts changed, such as after a weighing: read them again. */
   readonly reload = output<void>();
@@ -160,6 +161,7 @@ export class ResultSheet implements OnInit {
 
     if (controller && problems) {
       add('name', problems.name);
+      add('kept', problems.kept);
       add('result', problems.result);
       add('contents', problems.parts);
       for (const which of ['started', 'ended'] as const) {
@@ -215,6 +217,14 @@ export class ResultSheet implements OnInit {
     }
 
     this.controller.set(controller);
+    if (this.host() === 'panel') {
+      effect(() => {
+        if (controller.form.changed() || controller.isBusy() || controller.form.noAnswer() ||
+            controller.photo.isUploading() || controller.photo.failed() || this.weighing() !== undefined) {
+          untracked(() => this.editing.emit());
+        }
+      });
+    }
     this.followRefusals(controller);
     this.followDraft(controller);
     effect(() => {
@@ -409,6 +419,9 @@ export class ResultSheet implements OnInit {
     if (controller.isLocked() || this.log.busy()) {
       return;
     }
+    if (choice === 'running' && !(await this.canRecordStart(controller))) {
+      return;
+    }
     controller.chooseResult(choice);
     if (
       controller.input.use === 'log' &&
@@ -441,8 +454,54 @@ export class ResultSheet implements OnInit {
     return input.use === 'confirm' ? 'Later' : 'Cancel';
   });
 
-  protected save(): Promise<void> {
-    return this.log.submit();
+  private async canRecordStart(controller: ResultController): Promise<boolean> {
+    const answers = controller.answers();
+    const dropped: string[] = [];
+    if (answers.kept?.length || [...Object.values(answers.lines), ...answers.added].some(
+      line => line.amount?.grams?.trim() || line.weighed,
+    )) {
+      dropped.push('grams');
+    }
+    if (answers.photo || controller.photo.isUploading() || controller.photo.failed()) {
+      dropped.push('photo');
+    }
+    if (answers.ended?.day || answers.ended?.time || answers.ended?.isUnreadable) {
+      dropped.push('end time');
+    }
+    if (Object.values(answers.parts).some(part => part.typed !== undefined || part.fit !== undefined || part.good != null)) {
+      dropped.push('piece counts or fit');
+    }
+    if (!dropped.length) {
+      return true;
+    }
+
+    const discard = await confirmDiscarding(
+      this.surfaces,
+      'Recording a start will discard your ' + dropped.join(', ') + '.',
+      this.element.querySelector<HTMLElement>('[data-result-save]')!,
+      'Record the start without these details?',
+      'Discard and record start',
+    );
+    if (!discard || controller.isLocked()) {
+      return false;
+    }
+    controller.photo.remove();
+    controller.photo.clearFailure();
+    controller.answer(current => ({
+      ...current, ended: undefined, parts: {}, kept: [],
+      lines: Object.fromEntries(Object.entries(current.lines).map(([key, line]) =>
+        [key, {...line, amount: undefined, weighed: undefined}])),
+      added: current.added.map(line => ({...line, amount: undefined, weighed: undefined})),
+    }));
+    return true;
+  }
+
+  protected async save(): Promise<void> {
+    const controller = this.controller()!;
+    if (controller.state().result === 'running' && !(await this.canRecordStart(controller))) {
+      return;
+    }
+    await this.log.submit();
   }
 
   /** "Later" and "Cancel". In a drawer its frame asks first when something was typed. */

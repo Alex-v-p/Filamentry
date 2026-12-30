@@ -1,3 +1,5 @@
+import { TestBed } from '@angular/core/testing';
+import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import {
   DRAFT_FORM,
   answerPreviews,
@@ -143,4 +145,26 @@ it('More + one piece entry + Save refuses an impossible count without clamping i
   expect(field.value).toBe('5');
   expect(element.querySelector('app-submit-summary')!.textContent).toContain('Enter 0 to 4');
   expect(saves()).toHaveLength(0);
+});
+
+it('asks before Started drops typed grams and keeps them on Keep editing', async () => {
+  await open({ use: 'log', about: { modelId: 'clip' } });
+  await type('9');
+  await press('Started');
+  const dialog = TestBed.inject(FakeSurfaces).current!;
+  expect(dialog.element.textContent).toContain('grams');
+  http.expectNone(log);
+  http.expectNone(DRAFT_FORM);
+  dialog.element.querySelector<HTMLElement>('[data-surface-focus]')!.click();
+  await settle();
+  expect(gramsField().value).toBe('9');
+  await press('Started');
+  const again = TestBed.inject(FakeSurfaces).current!;
+  [...again.element.querySelectorAll('button')].find(b => b.textContent.includes('Discard'))!.click();
+  await settle();
+  http.expectOne(DRAFT_FORM).flush(facts());
+  await settle();
+  previews(log + '/preview').forEach(request => request.flush(effect()));
+  await settle();
+  expect(http.expectOne(log).request.body).toMatchObject({status: 'started', lines: [{grams: null}]});
 });

@@ -1,5 +1,21 @@
 <app-manual-prints (changed)="data.reload()" />
 
+@if (saved(); as receipt) {
+  <section class="panel row g8 wrap p-4">
+    <a class="link" [routerLink]="links.print(receipt.print.id)">{{ receipt.name }}</a>
+    @for (amount of receipt.amounts; track $index) {
+      <button type="button" class="btn min-h-11" data-saved-grams
+              (click)="changeGrams(receipt.print.id, $index, $event)">
+        {{ amount }} · Change
+      </button>
+    }
+    @if (receipt.print.undo_id; as undoId) {
+      <button type="button" class="btn min-h-11" data-saved-undo
+              (click)="messages.undo(receipt.name, undoId)">Undo</button>
+    }
+  </section>
+}
+
 @if (!page()) {
   @if (data.problem()) {
     <div class="col g8">
@@ -175,7 +191,7 @@
       }
 
       @if (endedPrint(); as print) {
-        <app-ended-print-place [print]="print" (changed)="data.reload()" />
+        <app-ended-print-place [print]="print" (editing)="editing.set(print)" (changed)="finished($event)" />
       }
 
       @if (page()!.headline; as print) {

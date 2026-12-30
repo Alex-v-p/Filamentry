@@ -38,6 +38,7 @@ interface Loaded {
           [startAt]="startAt()"
           [factsState]="factsState()"
           [factsProblem]="resource.problem()?.detail ?? null"
+          (editing)="editing.emit()"
           (outcome)="outcome.emit($event)"
           (reload)="resource.reload()"
           (draftChanged)="draft.set($event)"
@@ -82,6 +83,7 @@ export class PrintResultForm {
   readonly host = input.required<ResultFormHost>();
 
   readonly outcome = output<ResultFormOutcome>();
+  readonly editing = output<void>();
 
   private readonly api = inject(ApiClient);
 

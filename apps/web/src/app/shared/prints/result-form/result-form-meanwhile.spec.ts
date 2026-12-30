@@ -573,3 +573,20 @@ it('quick rule 3 lets the second report wait after 1 confirm tap', async () => {
   await settle();
   expect(outcomes).toEqual([{ kind: 'not-counted', printId: 'print' }]);
 });
+
+it('keeps stable IDs for one typed colour and one untouched unknown colour', async () => {
+  const unknown = { ...line, spool: null, channel: null, suggested_g: null, estimate_g: null };
+  await open(confirm, facts({ lines: [unknown, unknown] }));
+  await typeIn(gramsField(), '5');
+  await press('Confirm good');
+  const preview = previews().at(-1)!;
+  const lines = preview.request.body.lines;
+  expect(lines).toMatchObject([
+    { grams: '5.00', line_id: expect.any(String) },
+    { grams: null, line_id: expect.any(String) },
+  ]);
+  expect(lines[0].line_id).not.toBe(lines[1].line_id);
+  preview.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: true });
+  await settle();
+  expect(saves()[0].request.body.lines).toEqual(lines);
+});

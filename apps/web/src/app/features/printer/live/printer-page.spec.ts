@@ -3,7 +3,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { attempt, facts } from '../../../shared/prints/result-form/result-form-testing';
+import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
+import { Surfaces } from '../../../shared/ui/surface';
+import { attempt, facts, effect, settle } from '../../../shared/prints/result-form/result-form-testing';
 import { PAGE } from './page-testing';
 import type { PrintData, PrinterData, PrinterPageData } from './page-types';
 import { PrinterPage } from './printer-page';
@@ -456,4 +460,104 @@ it('offers Done and Failed in one tap on a manual print even without a monitor',
   expect(active.textContent).toContain('≈4 g');
   expect(active.textContent).toContain('Done');
   expect(active.textContent).toContain('Failed');
+});
+
+describe('the previous print on a phone', () => {
+  const path = '/api/v1/printer/attempts/print-1';
+  const line = { ...facts().lines[0], suggested_g: '24', estimate_g: '24' };
+  const report = { ...attempt, id: PRINT.id, contents: [], usage_lines: [] };
+  const shown = facts({attempt_id: PRINT.id, lines: [line]});
+
+  function start() {
+    const saving = fakeSaving();
+    TestBed.configureTestingModule({providers:[
+      ...saving.providers,
+      {provide:FORM_SURFACES,useExisting:FakeSurfaces},
+      {provide:Surfaces,useExisting:FakeSurfaces},
+    ]});
+    const page = open(FINISHED);
+    TestBed.inject(FakeSurfaces).isPhone.set(true);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(path).flush(report);
+    http.expectOne(path + '/form').flush(shown);
+    TestBed.tick();
+    return {...page, http, lookUps:saving.lookUps};
+  }
+
+  afterEach(() => {
+    forgetKeptSaves();
+    vi.useRealTimers();
+  });
+
+  it('keeps unsaved grams and notes on their original print through a new job', async () => {
+    const {element, http, answerFor} = start();
+    const grams = element.querySelector<HTMLInputElement>('[data-grams]')!;
+    const note = element.querySelector<HTMLTextAreaElement>('#result-note')!;
+    grams.value = '9';
+    grams.dispatchEvent(new Event('input',{bubbles:true}));
+    note.value = 'Check clip';
+    note.dispatchEvent(new Event('input',{bubbles:true}));
+    TestBed.tick();
+    await answerFor(6, {...PRINTING, printer:{...FRESH_PRINTER,camera:PRINTER.camera},headline:{...PRINT,id:'next',ended_by:null}});
+    expect(element.textContent).toContain('Done about 20:01');
+    expect(element.querySelector('[data-grams]')).toBe(grams);
+    expect(grams.value).toBe('9');
+    expect(note.value).toBe('Check clip');
+    element.querySelector<HTMLButtonElement>('[data-result-save]')!.click();
+    await settle();
+    http.match(path+'/confirm/preview').filter(r=>!r.cancelled).forEach(r=>r.flush(effect()));
+    await settle();
+    expect(http.expectOne(path+'/confirm').request.body).toMatchObject({notes:'Check clip',lines:[{grams:'9.00'}]});
+    http.expectNone('/api/v1/printer/attempts/next/confirm');
+  });
+
+  it.each([false,true])('confirms, taps saved grams, edits once, saves and undoes in four taps (lost reply %s)', async (lost) => {
+    const {element,http,lookUps} = start();
+    const usage = {spool_id:'black-a',channel:1,grams:'24',provenance:'slicer' as const, after_weigh_in_g:null};
+    const saved = {...report,version:4,owner_result:'good',confirmed_at:NOW,usage_confirmed:true,settlement_complete:true,settlement_number:1,usage_lines:[usage],undo_id:'first'};
+    const tap = async (root: HTMLElement, selector:string) => {
+      root.querySelector<HTMLButtonElement>(selector)!.click();
+      await settle();
+    };
+    await tap(element,'[data-result-save]');
+    http.expectOne(path+'/confirm/preview').flush(effect());
+    await settle();
+    const confirmation = http.expectOne(path+'/confirm');
+    if (lost) {
+      lookUps.answer = {state:'done',result:{id:PRINT.id, undo_id:'first'}};
+      confirmation.error(new ProgressEvent('error'));
+      await settle();
+      expect(lookUps.asked).toEqual([confirmation.request.headers.get('Idempotency-Key')]);
+      http.expectOne(path).flush(saved);
+    } else {
+      confirmation.flush(saved);
+    }
+    await settle();
+    http.expectNone(path+'/confirm');
+    expect(element.querySelector('[data-saved-grams]')!.textContent).toContain('≈24 g');
+    await tap(element,'[data-saved-grams]');
+    http.expectOne(path).flush(saved);
+    http.expectOne(path+'/form').flush({...shown,version:4,saved:{result:'good',parts:[],lines:[usage],saved_at:NOW,before_the_end:false}});
+    await settle();
+    const sheet = TestBed.inject(FakeSurfaces).current!.element;
+    const field = sheet.querySelector<HTMLInputElement>('[data-grams]')!;
+    expect(document.activeElement).toBe(field);
+    field.value='18';
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    await settle();
+    await tap(sheet,'[data-result-save]');
+    http.expectOne(path+'/confirm/preview').flush(effect());
+    await settle();
+    const correction = http.expectOne(path+'/confirm');
+    expect(correction.request.body).toMatchObject({corrects:1,lines:[{grams:'18.00',provenance:'manual'}]});
+    correction.flush({...saved, version:5, settlement_number:2, usage_lines:[{...usage,grams:'18',provenance:'manual'}],undo_id:'correction'});
+    await settle();
+    expect(element.querySelector('[data-saved-grams]')!.textContent).toContain('18 g');
+    await tap(element,'[data-saved-undo]');
+    const undo = http.expectOne('/api/v1/printer/undo');
+    expect(undo.request.body).toEqual({undo_id:'correction'});
+    undo.flush({attempt_ids:[PRINT.id]});
+    await settle();
+    expect(element.querySelector('[data-saved-grams]')).toBeNull();
+  });
 });

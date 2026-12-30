@@ -199,7 +199,8 @@ it('asks for the lines of the kept answers when it is opened again', async () =>
   expect(draft.request.body).toMatchObject({ status: 'started' });
 });
 
-it('saves two colours without a known spool as one unknown line', async () => {
+// Quick plan §2 keeps each unallocated colour editable, including untouched blanks.
+it('saves both unknown colours with distinct IDs', async () => {
   const unknown = {
     ...facts().lines[0],
     spool: null,
@@ -215,8 +216,10 @@ it('saves two colours without a known spool as one unknown line', async () => {
   const save = http.expectOne('/api/v1/printer/attempts');
 
   expect(save.request.body.lines).toEqual([
-    expect.objectContaining({ spool_id: null, grams: null }),
+    expect.objectContaining({ spool_id: null, grams: null, line_id: expect.any(String) }),
+    expect.objectContaining({ spool_id: null, grams: null, line_id: expect.any(String) }),
   ]);
+  expect(save.request.body.lines[0].line_id).not.toBe(save.request.body.lines[1].line_id);
 });
 
 it('asks for the half that is missing, and allows both to be empty', () => {

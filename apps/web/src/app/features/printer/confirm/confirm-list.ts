@@ -1,6 +1,7 @@
 /** Prints to confirm, in two groups (D6, "Prints to confirm"). */
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { lineState } from '../../../shared/prints/result-form/line-values';
 import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
 import { of } from 'rxjs';
 
@@ -33,7 +34,6 @@ import {
   acceptSentence,
   acceptWords,
   asksForGrams,
-  grams,
   reasonText,
   wasteWarning,
 } from './waiting-words';
@@ -78,21 +78,25 @@ function stockReview({ attempt }: Waiting): boolean {
 
 function rowOf(print: Waiting): Row {
   const { attempt, reason } = print;
-  const hasEstimate = reason === null;
-  const isMeasured = print.lines.every((line) => line.origin === 'measured');
-  const amounts = print.lines.map((line) => {
-    const mark = line.origin === 'slicer' && line.suggested_g != null ? '≈' : '';
-    const amount = mark + grams(line.suggested_g);
-
+  const quick = !attempt.confirmed_at && !attempt.waiting_because;
+  // Eligibility for the group is stricter than the individual Good action.
+  const origins = new Set<string>();
+  const amounts = print.lines.map((line, index) => {
+    const state = lineState(
+      {key: String(index), server:line, saved:null, savedAt:null, estimateProvenance:null},
+      {}, 'good',
+    );
+    if (state.note && state.grams) {
+      origins.add(state.note);
+    }
+    const amount = state.grams ? (state.isSlicerValue ? '≈' : '') + state.grams + ' g' : 'Unknown';
     return print.lines.length > 1 ? `${amount} ${line.spool?.label ?? 'Unknown'}` : amount;
   });
+  const reasonWords = reason === null ? '' : reasonText(reason, print);
 
   return {
     id: attempt.id,
-    quick:
-      attempt.confirmed_at || attempt.waiting_because
-        ? null
-        : { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis },
+    quick: quick ? { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis } : null,
     name: attemptName(attempt),
     parts: attempt.contents
       .map((content) => content.part_name)
@@ -108,14 +112,9 @@ function rowOf(print: Waiting): Row {
       code: line.spool?.code ?? null,
       colour: line.spool?.colour_hex ?? null,
     })),
-    // Grams are shown only with where they come from; without that they are unknown.
-    used: hasEstimate ? amounts.join(', ') : 'Unknown',
-    under: hasEstimate
-      ? isMeasured
-        ? 'Measured'
-        : 'Estimated by the slicer'
-      : reasonText(reason, print),
-    waste: hasEstimate ? wasteWarning(print) : null,
+    used: quick && origins.size ? 'If good · ' + amounts.join(', ') : 'Unknown',
+    under: quick ? [...origins, reasonWords].filter(Boolean).join(' · ') : reasonWords,
+    waste: quick ? wasteWarning(print) : null,
     button: stockReview(print)
       ? 'Review grams'
       : reason !== null && asksForGrams(reason)

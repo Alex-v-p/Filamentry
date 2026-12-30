@@ -1,16 +1,22 @@
+import { TestBed } from '@angular/core/testing';
+import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import type { TestRequest } from '@angular/common/http/testing';
 
 import {
   answerPreviews,
   attempt,
   confirm,
+  DRAFT_FORM,
+  effect,
   element,
+  facts,
   fixture,
   gramsField,
   http,
   open,
   openInDrawer,
   press,
+  previews,
   saves,
   setUpResultForm,
   settle,
@@ -200,4 +206,38 @@ it('1 confirmation + 1 retry of the photo + 1 save never duplicates the print', 
   const written = saves();
   expect(written).toHaveLength(1);
   expect(written[0].request.body.photo.upload_id).toBe('retry');
+});
+
+it('asks before recording a start without the uploaded photo', async () => {
+  await open({use:'log', about:{modelId:'clip'}});
+  (await choosePhoto()).flush({id:'photo'});
+  await settle();
+  await press('Started');
+  const dialog = TestBed.inject(FakeSurfaces).current!;
+  expect(dialog.element.textContent).toContain('photo');
+  dialog.element.querySelector<HTMLElement>('[data-surface-focus]')!.click();
+  await settle();
+  expect(element.textContent).toContain('clip.jpg');
+  http.expectNone(PHOTOS + '/photo');
+  http.expectNone('/api/v1/printer/attempts');
+});
+
+it('can discard an unfinished upload without waiting for it or attaching it later', async () => {
+  await open({use:'log', about:{modelId:'clip'}});
+  const upload = await choosePhoto();
+  await press('Started');
+  const dialog = TestBed.inject(FakeSurfaces).current!;
+  expect(dialog.element.textContent).toContain('photo');
+  [...dialog.element.querySelectorAll('button')].find(b => b.textContent.includes('Discard'))!.click();
+  await settle();
+  http.expectOne(DRAFT_FORM).flush(facts());
+  await settle();
+  previews('/api/v1/printer/attempts/preview').forEach(request => request.flush(effect()));
+  await settle();
+  const start = http.expectOne('/api/v1/printer/attempts');
+  expect(start.request.body.status).toBe('started');
+  expect(start.request.body.photo).toBeUndefined();
+  upload.flush({id:'late'});
+  await settle();
+  http.expectOne({method:'DELETE',url:PHOTOS+'/late'}).flush(null);
 });

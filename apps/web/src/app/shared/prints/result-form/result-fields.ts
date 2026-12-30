@@ -295,6 +295,13 @@ export class ResultFields implements FormChecks {
     );
   }
 
+  protected discardEarlier(index: number): void {
+    this.form().answer(current => ({
+      ...current,
+      kept: current.kept?.filter((_, i) => i !== index),
+    }));
+  }
+
   protected removeLine(key: string): void {
     this.form().answer((current) => ({
       ...current,

@@ -13,7 +13,13 @@ from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.printer.results import RESULT_OF_STATE, STATE_OF_RESULT
 from filamentry.printer.saved_form import Confirmation, ContentResult, Photo, PrintTimes, saved_form
-from filamentry.printer.schemas import ConfirmRequest, LogAttemptRequest, PhotoChoice, ResultFields
+from filamentry.printer.schemas import (
+    MAX_LINES,
+    ConfirmRequest,
+    LogAttemptRequest,
+    PhotoChoice,
+    ResultFields,
+)
 from filamentry.spools.contracts import UsageLine
 
 _LOGGED_STATES = {
@@ -49,6 +55,7 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
     lines = _lines(request)
     contents = _contents(request)
     notes = request.notes
+    corrects = request.corrects
 
     if request.patch:
         previous = saved_form(session, attempt, editable=True)
@@ -56,9 +63,31 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
             result = OwnerResult.UNKNOWN
         if "notes" in request.model_fields_set and notes is None:
             notes = ""
+        inherited = previous.lines if previous else None
+        if (
+            result is OwnerResult.FAILED
+            and previous
+            and previous.result is OwnerResult.GOOD
+            and inherited
+        ):
+            # A full-plate estimate no longer describes a failed print. The version was
+            # checked under the print lock. Correct the existing settlement exactly once.
+            reopened = tuple(
+                replace(line, grams=None, provenance=Provenance.MANUAL, waste_missing=False)
+                if line.grams is not None
+                and line.provenance not in (Provenance.MANUAL, Provenance.MEASURED)
+                else line
+                for line in inherited
+            )
+            if reopened != inherited:
+                inherited = reopened
+                if "lines" not in request.model_fields_set:
+                    lines = reopened
+                    if corrects is None:
+                        corrects = attempt.settlement_number
         if "lines" in request.model_fields_set:
-            if previous and previous.lines:
-                lines = _patch_lines(request, previous.lines)
+            if inherited:
+                lines = _patch_lines(request, inherited)
             if result is None:
                 # A weighing or a correction cannot assert that a printer report was good.
                 result = previous.result if previous and previous.result else OwnerResult.UNKNOWN
@@ -85,7 +114,7 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
         photo=_photo(session, request.photo, attempt),
         elapsed_s=request.elapsed_s,
         times=entered,
-        corrects=request.corrects,
+        corrects=corrects,
         patch=request.patch,
         result_given="result" in request.model_fields_set or request.outcome is not None,
     )
@@ -167,7 +196,7 @@ def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
 
 
 def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tuple[UsageLine, ...]:
-    """Merge sparse edits by identity. A fully specified list is the new allocation."""
+    """An identified row is an edit even when every field of it is present."""
     if not request.lines:
         return tuple(
             replace(
@@ -182,7 +211,10 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
         )
 
     full = all({"spool_id", "channel", "grams"} <= line.model_fields_set for line in request.lines)
-    if full:
+    # Older forms have no identities. Only a complete set covers all of those rows.
+    if full and len(request.lines) >= len(previous) and not any(
+        getattr(line, "line_id", None) for line in previous
+    ):
         return _lines(request) or ()
 
     lines = list(previous)
@@ -202,6 +234,19 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
                 )
             )
         ]
+        if not matches and {"spool_id", "channel", "grams"} <= fields.keys():
+            # A form can give a legacy line its first ID. It must not debit that spool twice.
+            matches = [
+                i
+                for i, line in enumerate(previous)
+                if getattr(line, "line_id", None) is None
+                and (line.spool_id, line.channel) == (change.spool_id, change.channel)
+            ]
+            if not matches:
+                if len(lines) >= MAX_LINES:
+                    raise InvalidInputError(f"Use at most {MAX_LINES} filament lines.")
+                lines.append(print_entries.entered(change.model_dump()))
+                continue
         if len(matches) != 1 or matches[0] in edited:
             raise InvalidInputError("Choose which filament line to change.", code="duplicate_line")
 

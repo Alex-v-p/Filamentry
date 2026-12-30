@@ -321,12 +321,15 @@ def _spools_in_use(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
     file, and colour 1 can be in slot 3. ``spools`` looks up which slot a named spool was in, so a
     wrong number would only hide the print from a late swap of the right slot."""
     in_use = (
-        UsageLine(
-            spool_id=line.spool_id,
-            channel=line.channel if line.spool_id is None else None,
+        replace(
+            line,
             grams=None,
             provenance=Provenance.MANUAL,
+            after_weigh_in_g=None,
+            part_after_unknown=False,
         )
+        if line.spool_id is None
+        else UsageLine(line.spool_id, None, None, Provenance.MANUAL)
         for line in lines
     )
 

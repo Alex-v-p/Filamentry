@@ -1,5 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
 
+import type { ResultFormOutcome } from '../../../shared/prints/result-form/result-form-types';
 import { PrintResultForm } from '../../../shared/prints/result-form/result-form';
 import type { PrintData } from './page-types';
 
@@ -8,16 +9,18 @@ import type { PrintData } from './page-types';
   imports: [PrintResultForm],
   template: `
     @for (id of [print().id]; track id) {
-      <app-print-result-form host="panel" [input]="subject()" (outcome)="changed.emit()" />
+      <app-print-result-form host="panel" [input]="subject()" (editing)="editing.emit()" (outcome)="changed.emit($event)" />
     }
   `,
 })
 export class EndedPrintPlace {
   readonly print = input.required<PrintData>();
-  readonly changed = output<void>();
+  readonly editing = output<void>();
+  readonly changed = output<ResultFormOutcome>();
+  private readonly printId = computed(() => this.print().id);
 
   protected readonly subject = computed(() => ({
     use: 'confirm' as const,
-    printId: this.print().id,
+    printId: this.printId(),
   }));
 }

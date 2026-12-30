@@ -9,6 +9,7 @@ import { SurfaceFrame, SurfaceMain, SurfaceOther, Surfaces, injectSurface } from
 interface LeaveData {
   /** What would be lost. */
   sentence: string;
+  discard: string;
 }
 
 @Component({
@@ -19,7 +20,7 @@ interface LeaveData {
       <p>{{ surface.data.sentence }}</p>
 
       <button surfaceOther type="button" class="btn" (click)="surface.close(true)">
-        Discard changes
+        {{ surface.data.discard }}
       </button>
 
       <button
@@ -43,11 +44,13 @@ export async function confirmDiscarding(
   surfaces: Surfaces,
   sentence: string,
   origin: HTMLElement,
+  title = 'Leave without saving?',
+  discard = 'Discard changes',
 ): Promise<boolean> {
   const dialog = surfaces.open<LeaveDialog, LeaveData, boolean>(LeaveDialog, {
     kind: 'dialog',
-    title: 'Leave without saving?',
-    data: { sentence },
+    title,
+    data: { sentence, discard },
     origin,
     ignoreOutsideClick: true,
     // The form under it stays as it is.

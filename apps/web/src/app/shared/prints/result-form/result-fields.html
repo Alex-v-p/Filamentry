@@ -47,8 +47,17 @@
     }
   </ul>
 
-  @for (sentence of leftOver(); track $index) {
-    <p class="s m">{{ sentence }}</p>
+  @if (leftOver().length) {
+    <div class="col g8" appSubmitField="kept" submitTarget="button">
+      @for (sentence of leftOver(); track $index) {
+        <div class="row g8 wrap">
+          <p class="s m">{{ sentence }}</p>
+          <button type="button" class="btn min-h-11" [disabled]="isLocked()" (click)="discardEarlier($index)">
+            Discard {{ state().leftOver[$index].grams }} g
+          </button>
+        </div>
+      }
+    </div>
   }
 
   @if (proposalNote()) {

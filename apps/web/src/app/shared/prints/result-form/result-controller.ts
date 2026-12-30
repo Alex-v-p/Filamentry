@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { map, of, switchMap, tap } from 'rxjs';
 
+import { randomId } from '../../../core/api/random-id';
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionStore } from '../../../core/auth/session-store';
 import { Clock } from '../../../core/format/clock';
@@ -116,7 +117,19 @@ export function createResultController({
   });
 
   const answers = computed(() => form.values().answers);
-  const state: Signal<FormState> = computed(() => formState(context(), answers()));
+  // The same unallocated row must have the same ID in previews, retries and the save.
+  const unallocated = new Map<string, string>();
+  function stateFor(values: Answers): FormState {
+    const current = formState(context(), values);
+    for (const { state: line } of current.lines) {
+      if (!line.spool && !line.lineId) {
+        line.lineId = unallocated.get(line.key) ?? randomId();
+        unallocated.set(line.key, line.lineId);
+      }
+    }
+    return current;
+  }
+  const state: Signal<FormState> = computed(() => stateFor(answers()));
 
   function outcomeOf(view: AttemptView): ResultFormOutcome {
     if (view.waiting_because === 'same_print') {
@@ -154,7 +167,7 @@ export function createResultController({
     whatStays: input.use === 'confirm' ? 'The print stays in “Prints to confirm”.' : undefined,
     neverCombines: true,
     send: ({ values, idempotencyKey, override_tokens }) => {
-      const now = formState(context(), values.answers);
+      const now = stateFor(values.answers);
 
       if (input.use === 'log') {
         const body = logRequest(context(), now, values.answers);
@@ -262,7 +275,7 @@ export function createResultController({
       const isChanged = input.use !== 'change' || form.changed();
 
       // Not emptied while saving: the fields are locked, so the last answer stays true.
-      return isChanged && areFactsCurrent() ? request() : null;
+      return isChanged && areFactsCurrent() && !state().leftOver.length ? request() : null;
     }),
     send: () =>
       input.use === 'log'
@@ -388,6 +401,11 @@ export function createResultController({
   }
 
   function chooseResult(result: Choice): void {
+    if (result === 'running') {
+      // More can hide the answers temporarily. Keep them until a start is actually saved.
+      answer(current => ({...current, result}));
+      return;
+    }
     const parts = state().parts;
     const goods = goodsForResult(
       result,

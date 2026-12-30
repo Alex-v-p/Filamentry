@@ -391,3 +391,128 @@ def test_run_record_checks_facts_before_creating_an_attempt(workshop: Workshop) 
     assert saved["notes"] == "Layer shifted"
     assert saved["owner_result"] == "failed"
     assert workshop.good_pieces("Clip") == 0
+
+
+def test_complete_identified_patch_changes_only_one_allocation(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    saved = workshop.log(
+        started_at="18:00",
+        ended_at="19:00",
+        lines=[{"line_id": first, "grams": "8"}, {"line_id": second, "grams": "5"}],
+    )
+    corrected = workshop.send(
+        saved["id"],
+        "confirm",
+        patch=True,
+        lines=[{"line_id": first, "spool_id": None, "channel": None, "grams": "6"}],
+        corrects=saved["settlement_number"],
+    )
+    assert corrected.is_success, corrected.text
+    rows = corrected.json()["usage_lines"]
+    assert {row["line_id"]: row["grams"] for row in rows} == {first: "6", second: "5"}
+    assert workshop.undo(corrected.json()["undo_id"]).is_success
+    assert workshop.get(saved["id"])["usage_lines"] == saved["usage_lines"]
+
+
+def test_usage_patch_keeps_the_failure_reported_during_printing(workshop: Workshop) -> None:
+    printed = workshop.observed("Pin", 1, started="18:00")
+    workshop.confirm(printed, "failed", patch=True, lines=[workshop.line("Black A", "8")])
+    changed = workshop.send(
+        printed, "confirm", patch=True, lines=[workshop.line("Black A", "5")]
+    )
+    assert changed.is_success, changed.text
+    proposal = workshop.form(printed)["proposal"]
+    assert proposal["result"] == "failed"
+    assert proposal["lines"][0]["grams"] == "5"
+    assert proposal["before_the_end"]
+    assert workshop.net("Black A") == 183
+
+
+@pytest.mark.parametrize("include_white", [False, True])
+def test_failure_reopens_only_inherited_estimates_and_undo_restores_them(
+    workshop: Workshop, include_white: bool,
+) -> None:
+    workshop.model("Label")
+    plate = workshop.two_colour_plate("Label", "01")
+    printed = workshop.observed("Label", 1, 2, started="19:00", ended="20:00", plate_id=plate)
+    workshop.leave_out_waste(printed)
+    saved = workshop.confirm(
+        printed,
+        lines=[
+            workshop.line("Black A", "2.1", provenance="slicer"),
+            workshop.line("White", "4", channel=2),
+        ],
+    )
+    white = workshop.net("White")
+    assert workshop.net("Black A") == Decimal("180.9")
+
+    if include_white:
+        failed = workshop.confirm(
+            printed, "failed", patch=True, corrects=saved["settlement_number"],
+            lines=[workshop.line("White", "4", channel=2)],
+        )
+    else:
+        failed = workshop.confirm(printed, "failed", patch=True)
+    by_slot = {line["channel"]: line for line in failed["usage_lines"]}
+    assert by_slot[1]["grams"] is None
+    assert by_slot[2]["grams"] == "4"
+    assert not failed["settlement_complete"]
+    assert workshop.net("Black A") == 183
+    assert workshop.net("White") == white
+    assert workshop.undo(failed["undo_id"]).is_success
+    assert workshop.get(printed)["usage_lines"] == saved["usage_lines"]
+    assert workshop.net("Black A") == Decimal("180.9")
+    assert workshop.net("White") == white
+
+
+def test_patch_gives_an_old_row_an_id_without_adding_a_second_debit(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    saved = workshop.log(
+        started_at="18:00",
+        ended_at="19:00",
+        lines=[workshop.line("Black A", "8"), {"line_id": second, "grams": "5"}],
+    )
+    corrected = workshop.confirm(
+        saved["id"],
+        patch=True,
+        lines=[workshop.line("Black A", "6", line_id=first)],
+        corrects=saved["settlement_number"],
+    )
+    assert {row["line_id"]: row["grams"] for row in corrected["usage_lines"]} == {
+        first: "6",
+        second: "5",
+    }
+    assert workshop.net("Black A") == 177
+
+
+def test_new_line_cannot_exceed_the_limit_after_a_patch(workshop: Workshop) -> None:
+    saved = workshop.log(lines=[{"line_id": str(uuid4()), "grams": None} for _ in range(64)])
+    before = workshop.everything()
+    refused = workshop.send(
+        saved["id"],
+        "confirm",
+        patch=True,
+        lines=[{"line_id": str(uuid4()), "grams": "2", "spool_id": None, "channel": None}],
+        corrects=saved["settlement_number"],
+    )
+    assert refused.status_code == 422
+    assert "64" in refused.json()["detail"]
+    assert workshop.everything() == before
+
+
+def test_two_blank_colours_keep_their_ids_through_a_manual_start(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    started = workshop.log(
+        None,
+        status="started",
+        lines=[{"line_id": first, "grams": None}, {"line_id": second, "grams": None}],
+    )
+    assert {line["line_id"] for line in workshop.form(started["id"])["lines"]} == {first, second}
+    done = workshop.confirm(
+        started["id"], "good", patch=True, lines=[{"line_id": first, "grams": "5"}]
+    )
+    assert {line["line_id"]: line["grams"] for line in done["usage_lines"]} == {
+        first: "5",
+        second: None,
+    }
+    assert workshop.net("Black A") == 183
