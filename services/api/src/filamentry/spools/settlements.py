@@ -510,6 +510,7 @@ def _add_lines(
         elif (
             (usage.counted_at_log or placement.previously_logged(usage))
             and attempt.started_at is None
+            and attempt.ended_after is None
             and usage.grams is not None
             and not usage.part_after_unknown
             and usage.after_weigh_in_g is None

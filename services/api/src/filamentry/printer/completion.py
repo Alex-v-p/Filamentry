@@ -602,6 +602,28 @@ def _saved_again(
         return None if form.is_only_an_addition else form
 
     again = replace(filled_in(form, kept), times=None, corrects=None)
+    if again.lines and kept.lines:
+        inherited = {
+            (line.line_id, line.spool_id, line.weigh_in_id): (
+                line.after_weigh_in_g,
+                line.part_after_unknown,
+            )
+            for line in kept.lines
+        }
+        again = replace(
+            again,
+            lines=tuple(
+                replace(line, weigh_in_id=None, after_weigh_in_g=None, part_after_unknown=False)
+                if line.weigh_in_id is not None
+                and inherited.get((line.line_id, line.spool_id, line.weigh_in_id))
+                == (line.after_weigh_in_g, line.part_after_unknown)
+                and spools.weighing_outside_print(
+                    session, line.weigh_in_id, attempt.started_at, attempt.ended_after
+                )
+                else line
+                for line in again.lines
+            ),
+        )
 
     if not results.is_counted(attempt):
         return again

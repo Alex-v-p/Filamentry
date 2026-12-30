@@ -97,6 +97,64 @@ def swapped(workshop: Workshop) -> tuple[str, str]:
     return logged, "21:30"
 
 
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_pre_upgrade_waiting_print_matches_its_weighing(
+    workshop: Workshop, ambiguous: bool
+) -> None:
+    from filamentry.printer.models import Attempt
+
+    reading = workshop.weigh("Black A", 183, "20:30")
+    observed = workshop.observed("Plate 01", started="21:00", ended="21:54")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "4")])
+    logged = log_tests(workshop, "20:00", "22:30", after_weigh_in_g="6")
+    assert workshop.get(logged)["waiting_because"] == "same_print"
+    spool = str(workshop.spools["Black A"])
+    with workshop.factory.begin() as session:
+        attempt = session.get_one(Attempt, UUID(logged))
+        assert attempt.waiting_result
+        # The complete JSON shape stored by 0c8fa100. The line had neither
+        # allocation nor weighing IDs and seen.weighed used the real clock.
+        attempt.waiting_result = {
+            "result": "good",
+            "contents": [],
+            "lines": [
+                {
+                    "spool_id": spool,
+                    "channel": 1,
+                    "grams": "21.54",
+                    "provenance": "manual",
+                    "after_weigh_in_g": "6",
+                    "part_after_unknown": False,
+                    "waste_missing": False,
+                    "estimate_g": None,
+                    "estimate_was_current": None,
+                }
+            ],
+            "saved_at": attempt.waiting_result["saved_at"],
+            "before_the_end": False,
+            "seen": {
+                "spools": attempt.waiting_result["seen"]["spools"],
+                "weighed": {spool: at("20:30").isoformat()},
+            },
+            "needs_owner": False,
+        }
+    if ambiguous:
+        workshop.undo_weighing(reading)
+        workshop.weigh("Black A", 183, "20:30")
+    assert workshop.net("Black A") == 179
+    decision = workshop.send(logged, "not-the-same", other_attempt_id=str(observed))
+    assert decision.is_success, decision.text
+    saved = workshop.get(logged)
+    if ambiguous:
+        assert saved["waiting_because"] == "changed"
+        assert not saved["usage_confirmed"]
+        assert workshop.net("Black A") == 179
+    else:
+        assert saved["waiting_because"] is None
+        assert saved["usage_confirmed"]
+        assert workshop.net("Black A") == 173
+
+
 def weighing_undone(workshop: Workshop) -> tuple[str, str]:
     """The saved 6 g after the weighing means nothing without it."""
     weighing = workshop.weigh("Black A", 183, "20:30")

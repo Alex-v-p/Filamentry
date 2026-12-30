@@ -160,7 +160,8 @@ function askWithPreview(
 ): Observable<Questions> {
   const attempt = context.attempt!;
   const body: ConfirmRequest = {
-    patch: true,
+    // This probe describes a hypothetical amount. Never inherit a saved split.
+    patch: false,
     override_tokens: [],
     version: attempt.version,
     basis: context.facts.basis,

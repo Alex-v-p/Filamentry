@@ -135,5 +135,96 @@
     ["amount", "spool", "without-spool"],
     ["amount", "no", "without-no"],
     ["amount", "undo", "without-unchanged"]
-  ]
+  ],
+  "changes": {
+    "endAfterWeighing": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": "12.70",
+          "provenance": "manual",
+          "line_id": "allocation"
+        }
+      ],
+      "times": {
+        "started_at": null,
+        "ended_at": "2026-01-15T14:00:00.000Z"
+      }
+    },
+    "clearTotal": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": null,
+          "provenance": "manual",
+          "line_id": "allocation",
+          "after_weigh_in_g": null,
+          "part_after_unknown": true,
+          "weigh_in_id": "scale"
+        }
+      ]
+    },
+    "startAfterWeighing": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": "12.70",
+          "provenance": "manual",
+          "line_id": "allocation"
+        }
+      ],
+      "times": {
+        "started_at": "2026-01-15T12:30:00.000Z",
+        "ended_at": "2026-01-15T13:00:00Z"
+      }
+    },
+    "endProbe": {
+      "patch": false,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "unknown",
+      "not_used": [],
+      "corrects": 1,
+      "contents": [],
+      "times": {
+        "started_at": "2026-01-15T10:00:00Z",
+        "ended_at": "2026-01-15T14:00:00.000Z"
+      },
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": null,
+          "grams": "0.001",
+          "provenance": "manual",
+          "after_weigh_in_g": null,
+          "part_after_unknown": false
+        }
+      ]
+    }
+  }
 }

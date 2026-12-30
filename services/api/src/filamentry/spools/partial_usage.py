@@ -201,8 +201,6 @@ def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     weighing = placed.weigh_in_id
     if edit.after_weigh_in_g is not None or edit.part_after_unknown:
         after, unknown, weighing = edit.after_weigh_in_g, edit.part_after_unknown, edit.weigh_in_id
-        if unknown and grams is None and base.grams is not None:
-            grams = base.grams
     if "provenance" in fields:
         origin = edit.provenance
     elif grams != base.grams or (changed_spool and origin is Provenance.MEASURED):

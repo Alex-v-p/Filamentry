@@ -31,7 +31,7 @@ from filamentry.spools.history import usage as usage_value
 from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.late_swaps import moves_that_apply
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
-from filamentry.spools.measuring import measured_use
+from filamentry.spools.measuring import measured_use, weighing_id_at, weighing_outside_print
 from filamentry.spools.partial_usage import edit_line, usage_lines, without_estimates
 from filamentry.spools.planning_stock import (
     HeldForRun,
@@ -173,6 +173,8 @@ __all__ = [
     "used_up_obstacles",
     "void_usage",
     "was_said_to_be_over",
+    "weighing_id_at",
+    "weighing_outside_print",
     "what_is_free",
     "without_estimates",
 ]

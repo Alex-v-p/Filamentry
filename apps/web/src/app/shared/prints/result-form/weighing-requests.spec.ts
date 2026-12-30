@@ -5,7 +5,10 @@ import { startingAnswers } from './result-controller';
 import { confirmRequest, logRequest } from './request';
 import type { LineAnswer } from './answers';
 import { formLineKeys } from './line-values';
-import { weighingsKey } from './weighing-questions';
+import { of } from 'rxjs';
+import type { ApiClient } from '../../../core/api/api-client';
+import { localMoment } from '../../ui/forms';
+import { askAboutWeighings, spoolsToAskAbout, weighingsKey } from './weighing-questions';
 import fixtures from './weighing-requests.json';
 
 const time = '2026-01-15T12:00:00Z';
@@ -115,3 +118,89 @@ it.each(fixtures.cases)('builds the whole ledger request for %s / %s', (initial,
     ...(expected ? { lines: [expected] } : {}),
   });
 });
+
+it.each(['endAfterWeighing', 'clearTotal', 'startAfterWeighing', 'endProbe'] as const)(
+  'builds the saved print request for %s',
+  (change) => {
+    const timed = change === 'startAfterWeighing' || change === 'endProbe';
+    const started = timed ? '2026-01-15T10:00:00Z' : null;
+    const ended = timed ? '2026-01-15T13:00:00Z' : null;
+    const channel = change === 'endProbe' ? null : 1;
+    const question =
+      change === 'endAfterWeighing'
+        ? null
+        : {
+            weigh_in_id: 'scale',
+            weighed_at: time,
+            effective_weighed_at: time,
+            net_g: '90',
+            seen_running: false,
+            first_part_g: null,
+          };
+    const line = {
+      ...facts().lines[0],
+      line_id: 'allocation',
+      channel,
+      origin: 'typed' as const,
+      estimate_g: null,
+      suggested_g: '12.7',
+      question,
+    };
+    const context: FormContext = {
+      input: { use: 'change', printId: 'print' },
+      facts: facts({
+        said: 'by_hand',
+        lines: [line],
+        end: { ended_by: ended, is_seen: timed, earliest_at: ended },
+        saved: {
+          result: 'good',
+          parts: [],
+          saved_at: '2026-01-15T13:00:00Z',
+          before_the_end: false,
+          lines: [
+            {
+              spool_id: 'black-a',
+              line_id: 'allocation',
+              channel,
+              grams: '12.7',
+              provenance: 'manual',
+              after_weigh_in_g: timed ? '6' : null,
+              part_after_unknown: change === 'clearTotal',
+              weigh_in_id: question?.weigh_in_id ?? null,
+            },
+          ],
+        },
+      }),
+      attempt: {
+        ...attempt,
+        started_at: started,
+        origin: 'manual',
+        usage_confirmed: true,
+        settlement_number: 1,
+        owner_result: 'good',
+      },
+    };
+    const answers = { ...startingAnswers(context.input) };
+    if (change === 'clearTotal') {
+      answers.lines = { [formLineKeys([line])[0]]: { amount: { after: null, isUnknown: true } } };
+    } else if (change === 'startAfterWeighing') {
+      answers.started = localMoment(Date.parse('2026-01-15T12:30:00Z'));
+    } else {
+      answers.ended = localMoment(Date.parse('2026-01-15T14:00:00Z'));
+    }
+    let sent: unknown;
+    if (change === 'endProbe') {
+      const api = {
+        post: (url: string, options: { body: unknown }) => {
+          expect(url).toBe('/api/v1/printer/attempts/{attempt_id}/confirm/preview');
+          sent = options.body;
+          return of({});
+        },
+      } as unknown as ApiClient;
+      askAboutWeighings(api, context, answers, spoolsToAskAbout(context, answers)).subscribe();
+    } else {
+      sent = confirmRequest(context, formState(context, answers), answers);
+    }
+    expect(JSON.parse(JSON.stringify(sent))).toStrictEqual(fixtures.changes[change]);
+  },
+);

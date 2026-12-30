@@ -87,6 +87,7 @@ class Placement:
     joined_at: Mapping[UUID, datetime | None]
     readings: Mapping[UUID, Sequence[WeighIn]]
     before: Mapping[_Confirmed, _BookedBefore]
+    splits: Mapping[tuple[UUID, UUID], _BookedBefore]
     books_again: bool = False
     provisional_starts: frozenset[UUID] = frozenset()
 
@@ -202,16 +203,7 @@ class Placement:
         if usage.weigh_in_id is not None:
             # The total can be edited independently of the saved portion.
             # Look up that boundary by ID even if the total no longer matches.
-            before = next(
-                (
-                    record
-                    for key, record in self.before.items()
-                    if key[0] == spool.id
-                    and record.weigh_in_id == usage.weigh_in_id
-                    and record.split_at is not None
-                ),
-                None,
-            )
+            before = self.splits.get((spool.id, usage.weigh_in_id))
 
         if self.books_again and before is not None:
             return self._as_before(before, spool)
@@ -374,21 +366,27 @@ def load_placement(
         .order_by(SettlementLine.id)
     ).all()
 
+    before = {}
+    splits = {}
+    for line, settlement in earlier:
+        record = _BookedBefore(
+            weigh_in_id=line.weigh_in_id,
+            split_at=line.split_at,
+            booked_at=line.created_at,
+            joined_at=line.began_at,
+            started_at=settlement.started_at,
+            ended_at=settlement.effective_at,
+        )
+        before[_confirmed(line)] = record
+        if line.spool_id and record.weigh_in_id and record.split_at is not None:
+            splits[line.spool_id, record.weigh_in_id] = record
+
     return Placement(
         attempt=attempt,
         joined_at={spool_id: _joined_at(attempt, of_uses, spool_id) for spool_id in spool_ids},
         readings={spool_id: counted_readings(session, spool_id) for spool_id in spool_ids},
-        before={
-            _confirmed(line): _BookedBefore(
-                weigh_in_id=line.weigh_in_id,
-                split_at=line.split_at,
-                booked_at=line.created_at,
-                joined_at=line.began_at,
-                started_at=settlement.started_at,
-                ended_at=settlement.effective_at,
-            )
-            for line, settlement in earlier
-        },
+        before=before,
+        splits=splits,
         books_again=books_again,
         provisional_starts=frozenset(
             spool.spool_id

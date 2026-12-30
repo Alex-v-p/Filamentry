@@ -6,6 +6,7 @@ taken from the spool in between (D4, "Which question comes with a weighing", row
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -36,6 +37,27 @@ from filamentry.spools.print_facts import (
 )
 from filamentry.spools.print_rows import later_parts, merged_records
 from filamentry.spools.print_spools import SpoolInPrint
+
+
+def weighing_id_at(session: Session, spool_id: UUID, measured_at: datetime) -> UUID | None:
+    """Resolve a legacy timestamp only if it identifies one reading, including undone ones."""
+    ids = session.scalars(
+        select(WeighIn.id)
+        .where(WeighIn.spool_id == spool_id, WeighIn.measured_at == measured_at)
+        .limit(2)
+    ).all()
+    return ids[0] if len(ids) == 1 else None
+
+
+def weighing_outside_print(
+    session: Session, weighing_id: UUID, started_at: datetime | None, ended_at: datetime | None
+) -> bool:
+    """A corrected time can put an inherited split outside the print."""
+    reading = session.get(WeighIn, weighing_id)
+    return reading is not None and (
+        (started_at is not None and started_at >= reading.place_at)
+        or (ended_at is not None and ended_at <= reading.place_at)
+    )
 
 
 def counted_readings(session: Session, spool_id: UUID) -> list[WeighIn]:

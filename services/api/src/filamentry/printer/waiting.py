@@ -79,7 +79,19 @@ def something_came_up(session: Session, attempt: Attempt, form: WaitingForm) -> 
 
     now = _seen_now(session, attempt, form)
 
-    return (now.spools, now.weighed) != (form.seen.spools, form.seen.weighed)
+    weighed = form.seen.weighed
+    if weighed:
+        # Older waiting forms identified each reading by measured_at.isoformat().
+        weighed = dict(weighed)
+        for spool, value in weighed.items():
+            if "T" in value:
+                identity = spools.weighing_id_at(
+                    session, UUID(spool), datetime.fromisoformat(value)
+                )
+                if identity is None:
+                    return True
+                weighed[spool] = str(identity)
+    return (now.spools, now.weighed) != (form.seen.spools, weighed)
 
 
 def has_other_spools(session: Session, attempt: Attempt, form: WaitingForm) -> bool:
