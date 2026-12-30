@@ -6,7 +6,6 @@ import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Button } from '../../../shared/ui/button/button';
-import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -20,7 +19,7 @@ import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
 import { onSpoolText } from '../text/amount-text';
 import type { ConfirmedPrint, LateSwapResult } from './slot-types';
-import { momentWords } from './slot-words';
+import { momentWords, usedGrams } from './slot-words';
 
 export interface LateSwapData {
   prints: ConfirmedPrint[];
@@ -51,7 +50,7 @@ function lineOf(print: ConfirmedPrint, startsSeenAtMs: number | null): string {
       ? ''
       : ` started at ${momentWords(print.started_at, startsSeenAtMs)} and`;
 
-  return `${name}${started} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
+  return `${name}${started} is confirmed with ${usedGrams(print.grams, print.provenance)} on ${from}.`;
 }
 
 function namesOf(prints: readonly ConfirmedPrint[]): string {
@@ -180,7 +179,7 @@ export class LateSwapDialog {
   protected readonly moveWords = computed(() => {
     const { prints, toSpool } = this.surface.data;
     const [only] = prints;
-    const grams = prints.length === 1 ? formatGramsAmount(only.grams, 'used') : null;
+    const grams = prints.length === 1 ? usedGrams(only.grams, only.provenance) : null;
 
     return `Move ${grams ?? 'it'} to ${toSpool.label}`;
   });

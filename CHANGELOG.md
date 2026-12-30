@@ -82,6 +82,8 @@ First version in progress. The library, filament, the live printer page, activit
 - Library browsing reads fewer rows, refreshes nearby tiles and saves offline previews in the background.
 - Model and print history lookups are indexed. Filament and Planner do less work on refresh.
 - Planner refreshes the displayed swap hours along with the accepted plan.
+- Choose a spool directly from a slot, or record when it went in.
+- Review a late swap later. Moving its saved grams offers Undo.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

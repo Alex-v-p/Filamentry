@@ -48,7 +48,11 @@
         {{
           phone.isPhone()
             ? spool.code
-            : spool.code + ', ' + spool.material + ', ' + (spool.colour_name ?? 'Unknown')
+            : spool.code +
+              ', ' +
+              (spool.material ?? 'Material unknown') +
+              ', ' +
+              (spool.colour_name ?? 'Unknown')
         }}{{ amount() && (isHolder() || phone.isPhone()) ? ', ' + amount() : '' }}
       </p>
 
@@ -87,6 +91,10 @@
 
 @if (!isHolder() && phone.isPhone() && since()) {
   <p class="s m">{{ sinceAlone() }}</p>
+}
+
+@if (isHolder()) {
+  <app-slot-review-link class="order-last basis-full empty:hidden" />
 }
 
 @if (place().colour_note && place().spool) {

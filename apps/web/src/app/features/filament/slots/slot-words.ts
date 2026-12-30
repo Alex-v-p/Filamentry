@@ -1,5 +1,6 @@
 /** What a slot is called, and the messages after a change (H17.8). */
 import { formatDate, formatTime, localDay } from '../../../core/format/instant';
+import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import type { SlotAddress, SlotOut } from '../data/filament-types';
 import type { SlotContent } from './slot-types';
 
@@ -9,6 +10,13 @@ export function slotName(slot: SlotAddress): string {
 
 export function addressOf(place: Pick<SlotOut, 'slot_kind' | 'channel'>): SlotAddress {
   return place.slot_kind === 'feeder' && place.channel !== null ? place.channel : 'holder';
+}
+
+export function usedGrams(grams: string | null, provenance?: string | null): string | null {
+  const amount = formatGramsAmount(grams, 'used');
+  const estimated = !!provenance && provenance !== 'manual' && provenance !== 'measured';
+
+  return estimated && amount !== null ? `≈${amount}` : amount;
 }
 
 /** The title of the drawer: "Change slot 1", "Load slot 3", "Set the spool holder". */

@@ -13,6 +13,7 @@ import { onSpoolText } from '../text/amount-text';
 import { beforePrintText } from '../text/state-text';
 import { SlotColourNote } from './slot-colour-note';
 import { SlotPicture } from './slot-picture';
+import { SlotReviewLink } from './slot-reviews';
 import { addressOf, shortMoment, slotName } from './slot-words';
 
 const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'Set the spool' };
@@ -23,7 +24,16 @@ const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'S
  */
 @Component({
   selector: 'app-slot-card',
-  imports: [Button, DemoMark, Icon, RouterLink, SlotColourNote, SlotPicture, Status],
+  imports: [
+    Button,
+    DemoMark,
+    Icon,
+    RouterLink,
+    SlotColourNote,
+    SlotPicture,
+    SlotReviewLink,
+    Status,
+  ],
   host: {
     class: 'panel flex h-full gap-2 p-3 md:gap-3 md:p-4',
     '[class.flex-col]': '!isHolder()',

@@ -8,7 +8,7 @@ import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
+import { FakeLookUps, fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -20,6 +20,7 @@ import { openSlotDrawer } from './slot-drawer';
 import type { ConfirmedPrint, SlotChanged, SlotPreview } from './slot-types';
 
 const SLOTS_URL = '/api/v1/filament/slots';
+const REVIEWS = '/api/v1/filament/slot-reviews';
 const NOW = '2026-01-15T17:16:00Z';
 
 const blackA = spoolRef({ id: 'spool-a', label: 'Black A', code: 'B-01' });
@@ -96,6 +97,7 @@ function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
     confirmed_prints: [],
     event_id: 'event-1',
     grams_can_move_to: null,
+    issues: [],
     left: null,
     reopened_prints: [],
     since: NOW,
@@ -107,6 +109,7 @@ function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
 describe('the slot drawer', () => {
   let http: HttpTestingController;
   let surfaces: FakeSurfaces;
+  let lookUps: FakeLookUps;
 
   /** Black D can only be found once it was added. */
   let rows: SpoolRow[];
@@ -132,7 +135,7 @@ describe('the slot drawer', () => {
   }
 
   async function open(slot: SlotAddress = 1, slots = SLOTS): Promise<HTMLElement> {
-    openSlotDrawer(TestBed.inject(Surfaces), { slot });
+    openSlotDrawer(TestBed.inject(Surfaces), { slot, detailed: true });
     http
       .match(({ method, url }) => method === 'GET' && url === SLOTS_URL)
       .filter((request) => !request.cancelled)
@@ -174,12 +177,29 @@ describe('the slot drawer', () => {
     await settle();
   }
 
+  async function openReview(toSpool: typeof blackC): Promise<void> {
+    await press('Review');
+    http.expectOne(REVIEWS).flush([
+      {
+        ...TEST_CLIP,
+        review_id: 'review-1',
+        from_spool_id: blackA.id,
+        to_spool_id: toSpool.id,
+        to_spool: toSpool,
+        provenance: 'manual',
+      },
+    ]);
+    await settle();
+  }
+
   const saves = (): TestRequest[] =>
     http.match(({ method, url }) => method === 'PUT' && url === SLOTS_URL);
 
   beforeEach(() => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
     rows = [row(blackA), row(blackC)];
+    const saving = fakeSaving();
+    lookUps = saving.lookUps;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -187,7 +207,7 @@ describe('the slot drawer', () => {
         provideHttpClientTesting(),
         { provide: Surfaces, useExisting: FakeSurfaces },
         { provide: FORM_SURFACES, useExisting: FakeSurfaces },
-        ...fakeSaving().providers,
+        ...saving.providers,
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -242,14 +262,11 @@ describe('the slot drawer', () => {
     await settle();
     expect(current()).toBe(drawer);
 
-    await press('Save change', drawer);
+    lookUps.answer = { state: 'done', result: changed() };
+    await press('Check again', drawer);
 
-    const [second] = saves();
-
-    expect(second.request.body).toEqual(first.request.body);
-    expect(second.request.headers.get('Idempotency-Key')).toBe(
-      first.request.headers.get('Idempotency-Key'),
-    );
+    expect(lookUps.asked).toContain(first.request.headers.get('Idempotency-Key'));
+    expect(saves()).toHaveLength(0);
   });
 
   it('can send a move without an answer again after the drawer was closed', async () => {
@@ -270,12 +287,11 @@ describe('the slot drawer', () => {
 
     const reopened = await open(3);
 
-    await answerPreview(FROM_SLOT_1);
-    await press('Save change', reopened);
+    lookUps.answer = { state: 'done', result: changed() };
+    await press('Check again', reopened);
 
-    const [second] = saves();
-
-    expect(second.request.body).toEqual(first.request.body);
+    expect(lookUps.asked).toContain(first.request.headers.get('Idempotency-Key'));
+    expect(saves()).toHaveLength(0);
   });
 
   it('saves an added spool before its name is read, and keeps a later choice', async () => {
@@ -316,16 +332,16 @@ describe('the slot drawer', () => {
     saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
     await settle();
 
-    expect(surfaces.current!.options.title).toBe('Move Test clip to Black C?');
-    await press('Move 7 g');
+    expect(current().textContent).toContain('1 print may have used a different spool');
+    http.expectNone(`${SLOTS_URL}/late-swap`);
+    await openReview(blackC);
+    await press('Move to Black C');
 
-    const { request } = http.expectOne(`${SLOTS_URL}/late-swap`);
-
-    expect(request.body).toEqual({
-      to_spool_id: 'spool-c',
-      moves: [
-        { attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a', channel: 1 },
-      ],
+    expect(http.expectOne(`${REVIEWS}/review-1/answer`).request.body).toEqual({
+      attempt_id: 'print-1',
+      settlement_number: 2,
+      decision: 'move',
+      override_tokens: [],
     });
   });
 
@@ -338,19 +354,14 @@ describe('the slot drawer', () => {
     saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
     await settle();
 
+    await openReview(blackC);
     const words = current().textContent!.replace(/\s+/g, ' ');
 
-    expect(words).toContain('Black A was in slot 1 since 18:16, Black C before that.');
-    expect(words).toContain('Test clip started at 10:00 and is confirmed with 7 g on Black A.');
-
-    await press('Move 7 g to Black C');
-
-    expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toEqual({
-      to_spool_id: 'spool-c',
-      moves: [
-        { attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a', channel: 1 },
-      ],
-    });
+    expect(words).toContain('Test clip');
+    expect(words).toContain('7 g on Black A');
+    expect(words).toContain('Black C may have been used.');
+    await press('Move to Black C');
+    expect(http.expectOne(`${REVIEWS}/review-1/answer`).request.body.decision).toBe('move');
   });
 
   it('moves nothing when the owner leaves it', async () => {
@@ -361,9 +372,11 @@ describe('the slot drawer', () => {
     await press('Save change', drawer);
     saves()[0].flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackC }));
     await settle();
-    await press('Leave it');
+    await press('Close');
 
+    expect(surfaces.current).toBeNull();
     http.expectNone(`${SLOTS_URL}/late-swap`);
+    http.expectNone(`${REVIEWS}/review-1/answer`);
   });
 
   it('says before saving which confirmed prints stay, and saves without a question', async () => {
@@ -415,11 +428,10 @@ describe('the slot drawer', () => {
     save.flush(changed({ confirmed_prints: [TEST_CLIP], grams_can_move_to: blackD }));
     await settle();
 
-    expect(surfaces.current!.options.title).toBe('Move Test clip to Black D?');
-    await press('Move 7 g');
-    expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toMatchObject({
-      to_spool_id: 'spool-d',
-    });
+    expect(current().textContent).toContain('Black D');
+    await openReview(blackD);
+    await press('Move to Black D');
+    expect(http.expectOne(`${REVIEWS}/review-1/answer`).request.body.decision).toBe('move');
   });
 
   it('no longer says why it was refused once something else is chosen', async () => {
@@ -429,15 +441,33 @@ describe('the slot drawer', () => {
     await answerPreview();
     await press('Save change', drawer);
     saves()[0].flush(
-      { code: 'demo_print', detail: 'This is a demo print.' },
+      {
+        code: 'own_print_demo_spool',
+        detail: 'This is a sample spool.',
+        context: {
+          issues: [
+            {
+              code: 'own_print_demo_spool',
+              kind: 'error',
+              field: 'content',
+              message: 'This is a sample spool.',
+            },
+          ],
+        },
+      },
       { status: 422, statusText: 'Refused' },
     );
     await settle();
-    expect(drawer.textContent).toContain('This is a demo print.');
+    expect(drawer.textContent).toContain('This is a sample spool.');
+
+    await pick(drawer, option('Black C'));
+    expect(drawer.textContent).toContain('This is a sample spool.');
 
     await pick(drawer, option('Black A'));
 
-    expect(drawer.textContent).not.toContain('This is a demo print.');
+    expect(drawer.textContent).not.toContain('This is a sample spool.');
+    await press('Save change', drawer);
+    expect(saves()[0].request.body).toMatchObject({ spool_id: blackA.id });
   });
 
   it('asks again where the spool is when the save is refused', async () => {

@@ -44,7 +44,7 @@ export function findRows(rows: readonly SpoolRow[], typed: string): SpoolRow[] {
  * is set, the date stands in place of the age (D9, "Which clock").
  */
 export function weighDetail(row: SpoolRow, nowMs: number, fullDates: boolean): string {
-  const { material } = row.spool;
+  const material = row.spool.material ?? 'Material unknown';
   const weighed = row.last_weighing;
 
   if (!weighed) {
@@ -72,7 +72,7 @@ export function slotDetail(row: SpoolRow, inField: boolean): string {
       : `Already in slot ${row.slot.channel}`;
   }
 
-  const base = `${row.spool.material}, ${amountLeft(row)}`;
+  const base = `${row.spool.material ?? 'Material unknown'}, ${amountLeft(row)}`;
 
   if (!inField) {
     return base;

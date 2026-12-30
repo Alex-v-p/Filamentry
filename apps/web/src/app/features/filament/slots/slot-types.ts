@@ -15,4 +15,8 @@ export type ConfirmedPrint = Schemas['ConfirmedPrint'];
 
 export type LateSwapResult = Schemas['LateSwapResult'];
 
+export type ReviewAnswer = Schemas['ReviewAnswer'];
+
+export type SlotReview = Schemas['SlotReviewOut'];
+
 export type SlotContent = Schemas['SlotContent'];

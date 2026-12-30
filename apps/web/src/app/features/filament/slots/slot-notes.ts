@@ -1,8 +1,8 @@
 /** What a slot change does to prints, in words (H8, H17.10). */
 import { sumGrams } from '../../../core/format/grams';
 import { formatTime } from '../../../core/format/instant';
-import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import type { ChangedPrint, ConfirmedPrint } from './slot-types';
+import { usedGrams } from './slot-words';
 
 export interface PrintNote {
   heading: string | null;
@@ -42,7 +42,10 @@ function stayingText(prints: readonly ConfirmedPrint[]): string {
   const name = first.name ?? 'A print';
   // One print can have two filaments from the same spool.
   const used = sumGrams(prints.map((print) => print.grams));
-  const grams = used.unknownCount > 0 ? null : formatGramsAmount(used.known, 'used');
+  const estimated = prints.find(
+    ({ provenance }) => provenance && provenance !== 'manual' && provenance !== 'measured',
+  );
+  const grams = used.unknownCount > 0 ? null : usedGrams(used.known, estimated?.provenance);
 
   return grams === null
     ? `How much ${name} used of ${spool} is unknown, and that stays. ${otherwise}`

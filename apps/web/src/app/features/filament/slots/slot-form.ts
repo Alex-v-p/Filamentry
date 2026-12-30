@@ -7,6 +7,14 @@ import type { SlotAddress } from '../data/filament-types';
 import { SinceWhen, earlierInstant, earlierProblem } from './slot-since';
 import type { SlotChangeRequest, SlotChanged, SlotContent } from './slot-types';
 
+const SPOOL_REFUSALS = new Set([
+  'spool_in_other_slot',
+  'spool_not_found',
+  'spool_retired',
+  'demo_print_own_spool',
+  'own_print_demo_spool',
+]);
+
 export interface SlotValues {
   content: SlotContent | null;
 
@@ -25,6 +33,8 @@ export interface SlotValues {
   time: LocalTime | null;
 
   printerId: string | null;
+
+  basis: string | null;
 }
 
 export const NEW_SLOT_VALUES: SlotValues = {
@@ -36,6 +46,7 @@ export const NEW_SLOT_VALUES: SlotValues = {
   day: null,
   time: null,
   printerId: null,
+  basis: null,
 };
 
 /** Null while there is nothing that can be asked or sent. */
@@ -60,6 +71,7 @@ export function slotRequest(values: SlotValues, slot: SlotAddress): SlotChangeRe
     since,
     since_unknown: when === 'unknown',
     move: values.move === 'move',
+    ...(values.basis ? { basis: values.basis } : {}),
   };
 }
 
@@ -70,7 +82,13 @@ export interface SlotFormOptions {
   now: () => string | null;
 
   /** The latest change of this slot or of the one the spool comes from. */
-  lastChange: () => string | null;
+  lastChange: (selection: Pick<SlotValues, 'content' | 'spoolId'>) => string | null;
+
+  needsMove: () => boolean;
+
+  rejectedBasis: () => string | null;
+
+  slotsChanged: () => void;
 
   send: (request: SlotChangeRequest, key: string) => Observable<SlotChanged>;
 
@@ -96,13 +114,26 @@ export function createSlotForm(options: SlotFormOptions) {
       day: { label: 'Day', noun: 'the day' },
       time: { label: 'Time', noun: 'the time' },
       printerId: { label: 'Printer', noun: 'the printer', same },
+      basis: { label: 'Slots', noun: 'the slots', same },
     },
     rules: (path) => {
       validate(path.content, ({ value, valueOf }) => {
         const isChosen = value() === 'spool' ? valueOf(path.spoolId) !== null : value() !== null;
 
-        return isChosen ? null : { kind: 'choose', message: 'Choose a spool.' };
+        if (!isChosen) {
+          return { kind: 'choose', message: 'Choose a spool.' };
+        }
+
+        const basis = valueOf(path.basis);
+        return basis !== null && basis === options.rejectedBasis()
+          ? { kind: 'slot-changed', message: 'Choose again after the slots reload.' }
+          : null;
       });
+      validate(path.move, ({ value, valueOf }) =>
+        value() !== 'move' && valueOf(path.content) === 'spool' && options.needsMove()
+          ? { kind: 'move', message: 'Choose to move the spool or pick another one.' }
+          : null,
+      );
       applyWhen(
         path,
         ({ value }) => value().when === 'earlier',
@@ -119,13 +150,38 @@ export function createSlotForm(options: SlotFormOptions) {
           return null;
         }
 
-        const problem = earlierProblem(valueOf(path.day), value(), now, options.lastChange());
+        const lastChange = options.lastChange({
+          content: valueOf(path.content),
+          spoolId: valueOf(path.spoolId),
+        });
+        const problem = earlierProblem(valueOf(path.day), value(), now, lastChange);
 
         return problem ? { kind: 'since', message: problem } : null;
       });
     },
-    send: ({ values, idempotencyKey }) =>
-      options.send(slotRequest(values, options.slot)!, idempotencyKey),
+    explain: (problem) => {
+      if (problem.code === 'slot_changed') {
+        options.slotsChanged();
+      }
+
+      if (!SPOOL_REFUSALS.has(problem.code)) {
+        return null;
+      }
+
+      // These errors belong to the spool's ID, even though the API points at its content choice.
+      const message = problem.fieldErrors
+        .filter((error) => error.field === 'content')
+        .map((error) => error.message)
+        .join(' ');
+      return message ? { content: undefined, spoolId: { message } } : null;
+    },
+    send: ({ values, idempotencyKey, override_tokens = [] }) => {
+      const request = slotRequest(values, options.slot)!;
+      return options.send(
+        override_tokens.length ? { ...request, override_tokens } : request,
+        idempotencyKey,
+      );
+    },
     readStored: (result) => of(result as unknown as SlotChanged),
     whenClosed: {
       name: () => 'the slot',
