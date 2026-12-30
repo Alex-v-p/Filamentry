@@ -220,7 +220,11 @@ export class UndoDialog {
   }
 
   private async undo(): Promise<void> {
-    const save: UndoSave = this.undos.start(this.entry.id);
+    const step = this.entry.facts['print_undo_id'];
+    const save: UndoSave = this.undos.start(
+      this.entry.id,
+      typeof step === 'string' ? step : undefined,
+    );
 
     void save.ended.then((end) => this.settle(end));
 

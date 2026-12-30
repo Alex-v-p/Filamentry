@@ -46,3 +46,13 @@ export function cardFacts(
     },
   });
 }
+
+/** Keep a card actionable while its full print draft is still loading. */
+export function displayedSpools(lines: { id: string; label: string; channel: number | null }[]) {
+  return {
+    spools: lines.map((line) => line.label),
+    ...(lines.length
+      ? { ids: lines.map((line) => line.id), channels: lines.map((line) => line.channel) }
+      : {}),
+  };
+}

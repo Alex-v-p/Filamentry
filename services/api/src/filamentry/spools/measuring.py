@@ -100,7 +100,9 @@ def used_until(
     lighter.
     """
     since = [one.id for one in readings if in_order(one) >= in_order(reading)]
-    book = load_books(session, [reading.spool_id], without_readings=since)[reading.spool_id]
+    book = load_books(session, [reading.spool_id], without_readings=since, for_measurement=True)[
+        reading.spool_id
+    ]
     anchor = book.facts.anchor
 
     if anchor is None:
@@ -188,7 +190,9 @@ def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
     """
     readings = counted_readings(session, reading.spool_id)
     since = [one.id for one in readings if in_order(one) >= in_order(reading)]
-    book = load_books(session, [reading.spool_id], without_readings=since)[reading.spool_id]
+    book = load_books(session, [reading.spool_id], without_readings=since, for_measurement=True)[
+        reading.spool_id
+    ]
     waiting = [
         on_spool
         for on_spool in book.facts.prints
@@ -241,7 +245,7 @@ def measured_use(session: Session, weigh_in_id: UUID) -> MeasuredUse | None:
     spool_id = reading.spool_id
     readings = counted_readings(session, spool_id)
     since = [one.id for one in readings if in_order(one) >= in_order(reading)]
-    book = load_books(session, [spool_id], without_readings=since)[spool_id]
+    book = load_books(session, [spool_id], without_readings=since, for_measurement=True)[spool_id]
     previous = book.reading
     if previous is None or previous.is_rough or previous.place_at >= reading.place_at:
         return None

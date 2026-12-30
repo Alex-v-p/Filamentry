@@ -37,7 +37,7 @@ const started = {
 
 setUpResultForm();
 
-async function library() {
+async function library(pending = false, assigned = true) {
   TestBed.overrideProvider(QuickUploads, { useValue: { drops: () => [] } });
   const surfaces = TestBed.inject(FakeSurfaces);
   surfaces.isPhone.set(true);
@@ -45,7 +45,19 @@ async function library() {
   const page: HTMLElement = fixture.nativeElement;
   const http = TestBed.inject(HttpTestingController);
   await settle();
-  http.expectOne('/api/v1/printer/page').flush(data.home.printer);
+  http.expectOne('/api/v1/printer/page').flush(
+    pending
+      ? {
+          ...data.home.printer,
+          next_in_plan: {
+            planned_run_id: run,
+            plate_id: 'clip-plate',
+            name: 'Clip',
+            lines: assigned ? [{ channel: 2, spool_id: 'a', spool_label: 'Black A' }] : [],
+          },
+        }
+      : data.home.printer,
+  );
   http.expectOne((r) => r.url === '/api/v1/alerts').flush({ items: [] });
   http.expectOne(forecast).flush({
     ...data.forecast,
@@ -54,7 +66,7 @@ async function library() {
   await settle();
   const shown = http.expectOne(DRAFT_FORM);
   expect(shown.request.body.planned_run_id).toBe(run);
-  shown.flush(draft);
+  if (!pending) shown.flush(draft);
   await settle();
   const taps: string[] = [];
   async function tap(label: string, root = page) {
@@ -192,4 +204,38 @@ it('names the new estimate after a single Started tap without charging it', asyn
   await settle();
   expect(taps).toEqual(['Started']);
   expect(page.textContent).toContain('Started as shown. The estimate changed from 24 g to 30 g.');
+});
+
+it('one tap starts the named spool and channel before the detailed draft arrives', async () => {
+  const { http, page, tap, taps, preview } = await library(true);
+  expect(page.textContent).toContain('Black A');
+  await tap('Started');
+  const [line] = draft.lines;
+  http.expectOne(DRAFT_FORM).flush({
+    ...draft,
+    lines: [{ ...line, channel: 3, spool: { ...line.spool, spool_id: 'b', label: 'Black B' } }],
+  });
+  await settle();
+  await preview(log + '/preview');
+  const save = http.expectOne(record);
+  expect(save.request.body.lines).toMatchObject([{ spool_id: 'a', channel: 2, grams: null }]);
+  save.flush(started);
+  await settle();
+  expect(taps).toEqual(['Started']);
+  expect(page.textContent).toContain('Started with Black A. The plan now shows Black B.');
+});
+
+it('does not silently assign a new spool on a one-tap start shown as unknown', async () => {
+  const { http, page, tap, taps, preview } = await library(true, false);
+  expect(page.textContent).toContain('Spool unknown');
+  await tap('Started');
+  http.expectOne(DRAFT_FORM).flush(draft);
+  await settle();
+  await preview(log + '/preview');
+  const save = http.expectOne(record);
+  expect(save.request.body.lines).toMatchObject([{ spool_id: null, channel: null, grams: null }]);
+  save.flush(started);
+  await settle();
+  expect(taps).toEqual(['Started']);
+  expect(page.textContent).toContain('Started with Unknown spool.');
 });

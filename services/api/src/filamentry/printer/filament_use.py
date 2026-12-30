@@ -139,16 +139,6 @@ def counted_now(attempt: Attempt) -> bool:
     )
 
 
-def settlement_times(attempt: Attempt, lines: Sequence[UsageLine]) -> AttemptTimes:
-    times = times_of(attempt)
-    if counted_now(attempt) and not any(
-        line.part_after_unknown or line.after_weigh_in_g is not None for line in lines
-    ):
-        # Order the debit at logging, without inventing a start on the print.
-        return replace(times, started_at=times.ended_by)
-    return times
-
-
 def times_of(attempt: Attempt) -> AttemptTimes:
     """A print that was joined late started before it was seen, and nobody knows when."""
     return AttemptTimes(

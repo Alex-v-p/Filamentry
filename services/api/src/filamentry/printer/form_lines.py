@@ -294,10 +294,12 @@ def _open_line(
     return _with_estimate(attempt, line)
 
 
-def _with_estimate(attempt: Attempt, line: DraftLine) -> DraftLine:
+def _with_estimate(
+    attempt: Attempt, line: DraftLine, known: StartEstimate | None = None
+) -> DraftLine:
     """The slicer's figure, only when it was current when the print started, and only for a good
     print."""
-    known = estimate_on(line.stock, estimates_of(attempt))
+    known = known or estimate_on(line.stock, estimates_of(attempt))
 
     if known is None or known.need.grams is None or known.state is None:
         return line
@@ -401,6 +403,7 @@ def _loaded_for_plate(
     }
     lines = []
 
+    assigned: set[UUID] = set()
     recent: list[UUID] | None = None
     for estimate in estimates:
         reserved = planned.get(estimate.need.channel)
@@ -419,10 +422,17 @@ def _loaded_for_plate(
             previous = [one for one in matches if one.spool_id in recent]
             fitting = previous or matches
 
-        if len(fitting) == 1:
+        # A physical spool has just one loaded position. Two matching needs
+        # keep their own figures even when only one can name that spool.
+        if len(fitting) == 1 and fitting[0].spool_id not in assigned:
             [only] = fitting
+            assigned.add(only.spool_id)
             line = DraftLine(only, loaded.get(only.spool_id), empty_because=EmptyBecause.NONE)
-            lines.append(_with_estimate(attempt, line))
+            lines.append(
+                _with_estimate(
+                    attempt, line, estimate if is_same_filament(only, estimate.need) else None
+                )
+            )
         else:
             good = estimate.is_current and outcome_of(attempt) is AttemptState.SUCCEEDED
             lines.append(
@@ -496,7 +506,7 @@ def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]
             or (line.estimate is not None and line.estimate.waste_missing),
             empty_because=line.empty_because,
             together_estimate_g=_together(attempt, line, lines),
-            question=None if line.stock is None else questions.get(line.stock.spool_id),
+            question=_question_for(line, questions),
         )
         for line in lines
     ]
@@ -546,6 +556,16 @@ def _together(attempt: Attempt, line: DraftLine, lines: Sequence[DraftLine]) -> 
     ]
 
     return known[0].need.grams if known else None
+
+
+def _question_for(
+    line: DraftLine, questions: Mapping[UUID, WeighingQuestion]
+) -> WeighingQuestion | None:
+    question = questions.get(line.stock.spool_id) if line.stock else None
+    saved = line.saved
+    if question and saved and (saved.after_weigh_in_g is not None or saved.part_after_unknown):
+        return question.model_copy(update={"counted_after": False})
+    return question
 
 
 def questions_about(
@@ -655,13 +675,19 @@ def quick_lines(
             if grams is None and result is OwnerResult.GOOD and line.estimate:
                 grams = _estimate_of(line)
                 source = line.estimate.usage_provenance or source
+        question = _question_for(line, questions)
         selected.append(
             UsageLine(
                 spool_id,
                 line.channel,
                 grams,
                 source,
-                part_after_unknown=spool_id is not None and spool_id in questions,
+                after_weigh_in_g=line.saved.after_weigh_in_g if line.saved else None,
+                part_after_unknown=(
+                    line.saved.part_after_unknown
+                    if line.saved
+                    else question is not None and not question.counted_after
+                ),
             )
         )
 

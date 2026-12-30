@@ -66,7 +66,8 @@ export interface LineState {
   timedAnswer: 'yes' | 'no' | null;
 
   countedAfter?: string;
-  canKeepSavedTotal?: boolean;
+  canKeepTotal?: boolean;
+  retainedProvenance?: Provenance;
   retainedTotal?: string | null;
   asksWeighing: boolean;
 
@@ -139,15 +140,17 @@ export function lineState(
   timedAnswer: 'yes' | 'no' | null = null,
 ): LineState {
   const { server, saved } = source;
-  const countedAfter = question?.counted_after && !timedAnswer ? question.weighed_at : undefined;
+  const isOtherSpool = !isSpoolOf(server, answer);
+  const savedWeighed = isOtherSpool ? null : savedAnswer(saved);
+  const countedAfter =
+    question?.counted_after && !timedAnswer && savedWeighed === null
+      ? question.weighed_at
+      : undefined;
   if (countedAfter) question = null;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
-  const isOtherSpool = !isSpoolOf(server, answer);
 
   const answered =
     question && answer.weighed?.weighedAt === question.weighed_at ? answer.weighed.answer : null;
-  // What was saved about one spool answers nothing about another.
-  const savedWeighed = isOtherSpool ? null : savedAnswer(saved);
   // What was saved before this weighing, or about another one, answers nothing about it.
   const isOldAnswer =
     !!question &&
@@ -213,7 +216,15 @@ export function lineState(
     weighed,
     timedAnswer,
     countedAfter,
-    canKeepSavedTotal: !!savedForWhole && !leftOutTyped,
+    retainedProvenance: savedForWhole && !leftOutTyped ? saved?.provenance : undefined,
+    canKeepTotal:
+      (!!savedForWhole && !leftOutTyped) ||
+      (timedAnswer === 'no' &&
+        answer.amount?.after === null &&
+        typed !== undefined &&
+        !parsePrintGrams(typed).problem &&
+        !isOtherSpool &&
+        (answer.amount.stay ?? null) === stayOf(server)),
     retainedTotal:
       isAfterOnly && !isUnknown
         ? answer.amount?.after === null && typed !== undefined
@@ -472,6 +483,9 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
     // "Don't know yet" for what came after is the same as "I don't know".
     if (typed === null) {
       line.grams = state.retainedTotal ?? null;
+      if (state.retainedProvenance && line.grams === source?.saved?.grams) {
+        line.provenance = state.retainedProvenance;
+      }
       line.part_after_unknown = true;
     } else {
       line.after_weigh_in_g = typed;

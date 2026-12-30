@@ -61,6 +61,7 @@ def load_books(
     *,
     demo_now: datetime | None = None,
     without_readings: Collection[UUID] = (),
+    for_measurement: bool = False,
 ) -> dict[UUID, SpoolBook]:
     """The current books of these spools; unknown IDs are left out. A fixed number of queries.
 
@@ -83,7 +84,8 @@ def load_books(
     holds = _active_reservations(session, wanted)
     prints = _prints(session, wanted, without_readings)
     uses = {
-        attempt_id: open_uses(prints, attempt) for attempt_id, attempt in prints.attempts.items()
+        attempt_id: open_uses(prints, attempt, for_measurement=for_measurement)
+        for attempt_id, attempt in prints.attempts.items()
     }
     old_after = timedelta(days=_old_after_days(session))
     planned_run_ids = {

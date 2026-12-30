@@ -1,4 +1,4 @@
-import { cardFacts } from '../../../shared/prints/result-form/card-facts';
+import { cardFacts, displayedSpools } from '../../../shared/prints/result-form/card-facts';
 import { ResultReceipt } from '../../../shared/prints/result-form/result-receipt';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -42,6 +42,7 @@ interface Card {
   attempt: string | null;
   snapshot?: Pick<ResultFormInput, 'basis' | 'displayed' | 'version'>;
   spools: string[];
+  fallback: ReturnType<typeof displayedSpools>;
   pieces: number | null;
 }
 
@@ -166,9 +167,21 @@ export class QueuePanel {
       const spools = choices?.groups.flatMap((group) => {
         const picked =
           group.choices.find((s) => s.is_chosen) ?? group.choices.find((s) => s.is_planned);
-        return picked ? [picked.spool.label] : [];
+        return picked
+          ? [{ id: picked.spool.spool_id, label: picked.spool.label, channel: group.channel }]
+          : [];
       });
+      const fallback = displayedSpools(
+        spools?.length
+          ? spools
+          : (one?.lines.map((line) => ({
+              id: line.spool?.spool_id ?? '',
+              label: line.spool?.label ?? '',
+              channel: line.channel,
+            })) ?? []),
+      );
       return {
+        fallback,
         row,
         snapshot,
         title: known?.title || (plate ? plateName(plate) : (row.plate_name ?? 'Queued work')),
@@ -176,11 +189,7 @@ export class QueuePanel {
         plateId: row.plate_id ?? plate?.plate_id ?? known?.plateId,
         name: plate?.name ?? known?.name,
         attempt: row.attempt_id === undefined ? (one?.attempt_id ?? null) : row.attempt_id,
-        spools: snapshot
-          ? snapshot.displayed.spools.filter(Boolean)
-          : spools?.length
-            ? spools
-            : (one?.lines.flatMap((line) => (line.spool ? [line.spool.label] : [])) ?? []),
+        spools: (snapshot?.displayed ?? fallback).spools.filter(Boolean),
         pieces: snapshot?.displayed.pieces ?? (row as ForecastRow).pieces ?? one?.pieces ?? null,
       };
     });
@@ -289,7 +298,7 @@ export class QueuePanel {
       input.displayed = card.snapshot.displayed;
     } else
       input.displayed = {
-        spools: card.spools,
+        ...card.fallback,
         grams: card.attempt ? undefined : card.row.estimate_g,
         pieces: card.pieces,
       };

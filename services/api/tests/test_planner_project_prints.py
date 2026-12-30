@@ -399,7 +399,7 @@ def test_undo_holds_nothing_that_does_not_fit_any_more(
     attempt_id = client.post(ATTEMPTS, json=body).json()["id"]
     stop(client, listed(client)[0])
     undo_id = send(client, attempt_id, what)
-    # The print that was unlinked may use any spool, so nothing can be reserved on this one.
+    # The print has no named spool. Reducing the stock makes the old reservation too large.
     thrown_away = NewAdjustment(EntryKind.DISPOSAL, Decimal(490))
     spools.adjust_spool(shop.session, OWNER, UUID(black), thrown_away)
     shop.saved()
@@ -407,8 +407,8 @@ def test_undo_holds_nothing_that_does_not_fit_any_more(
     undo_print(client, undo_id)
 
     assert states_of(shop, run_id) == [ReservationState.RELEASED]
-    # Nobody knows which spool it uses, so new plates get nothing from any of them.
-    assert free_on(shop, black) == (Decimal(0), Decimal(0), Decimal(0))
+    # Phone decision 1: "A print logged by hand without a spool holds NO spool."
+    assert free_on(shop, black) == (Decimal(10), Decimal(0), Decimal(0))
 
 
 def test_undo_leaves_a_newer_reservation_of_the_plate_alone(client: TestClient, shop: Shop) -> None:

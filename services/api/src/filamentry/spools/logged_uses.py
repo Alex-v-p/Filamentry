@@ -44,7 +44,8 @@ def spools_of_logged(
     1. *May use.* When a named spool was in a slot while the print was certainly going on, the print
        used that slot, and any other slot only before that spool went in it. A named spool that was
        in no slot then says nothing about the slots, so any of them may be used the whole time. So
-       does a filament without a named spool. But when that spool was in no slot during the print
+       does a print awaiting its first choice. A blank line beside a named spool supplies no slot
+       evidence of its own. When that spool was in no slot during the print
        when it was named either, it stays the answer for whatever was there since before the start:
        then only a spool that went in during the print can be a swap of it (D4, criterion 62).
     2. *During the print.* From its start until its end. With the start unknown, any time before the
@@ -70,7 +71,10 @@ def spools_of_logged(
     rows = _rows(slots)
     filaments = [_Named.of(use, stretch, rows, named) for use in uses]
     by_id = {spool.id: spool for spool in stock}
-    news = _news(filaments, named, stretch, rows, by_id)
+    # Keep blank lines in the form, but they cannot extend the slots in
+    # which the owner's named spools might have been swapped.
+    sources = [each for each in filaments if each.use.chosen_spool_id] or filaments
+    news = _news(sources, named, stretch, rows, by_id)
     found: list[Filament] = []
     told: set[Place] = set()
 
@@ -95,10 +99,10 @@ def spools_of_logged(
 
     for place, one in news.items():
         if place not in told:
-            may_be = [each.use for each in filaments if each.may_use(place, one.began)]
+            may_be = [each.use for each in sources if each.may_use(place, one.began)]
             found.append(_in_slot(_common(may_be, place), (), one, stretch, slots, stock))
 
-    return _with_slot_uncertainty(found, filaments, stretch, rows, by_id, answered)
+    return _with_slot_uncertainty(found, sources, stretch, rows, by_id, answered)
 
 
 def _with_slot_uncertainty(

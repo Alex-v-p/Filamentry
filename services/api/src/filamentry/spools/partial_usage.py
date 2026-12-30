@@ -168,7 +168,11 @@ def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     spool = edit.spool_id if "spool_id" in fields else base.spool_id
     changed_spool = spool != base.spool_id
     grams = edit.grams if "grams" in fields else base.grams
-    placed = on_other_spool(base, spool, is_unclear=False) if changed_spool else base
+    # Changing the spool is not a new log. An existing unsplit total is
+    # still unsplit unless this edit supplies a new answer.
+    placed = (
+        on_other_spool(base, spool, is_unclear=base.part_after_unknown) if changed_spool else base
+    )
     after, unknown = placed.after_weigh_in_g, placed.part_after_unknown
     if placed.is_at_least and grams is not None:
         # A total replaces the provisional minimum. It says nothing about a split.

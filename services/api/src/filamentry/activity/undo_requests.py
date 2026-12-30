@@ -21,12 +21,15 @@ from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 def preview_undo(session: Session, registry: UndoRegistry, event_id: UUID) -> UndoEffect:
     """What undoing this entry would do, or the refusal. Nothing of it stays."""
     with _newer_values_in_words(session, registry, event_id):
-        handler = _handler_of(session, registry, event_id)
         # A handler may try it for real, so whatever it wrote is taken back here.
         savepoint = session.begin_nested()
 
         try:
-            return handler.preview(session, event_id)
+            if registry.print_undos and registry.preview_print_undo:
+                step = registry.print_undos(session, [event_id]).get(event_id)
+                if step:
+                    return registry.preview_print_undo(session, step)
+            return _handler_of(session, registry, event_id).preview(session, event_id)
         finally:
             savepoint.rollback()
 

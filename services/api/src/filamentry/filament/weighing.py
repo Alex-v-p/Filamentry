@@ -462,6 +462,21 @@ class _Weighing:
             if hold.print_id is not None:
                 per_print.setdefault(hold.print_id, []).append(hold)
 
+        # A hand log with no named spool holds no stock. An explicit timing
+        # answer about it still belongs to this weighing, even across a merge.
+        seen = self._request.seen_attempt_id
+        if is_running and seen and seen not in per_print and self._request.when is not None:
+            for manual in printer.running_manual(self._session):
+                if (
+                    manual.id == seen
+                    and manual.simulated == self._details.stock.simulated
+                    and not any(
+                        line.get("spool_id")
+                        for line in (manual.waiting_result or {}).get("lines") or manual.usage_lines
+                    )
+                ):
+                    per_print[seen] = []
+                    break
         answers = printer.print_answers(self._session, per_print.keys())
         found = [
             PrintInQuestion(
@@ -469,9 +484,8 @@ class _Weighing:
                 name=answer.name,
                 started_at=answer.started_at,
                 is_certain=any(hold.is_certain for hold in per_print[print_id]),
-                has_estimate=all(
-                    hold.held_as is not HeldAs.WHOLE_SPOOL for hold in per_print[print_id]
-                ),
+                has_estimate=bool(per_print[print_id])
+                and all(hold.held_as is not HeldAs.WHOLE_SPOOL for hold in per_print[print_id]),
                 can_have_ended=is_running and not answer.status_is_fresh,
                 result_known=answer.result_known,
                 same_print_open=answer.same_print_open,

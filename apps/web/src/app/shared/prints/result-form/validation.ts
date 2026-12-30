@@ -79,7 +79,7 @@ export function problemsOf(
       problems.lines[line.key] = problem;
     } else if (
       line.leftOut &&
-      !(line.retainedTotal && !line.leftOut.after && line.canKeepSavedTotal) &&
+      !(line.retainedTotal && !line.leftOut.after && line.canKeepTotal) &&
       !line.grams.trim() &&
       !line.isUnknown
     ) {

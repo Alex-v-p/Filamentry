@@ -7,7 +7,8 @@ spool, or an unknown one, in its slot; that opens a line, and holds what it may 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from filamentry.spools.forms_shown import is_gap_answered
+from filamentry.spools.contracts import SlotKind
+from filamentry.spools.forms_shown import is_gap_answered, slot_line_ids, uncertain_line_ids
 from filamentry.spools.logged_uses import Filament
 from filamentry.spools.models import AttemptUsage, SettlementLine
 from filamentry.spools.print_contracts import PrintUse
@@ -27,10 +28,14 @@ class OpenUse:
     is_unknown_use: bool = False
 
 
-def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
+def open_uses(
+    rows: PrintRows, attempt: AttemptUsage, *, for_measurement: bool = False
+) -> list[OpenUse]:
     """The spools it holds beside those of its confirmed lines."""
     reported = uses_of(attempt)
-    if attempt.is_removed or any(use.unassigned_manual for use in reported):
+    if attempt.is_removed or (
+        not for_measurement and any(use.unassigned_manual for use in reported)
+    ):
         return []
 
     lines = rows.lines.get(attempt.attempt_id, [])
@@ -56,10 +61,12 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
     found = rows.filaments_of(attempt)
     certain = [spool for _, of_use in found for spool in of_use.spools]
     known = {spool.spool_id for spool in certain}
+    holder_gap = manual and _named_holder_gap(rows, attempt)
     possible = [
         spool
         for use, of_use in found
         if of_use.has_gap
+        and (not manual or use.slot_kind is not None or (holder_gap and use.channel is None))
         for spool in possible_spools(
             use, stretch, slots, stock, besides=known, began_at=of_use.gap_began_at
         )
@@ -67,6 +74,24 @@ def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
 
     covered = {key for use in rows.uses_of(attempt) for key in use.covered_by_other}
     return [OpenUse(spool) for spool in (*certain, *possible) if spool.spool_id not in covered]
+
+
+def _named_holder_gap(rows: PrintRows, attempt: AttemptUsage) -> bool:
+    """An unnumbered line may answer for a real gap beside a named holder spool.
+
+    In particular, applying a weighing or restoring a confirmation can leave no
+    saved form. Check the physical holder, not just the missing channel.
+    """
+    named = {use.chosen_spool_id for use in uses_of(attempt) if use.chosen_spool_id}
+    if not named:
+        return False
+    holder = certain_spools(
+        PrintUse(slot_kind=SlotKind.EXTERNAL),
+        stretch_of(attempt),
+        rows.slots_of(attempt),
+        rows.stock_for(attempt),
+    )
+    return holder.has_gap and any(spool.spool_id in named for spool in holder.spools)
 
 
 def names_its_spool(attempt: AttemptUsage, use: PrintUse) -> bool:
@@ -152,8 +177,28 @@ def _for_unknown_spools(
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     unknown = open_gaps(rows, attempt)
 
+    # A missing answer about a real slot change is evidence about the named
+    # spool's slot. A separate anonymous hand-entered line supplies no such evidence.
+    settlements = rows.settlements.get(attempt.attempt_id, [])
+    slot_lines = slot_line_ids(settlements) | uncertain_line_ids(settlements)
+    manual = any(use.known_when_named is not None for use in uses_of(attempt))
     for line in lines:
         if line.spool_id is None and line.grams != 0:
+            if (
+                manual
+                and line.id not in slot_lines
+                and not (line.channel is None and _named_holder_gap(rows, attempt))
+                and not any(
+                    place["slot_kind"] is not None
+                    and place["channel"] == line.channel
+                    and place["spool_id"] is None
+                    and not place["is_answered"]
+                    for row in settlements
+                    for form in row.forms_shown
+                    for place in form
+                )
+            ):
+                continue
             # Without the slot of this line, it may be any of the filaments.
             of_line = [
                 (use, of_use)

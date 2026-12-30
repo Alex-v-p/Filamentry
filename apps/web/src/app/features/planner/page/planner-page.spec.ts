@@ -258,6 +258,38 @@ describe('PlannerPage', () => {
     http.expectNone('/api/v1/planner/previews');
   });
 
+  it('sends the displayed choice and channel in one Started tap before the draft loads', async () => {
+    const { forecast } = makeQuickFixtures();
+    const run = forecast.next_run_id!;
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/planner/plates/' + run + '/spools').flush({
+      groups: [
+        {
+          channel: 3,
+          choices: [
+            { is_planned: true, spool: { spool_id: 'b', label: 'Black B' } },
+            { is_chosen: true, spool: { spool_id: 'a', label: 'Black A' } },
+          ],
+        },
+      ],
+      plates: [{ run_id: run, plate_id: 'p', name: 'Clip', number: '01' }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(text()).toContain('Black A');
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    buttons.find((one) => one.textContent?.trim() === 'Started')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(port.calls).toHaveLength(1);
+    expect(port.calls[0]).toMatchObject({
+      action: 'started',
+      input: { displayed: { ids: ['a'], channels: [3], spools: ['Black A'] } },
+    });
+  });
+
   it('keeps an all-waiting queue actionable without inventing time, grams or a start', async () => {
     const { forecast } = makeQuickFixtures();
     const [row] = forecast.rows;

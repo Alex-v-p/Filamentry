@@ -278,6 +278,7 @@ def settle_now(
         spools,
         books_again=settlement.books_again,
         allow_unsplit=settlement.quick is not None,
+        count_at_log=settlement.count_at_log,
         replaced=replaced,
     )
 
@@ -469,6 +470,7 @@ def _add_lines(
     *,
     books_again: bool,
     allow_unsplit: bool,
+    count_at_log: bool,
     replaced: Sequence[SettlementLine],
 ) -> None:
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
@@ -503,6 +505,19 @@ def _add_lines(
                     for entry in entries_of(session, [original.id])
                 ),
             )
+        elif (
+            spool_id is not None
+            and count_at_log
+            and usage.grams is not None
+            and not usage.part_after_unknown
+            and usage.after_weigh_in_g is None
+        ):
+            # Only the debit is ordered here. The physical start remains unknown,
+            # so an earlier swap can still bring a second spool into this print.
+            logged = attempt.effective_at
+            assert logged is not None  # noqa: S101 - set before booking
+            entries = (PlacedUsage(usage.grams, logged, logged),) if usage.grams else ()
+            placed = PlacedLine(logged, None, entries)
         elif spool_id is not None:
             if (
                 allow_unsplit

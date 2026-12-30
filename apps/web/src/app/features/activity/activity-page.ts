@@ -13,7 +13,6 @@ import {
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { SavedMessages } from '../../shared/prints/result-form/saved-messages';
 import { ApiClient } from '../../core/api/api-client';
 import { createResource } from '../../core/data/resource';
 import { urlFilters } from '../../core/data/url-filters';
@@ -256,7 +255,6 @@ export class ActivityPage {
 
   protected readonly narrowed = computed(() => isFiltered(this.view()));
 
-  private readonly prints = inject(SavedMessages);
   protected readonly showSignIns = signal(false);
   protected readonly hasSignIns = computed(() =>
     this.feed
@@ -543,12 +541,6 @@ export class ActivityPage {
   }
 
   protected undo({ entry, button }: UndoAsked): void {
-    if (typeof entry.facts['print_undo_id'] === 'string') {
-      void this.prints
-        .undo(entry.target_label ?? 'this print', entry.facts['print_undo_id'])
-        .then(() => this.readStates());
-      return;
-    }
     this.askedUndo = entry.id;
 
     // A tag that AI added by itself is taken back at once (D9, board F12.20).

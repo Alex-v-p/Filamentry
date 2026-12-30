@@ -392,11 +392,7 @@ class _SpoolSearch:
             return PrintFilament(channel, tuple(used), estimate_g=None)
 
         # 0 g on an unknown spool means that there was no other spool.
-        if grams == 0 or (
-            is_by_hand(self._attempt)
-            and not besides
-            and not any(one.get("spool_id") for one in self._attempt.usage_lines)
-        ):
+        if grams == 0 or is_by_hand(self._attempt):
             return None
 
         slot = _UNKNOWN_SLOT if channel is None else _Slot(SlotKind.FEEDER, channel)

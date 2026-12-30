@@ -151,8 +151,11 @@ export function logRequest(
   if (isStillPrinting) {
     request.status = 'started';
     const seen = context.startAsShown;
-    if (request.planned_run_id && seen?.ids?.length) {
-      request.lines = seen.ids.map((id, index) => ({
+    if (request.planned_run_id && seen && (seen.ids?.length || seen.spools?.length === 0)) {
+      // An actionable card can also explicitly show “Spool unknown”. A
+      // suggestion returned after the tap is not the spool the owner saw.
+      const ids = seen.ids?.length ? seen.ids : [''];
+      request.lines = ids.map((id, index) => ({
         spool_id: id || null,
         channel: seen.channels?.[index] ?? null,
         grams: null,

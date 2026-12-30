@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
+    OWNER,
     ActivityEntry,
     ActivityEvent,
     Actor,
@@ -21,10 +22,10 @@ from filamentry.activity.contracts import (
     Sentence,
     UndoAvailability,
 )
-from filamentry.activity.sentences import moment
+from filamentry.activity.sentences import amount, moment
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
-from filamentry.core.undo import UndoRegistry
+from filamentry.core.undo import UndoEffect, UndoRegistry
 from filamentry.printer import (
     alerting,
     completion,
@@ -64,6 +65,48 @@ _OF_THE_END = ("state", "ended_after", "ended_by", "observed_job_id")
 
 def register(registry: UndoRegistry) -> None:
     registry.print_undos = _available_steps
+    registry.preview_print_undo = _preview
+
+
+def _piece_counts(prints: Sequence[Snapshot]) -> tuple[int, int]:
+    contents = [row for snapshot in prints for row in snapshot["contents"]]
+    return (sum(row["good"] or 0 for row in contents), sum(row["failed"] or 0 for row in contents))
+
+
+def _preview(session: Session, step_id: UUID) -> UndoEffect:
+    """Activity owns the rollback. Run the same guarded undo, including later weighings."""
+    step = session.get_one(UndoStep, step_id)
+    current = _piece_counts(list(step.after["prints"].values()))
+    restored = _piece_counts(step.before)
+    words = [
+        "Remove this print."
+        if step.kind == UndoKind.LOGGED
+        else "Restore the previous print answers."
+    ]
+    for count, back, kind in zip(current, restored, ("good", "failed"), strict=True):
+        if count != back:
+            change = back - count
+            verb = "Add" if change > 0 else "Remove"
+            unit = "piece" if abs(change) == 1 else "pieces"
+            words.append(f"{verb} {abs(change)} {kind} {unit}.")
+    before = spools.free_filament(session)
+    stock = {one.spool_id: one for one in spools.list_stock(session)}
+    undo(session, OWNER, step_id)
+    session.flush()
+    after = spools.free_filament(session, before)
+    for spool_id, was in before.items():
+        now = after[spool_id]
+        label = stock[spool_id].label
+        if (now.net_g, now.is_upper_bound) != (was.net_g, was.is_upper_bound):
+            if now.net_g is None:
+                words.append(f"{label} goes back to an unknown amount.")
+            else:
+                qualifier = "at most " if now.is_upper_bound else ""
+                words.append(f"{label} goes back to {qualifier}{amount(now.net_g)}.")
+        if now.listed_g != was.listed_g or (now.free_g != was.free_g and now.net_g == was.net_g):
+            free = "unknown" if now.free_g is None else amount(now.free_g)
+            words.append(f"{label} will have {amount(now.listed_g)} reserved. {free} free.")
+    return UndoEffect(None, {}, {"detail": " ".join(words)})
 
 
 def _available_steps(session: Session, events: Collection[UUID]) -> dict[UUID, UUID]:
@@ -322,7 +365,8 @@ def _book_as_before(
             Settlement(
                 attempt_id=attempt.id,
                 planned_run_id=attempt.planned_run_id,
-                times=filament_use.settlement_times(attempt, lines),
+                times=filament_use.times_of(attempt),
+                count_at_log=filament_use.counted_now(attempt),
                 lines=start_estimates.with_estimates(session, attempt, lines),
                 request_key=f"{attempt.id}:booked-again:{undo_id}",
                 simulated=attempt.simulated,

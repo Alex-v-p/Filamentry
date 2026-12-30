@@ -347,7 +347,8 @@ def test_what_saves_nothing_leaves_everything_held(
     print_id = case.made()
     asked = case.asks(print_id)
     assert asked == ((origin, place) != ("by hand", "slots"))
-    assert workshop.is_held_whole("Black C")
+    # Phone decision 1: "A print logged by hand without a spool holds NO spool."
+    assert workshop.is_held_whole("Black C") == (origin == "observed")
 
     assert workshop.accept(*workshop.waiting()["needs_number"])["accepted"] == []
     saved = case.confirm(print_id)
@@ -355,7 +356,8 @@ def test_what_saves_nothing_leaves_everything_held(
 
     assert workshop.get(print_id)["usage_lines"] == []
     assert case.asks(print_id) == asked
-    assert workshop.is_held_whole("Black C")
+    # Phone decision 1: "A print logged by hand without a spool holds NO spool."
+    assert workshop.is_held_whole("Black C") == (origin == "observed")
     case.check_complete(print_id, is_complete=False)
 
 
@@ -369,4 +371,5 @@ def test_a_weighing_says_nothing_about_a_logged_print_from_an_unknown_slot(
         weighed(case)
 
     assert refused.value.code == "print_not_measured"
-    assert workshop.is_held_whole("Black C")
+    # Phone decision 1: "A print logged by hand without a spool holds NO spool."
+    assert not workshop.is_held_whole("Black C")

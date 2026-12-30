@@ -20,9 +20,10 @@ const OFF_TEXT = 'Off. For one print at a time.';
 @Component({
   selector: 'app-saved-prints',
   imports: [LoadContent, LoadSkeleton, LoadState, RouterLink],
-  host: { class: 'col g16', '[id]': 'links.saveRow' },
+  host: { class: 'col g16' },
   template: `
     <app-load-state
+      [id]="links.saveRow"
       variant="part"
       [resource]="saved"
       failedTitle="Didn’t load"

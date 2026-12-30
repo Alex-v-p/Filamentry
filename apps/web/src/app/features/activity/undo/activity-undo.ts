@@ -3,7 +3,8 @@
  * is, the same entry is never sent again.
  */
 import { Injectable, inject, signal } from '@angular/core';
-import { of } from 'rxjs';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
+import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { PendingSaves } from '../../../core/saves/pending-saves';
@@ -25,6 +26,7 @@ export interface Undone {
 export class ActivityUndo {
   private readonly api = inject(ApiClient);
 
+  private readonly prints = inject(SavedMessages);
   private readonly pending = inject(PendingSaves);
 
   private readonly unanswered = new Map<string, UndoSave>();
@@ -43,7 +45,7 @@ export class ActivityUndo {
     return this.unanswered.get(eventId) ?? null;
   }
 
-  start(eventId: string): UndoSave {
+  start(eventId: string, printStep?: string): UndoSave {
     const waiting = this.unanswered.get(eventId);
 
     if (waiting) {
@@ -52,11 +54,16 @@ export class ActivityUndo {
 
     const save = this.pending.start<UndoneEntry | null>({
       send: (idempotencyKey) =>
-        this.api.post('/api/v1/activity/{event_id}/undo', {
-          path: { event_id: eventId },
-          idempotencyKey,
-        }),
-      readSaved: (result) => of(typeof result?.['event_id'] === 'string' ? asUndone(result) : null),
+        printStep
+          ? this.api
+              .post('/api/v1/printer/undo', { body: { undo_id: printStep }, idempotencyKey })
+              .pipe(map(() => null))
+          : this.api.post('/api/v1/activity/{event_id}/undo', {
+              path: { event_id: eventId },
+              idempotencyKey,
+            }),
+      readSaved: (result) =>
+        of(!printStep && typeof result?.['event_id'] === 'string' ? asUndone(result) : null),
     });
 
     this.unanswered.set(eventId, save);
@@ -65,6 +72,7 @@ export class ActivityUndo {
       this.unanswered.delete(eventId);
 
       if (end.kind === 'done') {
+        if (printStep) this.prints.undone(printStep);
         this.latest.set({ undone: eventId, added: end.saved?.event_id ?? null });
       }
     });

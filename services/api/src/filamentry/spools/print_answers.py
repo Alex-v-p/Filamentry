@@ -147,7 +147,7 @@ def _on_each_spool(session: Session, attempt_id: UUID) -> dict[UUID, PrintOnSpoo
     }
     began |= {
         use.spool.spool_id: use.spool.began_at
-        for use in open_uses(rows, attempt)
+        for use in open_uses(rows, attempt, for_measurement=True)
         if use.spool.is_certain
     }
 

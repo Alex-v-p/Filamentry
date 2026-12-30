@@ -68,6 +68,27 @@ def prints_on_spool(
             on_spool = _not_confirmed(attempt, found, reserved, spare_of_print)
             if attempt.is_settled and not on_spool.is_certain and not rows.before_quick(attempt):
                 on_spool = replace(on_spool, unallocated=True)
+        elif (
+            not attempt.is_settled
+            and attempt.reported_ended_by is None
+            and any(
+                reading.during_attempt_id == attempt.attempt_id
+                and reading.why_not_counted is NotCountedReason.ORDER_UNKNOWN
+                for reading in readings.uncounted
+            )
+        ):
+            # An explicit weighing answer identifies this spool independently of
+            # any reservation. Never spread its uncertainty to unnamed spools.
+            on_spool = PrintOnSpool(
+                print_id=attempt.attempt_id,
+                label=attempt.label,
+                merged_ids=merged_records(attempt),
+                later_part_ids=later_parts(attempt),
+                began_at=attempt.reported_started_at,
+                seen_running_until=last_seen_running(attempt),
+                ended_by=None,
+                is_certain=False,
+            )
         else:
             continue
 

@@ -368,3 +368,28 @@ it('keeps entered use ahead of a later measurement and clears an inherited failu
   expect(lineState(estimated, {}, 'failed').grams).toBe('');
   expect(lineState(estimated, {}, 'good').grams).toBe('12.345');
 });
+
+it.each(['0', '6', null])('keeps a saved split (%s) ahead of the untimed default', (after) => {
+  const question = { ...weighed, counted_after: true };
+  const old = source(
+    { question },
+    { ...SAVED_AFTER_ONLY, after_weigh_in_g: after, part_after_unknown: after === null },
+    AT_18_40,
+  );
+  const state = lineState(old, {}, 'good', question);
+  expect(state.countedAfter).toBeUndefined();
+  expect(usageLine(state, old)).toMatchObject({ part_after_unknown: after === null });
+  const sent = usageLine(state, old).after_weigh_in_g;
+  expect(sent == null ? null : Number(sent)).toBe(after === null ? null : Number(after));
+});
+
+it('retains the slicer provenance when only the after-weighing amount is blank', () => {
+  const saved = { ...SAVED_AFTER_ONLY, after_weigh_in_g: null, provenance: 'slicer' as const };
+  const old = source({}, saved, AT_18_40);
+  const state = lineState(old, {}, 'good', weighed, false, 'no');
+  expect(usageLine(state, old)).toMatchObject({
+    grams: '18',
+    part_after_unknown: true,
+    provenance: 'slicer',
+  });
+});

@@ -1,6 +1,6 @@
 """Serialize fixture prints as 0c8fa100 did, before running the upgrade, never on readback."""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from filamentry.printer.models import Attempt
@@ -11,10 +11,17 @@ def store_pushed_ledger(session: Session) -> None:
     """Quick rules: "an update changes no shown amount". Seed without post-0013 evidence."""
     session.flush()
     for attempt in session.scalars(select(Attempt)):
-        attempt.usage_lines = [
+        # Installing fixture JSON isn't an edit. In particular it must not
+        # advance the attempt version returned on an idempotent replay.
+        lines = [
             {key: value for key, value in line.items() if key != "line_id"}
             for line in attempt.usage_lines
         ]
+        session.execute(
+            update(Attempt)
+            .where(Attempt.id == attempt.id)
+            .values(usage_lines=lines, updated_at=attempt.updated_at)
+        )
     for usage in session.scalars(select(AttemptUsage)):
         if usage.uses:
             usage.uses = [

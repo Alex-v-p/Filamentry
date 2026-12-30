@@ -249,3 +249,174 @@ def test_independent_log_suggests_the_reservation_without_claiming_the_copy(
     phone.spools["Black B"] = other
     assert phone.net("Black B") == 76
     assert phone.free("Black B").reserved_g == 29
+
+
+@pytest.mark.parametrize(("after", "left"), [("0", 100), ("3", 97), (None, 100)])
+def test_saved_answer_beats_the_logging_default(
+    phone: Workshop, after: str | None, left: int
+) -> None:
+    saved = phone.log(
+        lines=[
+            phone.line("Black A", "12", after_weigh_in_g=after, part_after_unknown=after is None)
+        ]
+    )
+    [line] = phone.form(saved["id"])["lines"]
+    assert not line["question"]["counted_after"]
+    changed = phone.confirm(
+        saved["id"], patch=True, lines=[{"line_id": line["line_id"], "grams": "13"}]
+    )
+    [usage] = changed["usage_lines"]
+    assert usage["after_weigh_in_g"] == after
+    assert usage["part_after_unknown"] == (after is None)
+    assert phone.net("Black A") == left
+    assert phone.free("Black A").is_upper_bound == (after is None)
+
+
+def test_each_line_orders_its_own_debit_and_undo(workshop: Workshop) -> None:
+    saved = workshop.log(
+        lines=[
+            workshop.line("Black A", "12", after_weigh_in_g="3"),
+            workshop.line("Black C", "9", channel=2),
+        ]
+    )
+    assert (workshop.net("Black A"), workshop.net("Black C")) == (180, 167)
+    by_name = {
+        line["spool"]["label"]: line
+        for line in workshop.form(saved["id"])["lines"]
+        if line["spool"]
+    }
+    assert not by_name["Black A"]["question"]["counted_after"]
+    assert by_name["Black C"]["question"]["counted_after"]
+    changed = workshop.confirm(
+        saved["id"], patch=True, lines=[{"line_id": by_name["Black C"]["line_id"], "grams": "11"}]
+    )
+    assert workshop.net("Black C") == 165
+    assert workshop.undo(changed["undo_id"]).is_success
+    assert (workshop.net("Black A"), workshop.net("Black C")) == (180, 167)
+
+
+def test_logging_now_does_not_invent_a_start_for_later_swaps(workshop: Workshop) -> None:
+    from uuid import UUID
+
+    saved = workshop.log(
+        printer_id=str(workshop.printer_id), lines=[workshop.line("Black A", "9", channel=None)]
+    )
+    assert workshop.net("Black A") == 174
+    workshop.swap(1, "Black C", "18:10")
+    workshop.read_usage_again(UUID(saved["id"]))
+    assert workshop.is_held_whole("Black C")
+    assert workshop.net("Black A") == 174
+    assert saved["id"] in workshop.to_confirm()
+
+
+def test_assigning_one_line_does_not_hold_spools_for_another(workshop: Workshop) -> None:
+    before = workshop.free("Black C")
+    saved = workshop.log(
+        lines=[workshop.line(None, "9", channel=None), workshop.line(None, "4", channel=None)]
+    )
+    first, second = workshop.form(saved["id"])["saved"]["lines"]
+    changed = workshop.confirm(
+        saved["id"],
+        patch=True,
+        lines=[{"line_id": first["line_id"], "spool_id": str(workshop.spools["Black A"])}],
+    )
+    assert len(changed["usage_lines"]) == 2
+    assert {line["line_id"]: line["grams"] for line in changed["usage_lines"]} == {
+        first["line_id"]: "9",
+        second["line_id"]: "4",
+    }
+    assert workshop.net("Black A") == 174
+    assert workshop.free("Black C") == before
+    from filamentry.printer import service as printer
+
+    with workshop.factory() as session:
+        for record in printer.unsettled_prints(session):
+            for filament in record.filaments:
+                assert all(
+                    spool.spool_id == workshop.spools["Black A"] for spool in filament.spools
+                )
+
+
+def test_same_colour_needs_keep_one_physical_choice_and_two_estimates(phone: Workshop) -> None:
+    from tests.test_printer_results_support import key
+
+    phone.model("Clip")
+    phone.swap(1, None, "12:00")
+    plate = phone.client.post(
+        "/api/v1/imports/plates",
+        json={
+            "model_id": str(phone.models["Clip"]),
+            "name": "Pair",
+            "slicer_plate_id": "01",
+            "contents": [{"revision_id": str(phone.revisions["Clip"]), "copies": 1}],
+            "channels": [
+                {"channel": n, "material": "PETG", "colour_name": "Black", "grams": g}
+                for n, g in ((1, "2.1"), (2, "5.9"))
+            ],
+        },
+        headers=key(),
+    )
+    assert plate.status_code == 201, plate.text
+    plate_id = plate.json()["plate_id"]
+    response = phone.client.post(
+        ATTEMPTS + "/draft-form", json={"plate_id": plate_id, "result": "good"}
+    )
+    assert response.is_success, response.text
+    lines = response.json()["lines"]
+    keys = [(line["spool"]["spool_id"], line["channel"]) for line in lines if line["spool"]]
+    assert len(keys) == len(set(keys)) == 1
+    assert [Decimal(line["estimate_g"]) for line in lines] == [Decimal("2.1"), Decimal("5.9")]
+    saved = phone.log(
+        plate_id=plate_id,
+        lines=[
+            {
+                "channel": r["channel"],
+                "spool_id": (r["spool"] or {}).get("spool_id"),
+                "grams": r["estimate_g"],
+                "provenance": r["provenance"],
+            }
+            for r in lines
+        ],
+    )
+    assert len(saved["usage_lines"]) == 2
+    assert phone.net("Black A") == Decimal("97.9")
+
+
+def test_activity_previews_the_real_print_undo_without_booking_it(phone: Workshop) -> None:
+    plate = clip(phone)
+    saved = phone.log(plate_id=str(plate), lines=[phone.line("Black A", "12")])
+
+    def preview(event: str, expected: str) -> str:
+        response = phone.client.get("/api/v1/activity/" + event + "/undo")
+        assert response.is_success, response.text
+        detail = str(response.json()["facts"]["detail"])
+        assert expected in detail
+        return detail
+
+    before = phone.everything()
+    assert "4 good pieces" in preview(saved["event_id"], "Black A goes back to 100 g")
+    assert phone.everything() == before
+    assert phone.net("Black A") == 88
+    corrected = phone.confirm(saved["id"], patch=True, lines=[phone.line("Black A", "18")])
+    preview(corrected["event_id"], "Black A goes back to 88 g")
+    assert phone.net("Black A") == 82
+    assert phone.client.get("/api/v1/activity/" + saved["event_id"] + "/undo").status_code == 409
+    assert phone.undo(corrected["undo_id"]).is_success
+    assert phone.net("Black A") == 88
+
+
+def test_an_anonymous_line_is_not_evidence_for_a_swap_in_another_slot(workshop: Workshop) -> None:
+    from uuid import UUID
+
+    saved = workshop.log(
+        printer_id=str(workshop.printer_id),
+        started_at="18:01",
+        ended_at="18:40",
+        lines=[workshop.line("Black A", "9", channel=None), workshop.line(None, "4", channel=None)],
+    )
+    before = workshop.free("Black C")
+    assert not workshop.is_held_whole("Black C")
+    workshop.swap(2, "Black C", "18:10")
+    workshop.read_usage_again(UUID(saved["id"]))
+    assert workshop.free("Black C") == before
+    assert workshop.net("Black A") == 174

@@ -383,7 +383,8 @@ def test_a_logged_print_without_a_result_holds_both_spools(session: Session, sta
 
     put(scene, 1, "Black A", None)
 
-    assert new_plates(scene, "Black A") == new_plates(scene, "Black C") == 0
+    # Phone decision 1: "A print logged by hand without a spool holds NO spool."
+    assert (new_plates(scene, "Black A"), new_plates(scene, "Black C")) == (192, 176)
     assert waits(scene, print_)
 
 

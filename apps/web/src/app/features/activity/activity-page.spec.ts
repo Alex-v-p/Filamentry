@@ -64,7 +64,8 @@ describe('the Activity page', () => {
   }
 
   it.each(['attempt.logged', 'attempt.corrected'])(
-    'one Undo tap uses the current print step of %s and sign-ins stay behind a filter',
+    // Final phone decision 9: "Undo of a print in Activity asks once with its effects".
+    'two Undo taps preview and use the current print step of %s and sign-ins stay behind a filter',
     async (action) => {
       const { answer, page, button, harness } = await open('/activity');
       const login = entry({
@@ -73,15 +74,40 @@ describe('the Activity page', () => {
         sentence: [{ type: 'text', text: 'Signed in' }],
       });
       const print = entry({
+        id: 'print-event',
         action,
         facts: { print_undo_id: 'step' },
         undo: undo({ availability: 'impossible', reason: 'not_offered' }),
       });
       await answer(DAYS, daysAnswer([group([login]), group([print])]));
       expect(page().textContent).not.toContain('Signed in');
+      const http = TestBed.inject(HttpTestingController);
       button('Undo')!.click();
+      harness.detectChanges();
+      http.expectNone('/api/v1/printer/undo');
+      await answer('/api/v1/activity/print-event/undo', {
+        changes: {},
+        facts: { detail: 'Black A goes back to 148 g.' },
+      });
+      const confirm = await vi.waitFor(() => {
+        harness.detectChanges();
+        const dialog = document.querySelector('app-undo-dialog')!;
+        expect(dialog.textContent).toContain('Black A goes back to 148 g.');
+        const button = [...dialog.querySelectorAll('button')].find(
+          (b) => b.textContent?.trim() === 'Undo',
+        );
+        expect(button).toBeDefined();
+        return button!;
+      });
+      http.expectNone('/api/v1/printer/undo');
+      confirm.click();
       const back = await answer('/api/v1/printer/undo', {});
       expect(back.body).toEqual({ undo_id: 'step' });
+      await answer(DAYS, daysAnswer([group([login]), group([{ ...print, facts: {} }])]));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(button('Undo')).toBeUndefined();
+      });
       button('Show sign-ins')!.click();
       harness.detectChanges();
       expect(page().textContent).toContain('Signed in');

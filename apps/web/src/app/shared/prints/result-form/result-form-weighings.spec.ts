@@ -510,3 +510,54 @@ it('restores the typed part after No, Yes, No in three taps', async () => {
   await settle();
   expect(gramsField().value).toBe('6');
 });
+
+it('Change, enter 13 g and Save change keep an earlier zero after weighing in two taps', async () => {
+  const saved = loggedWithAnswer.saved!;
+  await open(
+    { use: 'change', printId: 'print' },
+    {
+      ...loggedWithAnswer,
+      end: endUnseen,
+      lines: [{ ...line, question: { ...question(AT_18_12), counted_after: true } }],
+      saved: { ...saved, lines: [{ ...saved.lines[0], grams: '12', after_weigh_in_g: '0' }] },
+    },
+    { ...byHand, started_at: null, ended_after: null },
+  );
+  await type('13');
+  await answerPreviews();
+  await press('Save change');
+  await answerPreviews();
+  const [change] = saves();
+  expect(change.request.body.lines[0]).toMatchObject({
+    grams: '13.00',
+    after_weigh_in_g: '0',
+    part_after_unknown: false,
+  });
+});
+
+it('allows a typed whole total when an entered end time selects No in two taps', async () => {
+  await open(
+    { use: 'change', printId: 'print' },
+    {
+      ...loggedWithAnswer,
+      lines: [{ ...line, question: null }],
+      saved: {
+        ...loggedWithAnswer.saved!,
+        lines: [{ ...loggedWithAnswer.saved!.lines[0], after_weigh_in_g: null }],
+      },
+    },
+    byHand,
+  );
+  await type('13');
+  await endAt('19:00');
+  await answerAsLedger({ 'black-a': AT_18_50 });
+  expect(radios()[1].checked).toBe(true);
+  await press('Save change');
+  await answerAsLedger({ 'black-a': AT_18_50 });
+  const [change] = saves();
+  expect(change.request.body.lines[0]).toMatchObject({
+    grams: '13.00',
+    part_after_unknown: true,
+    after_weigh_in_g: null,
+  });
+});

@@ -1,4 +1,4 @@
-import { cardFacts } from '../../shared/prints/result-form/card-facts';
+import { cardFacts, displayedSpools } from '../../shared/prints/result-form/card-facts';
 import { ResultReceipt } from '../../shared/prints/result-form/result-receipt';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
@@ -235,12 +235,24 @@ export class LibraryStart {
     const plate = planned?.planned_run_id === runId ? planned : null;
     const facts = this.nextFacts.data();
     const detail = facts?.plate.run_id === runId ? facts : null;
-    const labels = plate
-      ? plate.lines.flatMap((line) => (line.spool_label ? [line.spool_label] : []))
-      : detail?.spools.filter((line) => line.is_planned).map((line) => line.spool.label);
+    const fallback = displayedSpools(
+      plate
+        ? plate.lines.map((line) => ({
+            id: line.spool_id ?? '',
+            label: line.spool_label ?? '',
+            channel: line.channel,
+          }))
+        : (detail?.spools
+            .filter((line) => line.is_planned)
+            .map((line) => ({
+              id: line.spool.spool_id,
+              label: line.spool.label,
+              channel: line.channel,
+            })) ?? []),
+    );
     const snapshot = this.plateFacts.data();
     const seen = snapshot?.run === runId ? snapshot : null;
-    const spools = seen ? seen.displayed.spools.filter(Boolean) : [...new Set(labels)];
+    const spools = (seen?.displayed ?? fallback).spools.filter(Boolean);
     const amount = seen ? seen.displayed.grams : row?.estimate_g;
     const pieces = (row as ForecastRow | undefined)?.pieces;
     const duration = formatDuration(row?.duration_s ?? detail?.duration_s);
@@ -257,7 +269,7 @@ export class LibraryStart {
       demo: row?.is_demo ?? plate?.is_demo ?? detail?.plate.is_demo ?? false,
       basis: seen?.basis,
       displayed: seen?.displayed ?? {
-        spools,
+        ...fallback,
         grams: row?.estimate_g,
         ...(pieces == null ? {} : { pieces }),
       },

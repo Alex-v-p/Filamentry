@@ -41,13 +41,15 @@ export class SavedMessages {
       notDone: 'Couldn’t undo this.',
       send: (idempotencyKey) =>
         this.api.post('/api/v1/printer/undo', { body: { undo_id: undoId }, idempotencyKey }),
-      done: () => {
-        if (this.lastSaved()?.undo_id === undoId) {
-          this.receipt.set(null);
-          this.savedPrint.set(null);
-        }
-        this.revision.update((count) => count + 1);
-      },
+      done: () => this.undone(undoId),
     });
+  }
+
+  undone(undoId: string): void {
+    if (this.lastSaved()?.undo_id === undoId) {
+      this.receipt.set(null);
+      this.savedPrint.set(null);
+    }
+    this.revision.update((count) => count + 1);
   }
 }

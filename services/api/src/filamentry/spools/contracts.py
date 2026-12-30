@@ -333,6 +333,8 @@ class Settlement:
     quick: ResultPatch | None = None
     preview_tokens: list[str] | None = None
     usage_only: bool = False
+    # Order unanswered debits at logging without changing physical slot history.
+    count_at_log: bool = False
 
 
 class LineEffect(StrEnum):
