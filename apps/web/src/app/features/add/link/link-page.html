@@ -6,137 +6,144 @@
   </p>
 </div>
 
-<!-- Not a form: the tag picker has its own, and a form inside a form would save the link. -->
-<fieldset class="col g12 min-w-0" [disabled]="waiting() !== null">
-  <label class="field">
-    <span class="lab">Web address</span>
-
-    <span class="input" [class.err]="mistake()">
-      <input
-        type="text"
-        inputmode="url"
-        autocomplete="off"
-        placeholder="https://"
-        [value]="values().link"
-        (input)="type('link', $event)"
-        (blur)="leaveLink()"
-      />
-    </span>
-
-    @if (mistake()) {
-      <span class="err-t" role="alert">{{ mistake() }}</span>
-    }
-  </label>
-
-  @if (known(); as match) {
-    <app-note kind="warn" [heading]="match.model_name + ' has this link already'">
-      <a noteAction class="btn sm pri" [routerLink]="['/models', match.model_id]">
-        Open {{ match.model_name }}
-      </a>
-    </app-note>
-  }
-
-  <label class="field">
-    <span class="lab">Name</span>
-
-    <span class="input">
-      <input type="text" maxlength="120" [value]="values().name" (input)="type('name', $event)" />
-    </span>
-  </label>
-
-  <label class="field">
-    <span class="lab">Maker</span>
-
-    <span class="input">
-      <input
-        type="text"
-        maxlength="120"
-        [value]="values().creator"
-        (input)="type('creator', $event)"
-      />
-    </span>
-  </label>
-
-  <label class="field">
-    <span class="lab">Licence</span>
-
-    <span class="input">
-      <select (change)="type('licence', $event)">
-        <option value="" [selected]="!values().licence">Not known</option>
-
-        @for (licence of licences; track licence) {
-          <option [value]="licence" [selected]="values().licence === licence">{{ licence }}</option>
-        }
-
-        <option [value]="other" [selected]="values().licence === other">Something else</option>
-      </select>
-    </span>
-  </label>
-
-  @if (values().licence === other) {
-    <label class="field">
-      <span class="lab">Which licence?</span>
+<div class="col g12" [appSubmitFeedback]="feedback">
+  <form id="save-model-link" (submit)="save('save', $event)">
+    <label class="field" appSubmitField="source_url">
+      <span class="lab">Web address</span>
 
       <span class="input">
         <input
           type="text"
-          maxlength="120"
-          [value]="values().otherLicence"
-          (input)="type('otherLicence', $event)"
+          inputmode="url"
+          autocomplete="off"
+          placeholder="https://"
+          [readOnly]="feedback.busy() || !!waiting()"
+          [value]="values().link"
+          (input)="type('link', $event)"
         />
       </span>
     </label>
+  </form>
+
+  @if (title()) {
+    <p class="s m">{{ title() }}</p>
   }
 
-  <label class="field">
-    <span class="lab">Collection</span>
-
-    <span class="input">
-      <input
-        type="text"
-        maxlength="60"
-        [value]="values().collection"
-        (input)="type('collection', $event)"
-      />
-    </span>
-  </label>
-
-  <app-tag-picker [tags]="tags()" [suggested]="[]" (changed)="tags.set($event)" />
-
-  <label class="field">
-    <span class="lab">Note</span>
-
-    <span class="input">
-      <textarea
-        rows="3"
-        maxlength="4000"
-        [value]="values().notes"
-        (input)="type('notes', $event)"
-      ></textarea>
-    </span>
-  </label>
-
-  @if (problem()) {
-    <app-note [kind]="waiting() ? 'warn' : 'bad'" [heading]="problem()" />
+  @if (known(); as match) {
+    <app-note [heading]="'Already saved as ' + match.model_name">
+      <a noteAction class="btn min-h-11" [routerLink]="['/models', match.model_id]">Open</a>
+      <button noteAction type="button" class="btn min-h-11" (click)="save('separate')">
+        Save another copy
+      </button>
+    </app-note>
   }
-</fieldset>
 
-<div class="row wrap g8">
-  <a class="btn quiet" routerLink="/add">Cancel</a>
+  <details>
+    <summary class="link flex min-h-11 items-center">Add details</summary>
 
-  @if (waiting()) {
-    <button type="button" class="btn pri" (click)="checkAgain()">Check again</button>
-  } @else if (known()) {
-    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(false)">
-      Save it again anyway
-    </button>
-  } @else {
-    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(true)">
-      Save and add another
-    </button>
+    <fieldset class="col g12 min-w-0" [disabled]="feedback.busy() || !!waiting()">
+      <label class="field" appSubmitField="name">
+        <span class="lab">Name</span>
 
-    <button type="button" class="btn pri" [disabled]="isSaving()" (click)="save(false)">
-      Save link
-    </button>
-  }
+        <span class="input">
+          <input
+            type="text"
+            maxlength="120"
+            [value]="values().name"
+            [placeholder]="title()"
+            (input)="type('name', $event)"
+          />
+        </span>
+      </label>
+
+      <label class="field">
+        <span class="lab">Maker</span>
+
+        <span class="input">
+          <input
+            type="text"
+            maxlength="120"
+            [value]="values().creator"
+            (input)="type('creator', $event)"
+          />
+        </span>
+      </label>
+
+      <label class="field">
+        <span class="lab">Licence</span>
+
+        <span class="input">
+          <select (change)="type('licence', $event)">
+            <option value="" [selected]="!values().licence">Not known</option>
+
+            @for (licence of licences; track licence) {
+              <option [value]="licence" [selected]="values().licence === licence">
+                {{ licence }}
+              </option>
+            }
+
+            <option [value]="other" [selected]="values().licence === other">Something else</option>
+          </select>
+        </span>
+      </label>
+
+      @if (values().licence === other) {
+        <label class="field">
+          <span class="lab">Which licence?</span>
+
+          <span class="input">
+            <input
+              type="text"
+              maxlength="120"
+              [value]="values().otherLicence"
+              (input)="type('otherLicence', $event)"
+            />
+          </span>
+        </label>
+      }
+
+      <label class="field">
+        <span class="lab">Collection</span>
+
+        <span class="input">
+          <input
+            type="text"
+            maxlength="60"
+            [value]="values().collection"
+            (input)="type('collection', $event)"
+          />
+        </span>
+      </label>
+
+      <app-tag-picker [tags]="tags()" [suggested]="[]" (changed)="tags.set($event)" />
+
+      <label class="field">
+        <span class="lab">Note</span>
+
+        <span class="input">
+          <textarea
+            rows="3"
+            maxlength="4000"
+            [value]="values().notes"
+            (input)="type('notes', $event)"
+          ></textarea>
+        </span>
+      </label>
+
+      <button type="button" class="btn min-h-11 self-start" (click)="save('another')">
+        Save and add another
+      </button>
+    </fieldset>
+  </details>
+
+  <app-submit-summary [feedback]="feedback" />
+
+  <div class="row wrap g8">
+    <a class="btn quiet min-h-11" routerLink="/add">Cancel</a>
+    @if (!known() && !waiting()) {
+      <button appButton kind="primary" type="submit" form="save-model-link" [saving]="isSaving()">
+        Save
+      </button>
+    }
+  </div>
 </div>

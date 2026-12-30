@@ -1,12 +1,29 @@
 /** Choose a folder (B46). It shows only names below the location; there is no field for a path. */
-import { Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChildren,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { RequestKey } from '../../../core/api/idempotency';
+import type { components } from '../../../core/api/generated/api';
 import { ApiProblem } from '../../../core/api/problem';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
+import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { Folder, TreeEntry } from '../data/folder-types';
 import { fileCount } from '../data/folder-words';
@@ -14,7 +31,15 @@ import { isInside, moveFor, visibleRows, watchedBelow } from './folder-tree';
 
 @Component({
   selector: 'app-folder-picker-page',
-  imports: [Icon, Note, RouterLink],
+  imports: [
+    Button,
+    Icon,
+    Note,
+    RouterLink,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+  ],
   templateUrl: './folder-picker-page.html',
   host: { class: 'col g16' },
 })
@@ -23,7 +48,11 @@ export class FolderPickerPage {
 
   private readonly router = inject(Router);
 
-  private readonly key = new RequestKey();
+  private readonly pending = inject(PendingSaves);
+
+  private readonly destroy = inject(DestroyRef);
+
+  protected readonly waiting = signal<TrackedSave<{ id: string }> | null>(null);
 
   protected readonly fileCount = fileCount;
 
@@ -43,9 +72,9 @@ export class FolderPickerPage {
 
   protected readonly chosen = signal<TreeEntry | null>(null);
 
-  protected readonly inner = signal<'replace' | 'keep_both'>('replace');
+  protected readonly inner = signal<'replace' | 'keep_both'>('keep_both');
 
-  protected readonly isStarting = signal(false);
+  protected readonly reviewFirst = signal(false);
 
   protected readonly rows = computed(() => visibleRows(this.children(), this.open()));
 
@@ -60,6 +89,33 @@ export class FolderPickerPage {
 
     return chosen ? watchedBelow(chosen.path, this.watched()) : [];
   });
+
+  protected readonly feedback = new SubmitFeedback({
+    revision: () => this.chosen()?.path,
+    validate: () => {
+      if (this.hasLocation() !== true) {
+        return [{ message: 'A model folder needs to be connected.' }];
+      }
+
+      if (!this.chosen()) {
+        return [{ field: 'path', message: 'Choose a folder first.' }];
+      }
+
+      return this.isInsideWatched()
+        ? [{ field: 'path', message: 'This folder is watched already. Choose another folder.' }]
+        : [];
+    },
+    submit: () => this.watch(),
+    noAnswer: () => this.waiting() !== null,
+    checkAgain: async () => {
+      const save = this.waiting();
+      if (save) {
+        await this.pending.lookUp(save);
+      }
+    },
+  });
+
+  protected readonly isSaving = this.feedback.busy;
 
   constructor() {
     void this.start();
@@ -97,6 +153,18 @@ export class FolderPickerPage {
   protected choose(index: number): void {
     this.focused.set(index);
     this.chosen.set(this.rows()[index].entry);
+    this.feedback.corrected('path');
+  }
+
+  protected chooseRoot(): void {
+    this.chosen.set({
+      path: '.',
+      name: 'Entire model folder',
+      readable_files: null,
+      has_subfolders: true,
+      is_watched: this.watched().includes('.'),
+    });
+    this.feedback.corrected('path');
   }
 
   protected onKey(event: KeyboardEvent, index: number): void {
@@ -118,40 +186,64 @@ export class FolderPickerPage {
     }
   }
 
-  protected async watch(): Promise<void> {
-    const chosen = this.chosen();
-
-    if (!chosen || this.isInsideWatched() || this.isStarting()) {
-      return;
-    }
-
+  private async watch(): Promise<void> {
+    const chosen = this.chosen()!;
+    const automatic = !this.reviewFirst();
     const body = {
       path: chosen.path,
       interval: '10m' as const,
+      include_root: chosen.path === '.',
+      automatic,
       inner_folders: this.inner(),
     };
 
-    this.isStarting.set(true);
-
-    try {
-      const folder = await firstValueFrom(
+    const save = this.pending.startQuick<typeof body, { id: string }>(
+      body,
+      (snapshot, key) =>
         this.api.post('/api/v1/imports/folders', {
-          body,
-          idempotencyKey: this.key.keyFor(body),
+          body: snapshot as components['schemas']['NewFolderIn'],
+          idempotencyKey: key,
         }),
-      );
+      (result) => of(result as { id: string }),
+    );
+    const end = await save.send();
 
-      await this.router.navigate(['/folders', folder.id, 'first-look']);
-    } catch (error) {
-      const problem = ApiProblem.from(error);
+    if (end) {
+      await this.follow(end, automatic, false);
+    } else {
+      this.waiting.set(save);
+      void save.ended.then((result) => this.follow(result, automatic, true));
+    }
+  }
 
-      if (!problem.isConnectionProblem) {
-        this.key.reset();
+  private async follow(
+    end: SaveEnd<{ id: string }>,
+    automatic: boolean,
+    late: boolean,
+  ): Promise<void> {
+    if (this.destroy.destroyed) {
+      return;
+    }
+
+    this.waiting.set(null);
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      this.feedback.refuse(end.problem);
+
+      if (late) {
+        this.feedback.present(false);
+      }
+      return;
+    }
+
+    if (end.kind === 'done' && end.saved) {
+      const destination = ['/folders', end.saved.id];
+
+      if (!automatic) {
+        destination.push('first-look');
       }
 
-      this.problem.set(problem.detail);
-    } finally {
-      this.isStarting.set(false);
+      await this.router.navigate(destination);
     }
   }
 

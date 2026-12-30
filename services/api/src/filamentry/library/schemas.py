@@ -36,7 +36,9 @@ Quantity = Annotated[int, Field(ge=1, le=10_000)]
 
 
 class ModelCreate(BaseModel):
-    name: Name
+    name: Name | None = None
+    # Send false to reuse the existing model for a matching saved address.
+    keep_separate: bool = True
     description: LongText | None = None
     creator: ShortText | None = None
     origin: ShortText | None = None
@@ -175,6 +177,8 @@ class LinkMatches(BaseModel):
 class ModelCreated(BaseModel):
     model_id: UUID
     part_id: UUID
+    model_name: str | None = None
+    already_saved: bool = False
     # Other models that already have the saved link. A warning, never a refusal.
     same_link: list[LinkMatch] = []
 

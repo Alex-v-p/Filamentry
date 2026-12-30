@@ -39,6 +39,10 @@ First version in progress. The library, filament, the live printer page, activit
 - Spool weights reject a third decimal so 1.234 g can’t become 1,234 g.
 - Retrying an unanswered spool save keeps the same request and copied empty weight.
 - Spool forms show what needs fixing beside the field and the save button.
+- Add files opens the picker. Originals appear as they arrive, and transfers continue while you browse.
+- File transfers show each refusal and offer batch Undo for unchanged uploads, including when a file exceeds the proxy limit.
+- A web address is enough to save a link. If it’s already saved, you can reopen your draft and keep its details in another copy.
+- Watch a folder adds stable files as they arrive, including from the entire model folder.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

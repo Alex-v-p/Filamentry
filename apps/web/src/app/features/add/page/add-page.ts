@@ -18,6 +18,9 @@ import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
+import { QuickUploads } from '../../../core/uploads/quick-uploads';
+import { AddFilesButton } from '../../../shared/adding/add-files-button';
+import { UploadTransfers } from '../../../shared/adding/upload-transfers';
 import { formatFileSize } from '../../../shared/adding/file-size';
 import { UploadList, UploadRow } from '../../../shared/adding/upload-list';
 import { UploadItem, UploadQueue } from '../../../shared/adding/upload-queue';
@@ -37,6 +40,8 @@ const WHILE_READING_MS = 2_000;
 
 const OTHERWISE_MS = 30_000;
 
+const POLL_FILES = 100;
+
 /** A single file that takes longer than this to read opens its own page (B27). */
 const OPENS_WHILE_READING_MS = 3_000;
 
@@ -49,6 +54,7 @@ const FOLDER_REFUSED =
 @Component({
   selector: 'app-add-page',
   imports: [
+    AddFilesButton,
     Icon,
     LoadContent,
     LoadEmpty,
@@ -58,6 +64,7 @@ const FOLDER_REFUSED =
     RecentImports,
     RouterLink,
     UploadList,
+    UploadTransfers,
   ],
   templateUrl: './add-page.html',
   host: {
@@ -69,6 +76,8 @@ const FOLDER_REFUSED =
 })
 export class AddPage {
   private readonly api = inject(ImportsApi);
+
+  private readonly uploads = inject(QuickUploads);
 
   private readonly router = inject(Router);
 
@@ -88,6 +97,10 @@ export class AddPage {
   readonly model = input<string>();
 
   protected readonly isForPlate = computed(() => !!this.plate() && !!this.model());
+
+  protected readonly reviewFirst = signal(false);
+
+  protected readonly detailed = computed(() => this.isForPlate() || this.reviewFirst());
 
   private readonly chooser = viewChild.required<ElementRef<HTMLInputElement>>('chooser');
 
@@ -191,7 +204,11 @@ export class AddPage {
     const files = Array.from(data.files).filter((_, index) => !isFolder[index]);
 
     this.refusedDrop.set(isFolder.includes(true) ? FOLDER_REFUSED : '');
-    this.take(files);
+    if (this.detailed()) {
+      this.take(files);
+    } else {
+      this.uploads.add(files);
+    }
   }
 
   protected onBeforeUnload(event: BeforeUnloadEvent): void {
@@ -417,17 +434,20 @@ export class AddPage {
     }
 
     try {
-      const list = await firstValueFrom(
-        this.api.list({ ids: unread.map((item) => item.result!.id), limit: 200 }),
-      );
+      for (let offset = 0; offset < unread.length; offset += POLL_FILES) {
+        const batch = unread.slice(offset, offset + POLL_FILES);
+        const list = await firstValueFrom(
+          this.api.list({ ids: batch.map((item) => item.result!.id), limit: POLL_FILES }),
+        );
 
-      for (const item of unread) {
-        const newer = list.items.find((row) => row.id === item.result!.id);
+        for (const item of batch) {
+          const newer = list.items.find((row) => row.id === item.result!.id);
 
-        if (newer) {
-          this.queue.setResult(item.id, newer);
-        } else {
-          await this.followMissing(item.id, item.result!);
+          if (newer) {
+            this.queue.setResult(item.id, newer);
+          } else {
+            await this.followMissing(item.id, item.result!);
+          }
         }
       }
     } catch {
@@ -496,7 +516,7 @@ export class AddPage {
         return;
       }
 
-      if (this.hasOpened || this.queue.held().length > 0) {
+      if (this.hasOpened) {
         return;
       }
 

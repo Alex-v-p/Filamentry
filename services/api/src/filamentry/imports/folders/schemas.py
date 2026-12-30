@@ -96,7 +96,9 @@ class NewFolderIn(BaseModel):
     path: FolderPath
     interval: CheckInterval = CheckInterval.TEN_MINUTES
     # A folder around one that is watched already: take its place, or skip it.
-    inner_folders: Literal["replace", "keep_both"] = "replace"
+    inner_folders: Literal["replace", "keep_both"] = "keep_both"
+    include_root: bool = False
+    automatic: bool = False
 
 
 class ChangeFolderIn(BaseModel):

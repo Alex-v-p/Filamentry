@@ -15,6 +15,10 @@ class Drops:
 
     ids: dict[tuple[str, str], UUID] = field(default_factory=dict)
 
+    def resume(self, path: str, drop_id: UUID) -> None:
+        key = (str(PurePosixPath(path).parent), stem_of(path))
+        self.ids.setdefault(key, drop_id)
+
     def id_for(self, path: str, is_known_name: Callable[[str], bool]) -> UUID:
         """``is_known_name``: whether a model is called like this. Then every file is an import of
         its own, and the next one is compared again after the first was answered."""

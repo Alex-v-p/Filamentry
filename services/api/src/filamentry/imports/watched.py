@@ -21,6 +21,7 @@ from filamentry.core.errors import DomainError
 from filamentry.core.jobs import JobCancelled, JobReleased
 from filamentry.core.settings import get_settings
 from filamentry.imports import (
+    automatic,
     history,
     history_text,
     watched_acceptance,
@@ -197,6 +198,9 @@ def _scan(
         candidates = _observe(session, folder, listing, now)
 
         if isinstance(folder, Folder):
+            if folder.automatic:
+                automatic.resume_watched_groups(session, folder.id, summary.drops)
+
             folder.files_to_check = len(listing.files)
             folder.files_checked = len(listing.files) - len(candidates)
 
@@ -244,6 +248,14 @@ def _scan(
             summary.available = False
 
         _record_found_files(session, folder)
+
+    if is_same_disk and listing.is_complete and not summary.unreadable:
+        with unit_of_work(factory) as session:
+            sealed = automatic.seal_watched_groups(session, summary.drops.ids.values())
+
+        for drop_id in sealed:
+            with unit_of_work(factory) as session:
+                automatic.associate_drop(session, drop_id)
 
     return summary
 

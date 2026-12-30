@@ -22,6 +22,27 @@
 
     <a class="btn" [routerLink]="links.add">Back to Add a model</a>
   </div>
+} @else if (item.model_id && !item.review) {
+  <div class="col g12 items-start">
+    <h1 class="t1" data-page-title>Original saved</h1>
+    <p class="s m [overflow-wrap:anywhere]">{{ item.file_name }}</p>
+
+    @if (store()?.notice(); as notice) {
+      <app-note kind="warn" [heading]="notice" />
+    }
+
+    @if (reason(); as problem) {
+      <app-note kind="warn" [heading]="problem.short" [body]="problem.text">
+        <button noteAction type="button" class="btn min-h-11" (click)="readAgain()">
+          Read it again
+        </button>
+      </app-note>
+    } @else if (isReading()) {
+      <p class="s m">Preview pending</p>
+    }
+
+    <a class="btn pri min-h-11" [routerLink]="links.model(item.model_id)">Open the model</a>
+  </div>
 } @else {
   <div class="col g24">
     <div class="row wrap sp g12">

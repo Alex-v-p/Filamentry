@@ -19,7 +19,12 @@
         <div class="col g4 min-w-0">
           <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ item.name }}</h1>
 
-          <p class="s m">{{ item.path }}. {{ checked() }}</p>
+          <p class="s m">
+            @if (item.path !== '.') {
+              {{ item.path }}.
+            }
+            {{ checked() }}
+          </p>
         </div>
 
         <app-status [kind]="status()!.kind" [icon]="status()!.icon" [words]="status()!.word" pill />

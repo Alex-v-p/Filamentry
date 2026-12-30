@@ -1,7 +1,7 @@
 import { Subject } from 'rxjs';
 
 import { ApiProblem } from '../../core/api/problem';
-import { MOST_PER_DROP, SendEvent, Upload, UploadQueue } from './upload-queue';
+import { SendEvent, Upload, UploadQueue } from './upload-queue';
 
 function setUp() {
   const sent: { upload: Upload; answer: Subject<SendEvent<string>> }[] = [];
@@ -68,16 +68,33 @@ describe('UploadQueue', () => {
     expect(queue.items()[0].problem?.detail).toBe('Too big.');
   });
 
-  it('holds what does not fit in one drop until it is asked for', () => {
-    const { queue } = setUp();
+  it.each([1, 101, 300])('drains %i files without another tap', (count) => {
+    const { queue, sent } = setUp();
 
-    queue.add(Array.from({ length: MOST_PER_DROP + 2 }, (_, index) => file(`${index}.stl`)));
-    expect(queue.items()).toHaveLength(MOST_PER_DROP);
-    expect(queue.held()).toHaveLength(2);
+    queue.add(Array.from({ length: count }, (_, index) => file(`${index}.stl`)));
+    for (let index = 0; index < count; index++) {
+      expect(sent[index].upload.file.name).toBe(`${index}.stl`);
+      expect(sent[index].upload.dropId).toBe(sent[0].upload.dropId);
+      expect(sent[index].upload.expectedCount).toBe(count);
+      sent[index].answer.next({ kind: 'done', result: 'saved' });
+    }
 
-    queue.addHeld();
-    expect(queue.items()).toHaveLength(MOST_PER_DROP + 2);
-    expect(queue.held()).toHaveLength(0);
+    expect(queue.items()).toHaveLength(count);
+    expect(queue.isSending()).toBe(false);
+  });
+
+  it('keeps the first 101 members together when a second drop arrives', () => {
+    const { queue, sent } = setUp();
+
+    queue.add(Array.from({ length: 101 }, (_, index) => file(`${index}.stl`)));
+    queue.add([file('second.stl')]);
+    for (let index = 0; index < 101; index++) {
+      expect(sent[index].upload.dropId).toBe(sent[0].upload.dropId);
+      sent[index].answer.next({ kind: 'done', result: 'saved' });
+    }
+
+    expect(sent[101].upload.dropId).not.toBe(sent[0].upload.dropId);
+    expect(sent[101].upload.expectedCount).toBe(1);
   });
 
   it('stops a cancelled file and starts the next', () => {

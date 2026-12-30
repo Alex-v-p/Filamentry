@@ -45,11 +45,17 @@ def get_folder_tree(session: SessionDep, under: FolderPath | None = None) -> Fol
 
 @router.post("", status_code=201)
 def watch_folder(session: SessionDep, key: IdempotencyKey, new: NewFolderIn) -> FolderOut:
+    request = new.model_dump(exclude={"automatic", "include_root"})
+    request.update(new.model_dump(include={"automatic", "include_root"}, exclude_unset=True))
+
+    if not new.automatic and "inner_folders" not in new.model_fields_set:
+        request["inner_folders"] = "replace"
+
     folder = run_once(
         session,
         scope="imports.watch_folder",
         key=key,
-        request=new,
+        request=request,
         result_type=CreatedId,
         operation=lambda: CreatedId(id=service.watch(session, OWNER, new)),
     )

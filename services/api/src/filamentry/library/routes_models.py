@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
+from filamentry.core.errors import InvalidInputError, Issue
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.library import service, views
 from filamentry.library.contracts import NewModel
@@ -32,6 +33,8 @@ from filamentry.library.schemas import (
     TagName,
 )
 from filamentry.library.schemas_browse import ModelOpened
+from filamentry.library.sources import saved_source_for_create, title_from_source
+from filamentry.library.text import check_url
 
 router = APIRouter()
 
@@ -66,23 +69,58 @@ def _link_matches(session: Session, url: str, own_id: UUID | None = None) -> lis
 @router.post("/models", status_code=201)
 def create_model(session: SessionDep, body: ModelCreate, key: IdempotencyKey) -> ModelCreated:
     def operation() -> ModelCreated:
-        values = body.model_dump()
+        values = body.model_dump(exclude={"keep_separate"})
+        url = body.source_url
 
-        for name in ("tags", "aliases", "collections"):
-            values[name] = tuple(values[name])
+        if url is not None:
+            try:
+                url = check_url(url)
+            except InvalidInputError:
+                detail = "Paste a web address, for example https://example.com/model."
+                raise InvalidInputError(
+                    detail, issues=[Issue(code="source_url", field="source_url", message=detail)]
+                ) from None
+
+            match = saved_source_for_create(session, url, reuse=not body.keep_separate)
+
+            if match is not None:
+                part = service.parts_of(session, match.model_id)[0]
+
+                return ModelCreated(
+                    model_id=match.model_id,
+                    part_id=part.part_id,
+                    model_name=match.model_name,
+                    already_saved=True,
+                )
+
+        name = (body.name or "").strip() or (title_from_source(url) if url else "")
+
+        if not name:
+            detail = "Enter a name or paste a web address."
+            raise InvalidInputError(
+                detail, issues=[Issue(code="name", field="name", message=detail)]
+            )
+
+        values.update(name=name, source_url=url)
+
+        for field in ("tags", "aliases", "collections"):
+            values[field] = tuple(values[field])
 
         created = service.create_model(session, OWNER, NewModel(**values))
-        same_link = (
-            _link_matches(session, body.source_url, created.model_id) if body.source_url else []
+        same_link = _link_matches(session, url, created.model_id) if url else []
+
+        return ModelCreated(
+            model_id=created.model_id, part_id=created.part_id, model_name=name, same_link=same_link
         )
 
-        return ModelCreated(model_id=created.model_id, part_id=created.part_id, same_link=same_link)
+    request = body.model_dump(exclude={"keep_separate"})
+    request.update(body.model_dump(include={"keep_separate"}, exclude_unset=True))
 
     return run_once(
         session,
         scope="library.create_model",
         key=key,
-        request=body,
+        request=request,
         result_type=ModelCreated,
         operation=operation,
     )

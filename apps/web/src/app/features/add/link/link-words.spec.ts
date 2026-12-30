@@ -17,6 +17,6 @@ describe('saving a link', () => {
 
   it('takes a name from the last words of the address', () => {
     expect(nameFromLink('https://example.invalid/models/headset-stand/?a=1')).toBe('Headset stand');
-    expect(nameFromLink('https://example.invalid/')).toBe('');
+    expect(nameFromLink('https://example.invalid/')).toBe('example.invalid');
   });
 });

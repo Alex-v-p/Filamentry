@@ -26,6 +26,7 @@ from filamentry.core.jobs import (
 from filamentry.core.settings import get_settings
 from filamentry.imports import (
     attaching,
+    automatic,
     filing,
     gate,
     history,
@@ -184,6 +185,13 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
         logger.exception("Import %s could not be read", record_id)
         _fail(context, record_id, "unreadable", UNREADABLE)
 
+    # Take the whole drop before any model locks, in its own transaction.
+    with unit_of_work(context.session_factory) as session:
+        record = session.get(ImportRecord, record_id)
+
+        if record is not None and record.automatic and record.drop_id is not None:
+            automatic.associate_drop(session, record.drop_id)
+
 
 def _parse_and_file(context: JobContext, record_id: UUID) -> None:
     with unit_of_work(context.session_factory) as session:
@@ -242,10 +250,23 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
             lock_model_to_file(session, model_id, record)
 
         before = history_changes.state_of(session, model_id)
-        filing.file_parsed(session, record, parsed)
-        record.finished_at = utc_now()
         actor = attaching.handed_in_by(record)
-        attaching.finish_record(session, record, actor)
+
+        if record.automatic:
+            if not automatic.enrich(session, record, parsed, actor):
+                record.status = ImportStatus.FAILED
+                record.reason_code = automatic.MODEL_CHANGED
+                record.reason = automatic.MODEL_CHANGED_DETAIL
+                record.finished_at = utc_now()
+                _record_read(session, record, record.reason)
+                return
+
+            record.status = ImportStatus.DONE
+        else:
+            filing.file_parsed(session, record, parsed)
+            attaching.finish_record(session, record, actor)
+
+        record.finished_at = utc_now()
         _record_filed(session, record, found_in(parsed), before)
 
 
@@ -274,7 +295,11 @@ def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path
         if not skipped:
             _record_photo_thumbnail(session, stored_file_id, thumbnail)
 
-        _wait_for_owner(session, record, ImportStatus.READY)
+        if record.automatic:
+            record.status = ImportStatus.DONE
+            record.finished_at = utc_now()
+        else:
+            _wait_for_owner(session, record, ImportStatus.READY)
 
 
 def _make_photo_thumbnail(context: JobContext, path: Path, output_dir: Path) -> str | None:
@@ -447,6 +472,12 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     record.reason_code = code
     record.reason = message
     record.finished_at = utc_now()
+
+    if record.automatic:
+        record.problem_limit = _limit_of(code)
+        library.record_parse_problem(session, record.stored_file_id, message)
+        _record_read(session, record, _reason_in_words(message), outcome=ActivityOutcome.FAILED)
+        return
 
     if record.waits_for_owner:
         record.problem_limit = _limit_of(code)

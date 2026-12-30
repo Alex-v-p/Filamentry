@@ -23,6 +23,14 @@ describe('reason words', () => {
     );
   });
 
+  it('offers review and a retry when a saved original has conflicting parts', () => {
+    expect(reasonFor('model_changed')).toEqual({
+      turnedDown: false,
+      short: 'Parts need a look',
+      text: 'The original is saved. Open the model to review its parts, then read the file again.',
+    });
+  });
+
   it('still says that an unknown code wasn’t read', () => {
     expect(reasonFor('something_new').text).toContain('add the file, without a shape');
   });

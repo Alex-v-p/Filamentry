@@ -37,7 +37,7 @@ export function foundWords(row: ImportRow): string {
   }
 
   if (isBeingRead(row.status)) {
-    return 'Reading the file';
+    return row.model_id ? 'Original saved. Preview pending.' : 'Reading the file';
   }
 
   if (row.question) {
@@ -70,6 +70,10 @@ export function foundWords(row: ImportRow): string {
 
 /** The button of a row in a list; null when there is nothing to open. */
 export function rowAction(row: ImportRow): 'Review' | 'Answer' | 'Open' | null {
+  if (row.model_id && (isBeingRead(row.status) || row.status === 'question')) {
+    return 'Open';
+  }
+
   if (row.status === 'ready' || row.status === 'not_read') {
     return 'Review';
   }

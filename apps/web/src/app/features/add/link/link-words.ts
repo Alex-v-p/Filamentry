@@ -21,20 +21,46 @@ export function linkMistake(link: string): string | null {
     return 'This address is too long to save.';
   }
 
-  return /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(link) || /^https?:\/\/[^\s/]+\/\S*$/i.test(link)
-    ? null
-    : 'A web address starts with http:// or https://.';
+  try {
+    const url = new URL(link);
+
+    if (
+      /^https?:\/\//i.test(link) &&
+      !/\s|\\/.test(link) &&
+      !url.username &&
+      !url.password &&
+      url.hostname
+    ) {
+      return null;
+    }
+  } catch {
+    // The field uses the same repair message for incomplete and malformed addresses.
+  }
+
+  return 'Paste a web address, for example https://example.com/model.';
 }
 
-/** "…/models/headset-stand" gives "Headset stand". */
+/** “.../models/headset-stand” gives “Headset stand”. */
 export function nameFromLink(link: string): string {
-  const path = link.replace(/[?#].*$/, '').replace(/^https?:\/\/[^/]+/i, '');
-  const last = path.split('/').filter(Boolean).at(-1) ?? '';
-  const words = last
+  if (linkMistake(link)) {
+    return '';
+  }
+
+  const url = new URL(link);
+  const last = url.pathname.split('/').filter(Boolean).at(-1) ?? '';
+  let slug = last;
+
+  try {
+    slug = decodeURIComponent(last);
+  } catch {
+    // The server can keep a literal percent in a link.
+  }
+
+  const words = slug
     .replace(/\.[a-z0-9]{2,4}$/i, '')
     .replace(/[-_+]+/g, ' ')
-    .replace(/%20/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .trim();
 
-  return words ? words[0].toUpperCase() + words.slice(1, 120) : '';
+  return words ? words[0].toUpperCase() + words.slice(1, 120) : url.hostname;
 }
