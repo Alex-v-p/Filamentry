@@ -10,6 +10,7 @@ any optional review. Only the resulting commands are exercised here. Browser spe
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -25,18 +26,22 @@ from filamentry.core.quick_contracts import UsageLine as Line
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import EstimateState
 from filamentry.printer import completion
-from filamentry.printer.contracts import OwnerResult
+from filamentry.printer.contracts import OwnerResult, WaitingBecause
+from filamentry.printer.models import Attempt
+from filamentry.printer.saved_form import waiting_form
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, WeighedWhen
 from filamentry.spools.contracts import Settlement, SettlementResult
 from filamentry.spools.history_contracts import NotCountedReason
-from filamentry.spools.models import LedgerEntry, SettlementLine
+from filamentry.spools.models import LedgerEntry, SettlementLine, WeighIn
 from filamentry.spools.print_contracts import UsageMove
 from tests.filament_scene import at, empty_scene
+from tests.test_printer_results_support import Workshop, workshop
 from tests.test_spools_support import (
     AFTER_PRINT,
     DURING_PRINT,
     PRINT_TIMES,
+    STARTED_AT,
     add_spool,
     balance,
     count_events,
@@ -47,6 +52,8 @@ from tests.test_spools_support import (
     used,
     weigh,
 )
+
+__all__ = ["workshop"]
 
 pytestmark = pytest.mark.postgres
 
@@ -747,3 +754,168 @@ def test_quick_weighing_undo_leaves_an_independent_newer_anchor(session: Session
     assert undone.event_id and balance(session, spool) == (70, 0, 70)
     spools.undo(session, OWNER, undone.event_id)
     assert balance(session, spool) == (70, 0, 70)
+
+
+def test_edit_one_waiting_answer_then_count_both_only_after_review(workshop: Workshop) -> None:
+    other = workshop.observed("Label", 2, started="18:20", ended="18:50")
+    workshop.confirm(other, lines=[workshop.line("White", "5", channel=2)])
+    a, b = workshop.spools["Black A"], workshop.spools["Black C"]
+    logged = workshop.log(
+        name="Clip",
+        printer_id=str(workshop.printer_id),
+        started_at="18:01",
+        ended_at="18:40",
+        lines=[workshop.line("Black A", "5", channel=None), workshop.line("Black C", "7", channel=None)],
+    )
+    assert logged["waiting_because"] == "same_print"
+    with workshop.factory.begin() as session:
+        attempt = session.get_one(Attempt, UUID(logged["id"]))
+        edit = Line(spool_id=a, grams="6")
+        repeated = ResultPatch(patch=True, lines=[edit, edit])
+        with pytest.raises(InvalidInputError) as duplicate:
+            completion.confirm(
+                session, OWNER, attempt, completion.QuickConfirmation(request=repeated), "repeat-a"
+            )
+        assert duplicate.value.code == "duplicate_line"
+        form = completion.QuickConfirmation(request=ResultPatch(patch=True, lines=[edit]))
+        completion.confirm(session, OWNER, attempt, form, "edit-waiting")
+        kept = waiting_form(attempt)
+        assert kept and kept.lines and kept.result == OwnerResult.GOOD
+        assert {line.spool_id: line.grams for line in kept.lines} == {a: Decimal(6), b: Decimal(7)}
+        assert attempt.waiting_because == WaitingBecause.SAME_PRINT
+        assert not session.scalar(select(LedgerEntry.id).where(LedgerEntry.spool_id.in_([a, b])))
+
+    assert workshop.send(logged["id"], "not-the-same", other_attempt_id=str(other)).status_code == 200
+    with workshop.factory() as session:
+        assert balance(session, a)[0] == 177
+        assert balance(session, b)[0] == 169
+
+
+def test_spool_only_patch_moves_the_minimum_and_one_entry_can_finish_it(session: Session) -> None:
+    a = add_spool(session, "A", 100)
+    b = add_spool(session, "B", 100)
+    weigh(session, a, 301, DURING_PRINT)
+    attempt = uuid4()
+    first = save(session, attempt, ResultPatch(lines=[Line(spool_id=a, after_weigh_in_g="6")]))
+    line_id = first.lines[0].line_id
+    assert balance(session, a)[0] == 94
+    move = ResultPatch(patch=True, corrects=1, lines=[Line(line_id=line_id, spool_id=b)])
+    moved = save(session, attempt, move)
+    [line] = moved.lines
+    assert line.grams is None and line.after_weigh_in_g == 6 and line.part_after_unknown
+    report = spools.attempt_usage(session, attempt)
+    assert report.total_is_minimum and report.total_g == 6
+    assert balance(session, a) == (100, 0, 100)
+    assert balance(session, b) == (94, 0, 0)
+    finish = ResultPatch(patch=True, corrects=2, lines=[Line(line_id=line_id, grams="8")])
+    done = save(session, attempt, finish)
+    assert done.complete and balance(session, b) == (92, 0, 92)
+    assert done.event_id
+    spools.undo(session, OWNER, done.event_id)
+    assert balance(session, b) == (94, 0, 0)
+
+
+def test_unassigning_the_spool_keeps_the_minimum_on_the_print(session: Session) -> None:
+    a = add_spool(session, "A", 100)
+    b = add_spool(session, "B", 100)
+    weigh(session, a, 301, DURING_PRINT)
+    attempt = uuid4()
+    first = save(session, attempt, ResultPatch(lines=[Line(spool_id=a, after_weigh_in_g="6")]))
+    line_id = first.lines[0].line_id
+    clear = Line(line_id=line_id, spool_id=None)
+    save(session, attempt, ResultPatch(patch=True, corrects=1, lines=[clear]))
+    report = spools.attempt_usage(session, attempt)
+    assert report.total_is_minimum and report.total_g == 6
+    assert balance(session, a)[0] == 100 and balance(session, b)[2] == 0
+    assign = Line(line_id=line_id, spool_id=b)
+    save(session, attempt, ResultPatch(patch=True, corrects=2, lines=[assign]))
+    assert balance(session, b) == (94, 0, 0)
+
+
+def test_tare_edit_restates_existing_gross_and_undo_restores_both_fields(
+    client: TestClient, session: Session
+) -> None:
+    before = client.post("/api/v1/spools", json={"reading": {"gross_g": "600", "tare_g": "200"}}).json()
+    spool = UUID(before["id"])
+    url = f"/api/v1/spools/{spool}"
+    assert before["net_g"] == "400"
+    body = {"version": before["version"], "colour_name": "Black", "reading": {"tare_g": "601"}}
+    refused = client.put(url, json=body)
+    assert refused.status_code == 422 and refused.json()["code"] == "below_empty_weight"
+    body["reading"] = {"tare_g": "220"}
+    edited = client.put(url, json=body).json()
+    assert edited["net_g"] == "380" and edited["saved_tare_g"] == "220"
+    undone = spools.undo(session, OWNER, UUID(edited["event_id"]))
+    assert stock_of(session, spool).colour_name is None and balance(session, spool)[0] == 400
+    assert undone.event_id
+    spools.undo(session, OWNER, undone.event_id)
+    assert balance(session, spool)[0] == 380
+
+
+def test_undo_restores_the_individual_empty_weight_of_each_reading(session: Session) -> None:
+    spool = add_spool(session, "A", 400)
+    newer = NewReading(gross_g=Decimal(600), tare_g=Decimal(210), measured_at=DURING_PRINT)
+    spools.record_reading(session, OWNER, spool, newer)
+    readings = select(WeighIn).where(WeighIn.spool_id == spool).order_by(WeighIn.measured_at)
+    before = spools.get_spool(session, spool)
+    assert [one.net_g for one in session.scalars(readings)] == [Decimal(400), Decimal(390)]
+    event = spools.update_spool(
+        session, OWNER, spool, before.description, version_read=before.version,
+        reading=NewReading(tare_g=Decimal(220)),
+    )
+    assert event
+    assert [one.net_g for one in session.scalars(readings)] == [Decimal(381), Decimal(380)]
+    spools.undo(session, OWNER, event)
+    assert [one.net_g for one in session.scalars(readings)] == [Decimal(400), Decimal(390)]
+
+
+def test_channel_patch_does_not_transfer_a_split_to_an_earlier_weighing(session: Session) -> None:
+    spool = add_spool(session, "A", 100)
+    attempt = uuid4()
+    weigh(session, spool, 301, STARTED_AT + timedelta(minutes=10))
+    split = STARTED_AT + timedelta(minutes=15)
+    reading = NewReading(gross_g=Decimal(299), measured_at=split)
+    saved = spools.record_reading(session, OWNER, spool, reading)
+    usage = Line(spool_id=spool, grams="6", after_weigh_in_g="4")
+    first = save(session, attempt, ResultPatch(lines=[usage]))
+    assert saved.event_id
+    spools.undo(session, OWNER, saved.event_id)
+    assert balance(session, spool)[2] == 94
+    edit = Line(line_id=first.lines[0].line_id, channel=2)
+    save(session, attempt, ResultPatch(patch=True, corrects=1, lines=[edit]))
+    [active] = session.scalars(select(SettlementLine).where(SettlementLine.superseded_by_id.is_(None)))
+    assert active.channel == 2 and active.split_at == split and active.after_weigh_in_g == 4
+    assert balance(session, spool)[2] == 94
+
+
+def test_separate_measured_steps_preserve_equal_amounts_and_undo_without_a_result(session: Session) -> None:
+    scene = empty_scene(session)
+    a, b = scene.add("A", 100), scene.add("B", 100)
+    scene.load(1, "A")
+    scene.load(2, "B")
+    printed = scene.end(scene.start_print("Clip", 1, 2, started="10:00", seen="10:15"), "11:00")
+    lines = [Line(spool_id=a, channel=1), Line(spool_id=b, channel=2), Line(grams="7"), Line(grams="7")]
+    form = completion.QuickConfirmation(request=ResultPatch(lines=lines))
+    completion.confirm(session, OWNER, printed, form, "four-lines")
+    original = spools.attempt_usage(session, printed.id)
+    ids = {line.line_id for line in original.lines}
+    assert len(ids) == 4 and original.total_g == 14
+
+    def apply(spool: UUID, gross: int, key: str) -> UUID:
+        reading = NewReading(gross_g=Decimal(gross), measured_at=at("11:30"), retain_uncounted=True)
+        saved = spools.record_reading(session, OWNER, spool, reading)
+        assert saved.weigh_in_id
+        offer = spools.measured_use(session, saved.weigh_in_id)
+        assert offer
+        request = ApplyWeighIn(attempt_id=printed.id, version=printed.version, basis=offer.basis)
+        return completion.apply_weigh_in(session, OWNER, saved.weigh_in_id, request, key).event_id
+
+    apply(a, 290, "first")
+    assert spools.attempt_usage(session, printed.id).total_g == 24
+    second = apply(b, 295, "second")
+    assert spools.attempt_usage(session, printed.id).total_g == 29
+    assert completion.undo_measured_use(session, OWNER, second)
+    restored = spools.attempt_usage(session, printed.id)
+    assert restored.total_g == 24 and {line.line_id for line in restored.lines} == ids
+    assert printed.owner_result is None and printed.usage_confirmed
+    assert (balance(session, a)[0], balance(session, b)[0]) == (90, 95)

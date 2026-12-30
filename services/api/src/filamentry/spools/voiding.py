@@ -24,7 +24,7 @@ from filamentry.spools.contracts import (
 from filamentry.spools.forms_shown import can_close_question
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.models import AttemptUsage
-from filamentry.spools.partial_usage import as_usage, held_spools
+from filamentry.spools.partial_usage import as_usage, held_spools, on_other_spool, with_minimum
 from filamentry.spools.placement import Placement, load_placement
 from filamentry.spools.print_answers import measured_by_weighing, spools_of_print
 from filamentry.spools.print_contracts import (
@@ -264,7 +264,7 @@ def _moved_lines(
             found.append(line)
         else:
             is_unclear = placement.order_of(taken_by.to_spool_id) is Order.AROUND_ANCHOR
-            moved = _on_other_spool(line, taken_by.to_spool_id, is_unclear=is_unclear)
+            moved = on_other_spool(line, taken_by.to_spool_id, is_unclear=is_unclear)
             named_in = taken_by.named_in
             if isinstance(named_in, int):
                 moved = replace(moved, channel=named_in, from_holder=False)
@@ -374,14 +374,6 @@ def _slot_when_named(attempt: AttemptUsage, spool_id: UUID | None) -> int | None
     return channel if slot_kind is SlotKind.FEEDER else None
 
 
-def _on_other_spool(line: UsageLine, spool_id: UUID, *, is_unclear: bool) -> UsageLine:
-    """What came off after a weighing is about the old spool. Of the new one nobody knows it."""
-    if line.grams is None:
-        return _open_line(replace(line, spool_id=spool_id), _known_part(line))
-
-    return replace(line, spool_id=spool_id, after_weigh_in_g=None, part_after_unknown=is_unclear)
-
-
 def _joined(
     same: UsageLine, moved: UsageLine, *, is_unclear: bool, measured_g: Decimal | None
 ) -> UsageLine:
@@ -397,7 +389,7 @@ def _joined(
     is_open = same.grams is None or moved.grams is None
 
     if is_open and known_g != measured_g:
-        return _open_line(joined, known_g)
+        return with_minimum(joined, known_g)
 
     return replace(joined, grams=known_g, after_weigh_in_g=None, part_after_unknown=is_unclear)
 
@@ -406,16 +398,6 @@ def _known_part(line: UsageLine) -> Decimal:
     known_g = line.after_weigh_in_g if line.grams is None else line.grams
 
     return known_g or _ZERO
-
-
-def _open_line(line: UsageLine, known_g: Decimal) -> UsageLine:
-    """ "At least" what is known; without that only "Don't know yet"."""
-    return replace(
-        line,
-        grams=None,
-        after_weigh_in_g=known_g or None,
-        part_after_unknown=known_g > 0,
-    )
 
 
 def _place(line: UsageLine) -> tuple[UUID | None, int | None]:

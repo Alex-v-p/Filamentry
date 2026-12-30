@@ -10,8 +10,11 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
+from filamentry.printer import completion
 from filamentry.printer.form_places import FormPlaces
+from filamentry.printer.models import Attempt
 from filamentry.spools import forms_shown, placement, print_answers, reopened_prints, slot_review
+from filamentry.spools import service as spools
 from filamentry.spools.contracts import AttemptToReview, ShownSpool, SlotKind, SlotStart, UsageLine
 from filamentry.spools.forms_shown import SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, uncertain_line_ids
 from filamentry.spools.logged_uses import spools_of_logged
@@ -24,7 +27,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.open_lines import NOTHING_REOPENED, OpenLine, as_open_usage
 from filamentry.spools.open_uses import open_uses
-from filamentry.spools.print_contracts import KnownContent, PrintSpool, PrintUse
+from filamentry.spools.print_contracts import KnownContent, MeasuredUse, PrintSpool, PrintUse
 from filamentry.spools.print_facts import spool_for_line, start_of_line
 from filamentry.spools.print_rows import PrintRows, stored_uses
 from filamentry.spools.print_spools import PrintStretch, certain_spools
@@ -238,6 +241,22 @@ def test_an_unknown_move_keeps_an_earlier_definite_bound_on_the_source() -> None
     assert [spool.spool_id for spool in found.spools] == [BLACK_A]
     later = certain_spools(use, PrintStretch(hour(11), hour(11), hour(12)), slots, stock)
     assert [spool.spool_id for spool in later.spools] == [BLACK_A, BLACK_C]
+
+
+def test_a_first_measurement_keeps_each_colour_and_the_origin_of_a_swap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempt = Attempt(id=UUID(int=4))
+    offer = MeasuredUse(UUID(int=5), attempt.id, BLACK_A, Decimal(10), "basis", None, None)
+    gap = PrintSpool(None, None, None, None, None)
+    other = PrintSpool(BLACK_C, SlotKind.FEEDER, 1, None, None, from_uncertain_swap=True)
+    places = (PrintSpool(BLACK_A, SlotKind.FEEDER, 1, None, None), other, gap, gap)
+    monkeypatch.setattr(spools, "spools_of_print", Mock(return_value=places))
+
+    measured, swap, first, second = completion._measured_lines(Mock(spec=Session), attempt, offer)
+    assert measured.grams == 10 and measured.spool_id == BLACK_A
+    assert swap.spool_id == BLACK_C and swap.from_slot_uncertainty
+    assert first.spool_id is None and second.spool_id is None
 
 
 def test_a_submitted_unknown_amount_and_an_omitted_slot_have_different_origins() -> None:

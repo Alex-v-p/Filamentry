@@ -45,7 +45,8 @@ def as_usage(line: SettlementLine) -> UsageLine:
 
 
 def usage_lines(
-    session: Session, attempt_id: UUID, request: ResultPatch, *, failed: bool = False
+    session: Session, attempt_id: UUID, request: ResultPatch, *, failed: bool = False,
+    waiting: Sequence[UsageLine] | None = None,
 ) -> tuple[UsageLine, ...]:
     """Expand F1 lines under the caller's print lock. Pass the original request to Settlement.quick.
 
@@ -53,18 +54,8 @@ def usage_lines(
     current line of this attempt. Without an ID a known accounting key can identify a line, but
     two unallocated lines, even identical ones, are always separate pieces of evidence.
     """
-    active = active_lines(session, attempt_id)
-    origins = {line.booking for line in active}
-    from_slots = slot_line_ids(origins)
-    uncertain = uncertain_line_ids(origins)
-    current = [
-        replace(
-            as_usage(line),
-            from_slot_history=line.id in from_slots,
-            from_slot_uncertainty=line.id in uncertain,
-        )
-        for line in active
-    ]
+    # A print waiting for the same-print decision has saved answers but no booking yet.
+    current = list(waiting) if waiting is not None else _booked(session, attempt_id)
     if "lines" not in request.model_fields_set:
         lines = current
     elif request.lines is None:
@@ -73,6 +64,21 @@ def usage_lines(
         lines = _edited(current, request.lines, patch=request.patch)
 
     return (without_estimates(lines) if failed else tuple(lines)) or (BLANK,)
+
+
+def _booked(session: Session, attempt_id: UUID) -> list[UsageLine]:
+    active = active_lines(session, attempt_id)
+    origins = {line.booking for line in active}
+    from_slots = slot_line_ids(origins)
+    uncertain = uncertain_line_ids(origins)
+    return [
+        replace(
+            as_usage(line),
+            from_slot_history=line.id in from_slots,
+            from_slot_uncertainty=line.id in uncertain,
+        )
+        for line in active
+    ]
 
 
 def without_estimates(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
@@ -93,15 +99,16 @@ def without_estimates(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
 
 
 def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> list[UsageLine]:
-    by_id = {line.line_id: line for line in current}
-    by_key = {(line.spool_id, line.channel): line for line in current if line.spool_id}
-    touched: set[UUID | None] = set()
+    # Waiting answers have no ledger IDs. Keep each occurrence, even equal unknowns.
+    by_id = {line.line_id: i for i, line in enumerate(current) if line.line_id is not None}
+    by_key = {(line.spool_id, line.channel): i for i, line in enumerate(current) if line.spool_id}
+    touched: set[int] = set()
     changed = []
 
     for index, edit in enumerate(edits):
         if edit.line_id is not None:
-            old = by_id.get(edit.line_id)
-            if old is None:
+            match = by_id.get(edit.line_id)
+            if match is None:
                 message = "This filament line has changed. Open the print again."
                 issue = Issue(
                     code="line_outdated",
@@ -111,27 +118,42 @@ def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> 
                 )
                 raise ConflictError(message, code=issue.code, issues=[issue])
         elif edit.spool_id is not None:
-            old = by_key.get((edit.spool_id, edit.channel))
+            match = by_key.get((edit.spool_id, edit.channel))
         else:
-            old = None
+            match = None
 
-        if old is not None:
-            if old.line_id in touched:
+        old = None
+        if match is not None:
+            old = current[match]
+            if match in touched:
                 issue = Issue(
                     code="duplicate_line",
                     field=f"lines.{index}.line_id",
-                    row_id=str(old.line_id),
+                    row_id=str(old.line_id) if old.line_id else None,
                     message="This filament line was entered twice.",
                 )
                 raise InvalidInputError(issue.message, code=issue.code, issues=[issue])
-            touched.add(old.line_id)
+            touched.add(match)
         changed.append(_edit(old, edit, patch=patch))
 
     # Request order first, so that warning paths still point at the owner's entries.
     if patch:
-        changed.extend(line for line in current if line.line_id not in touched)
+        changed.extend(line for i, line in enumerate(current) if i not in touched)
 
     return changed
+
+
+def with_minimum(line: UsageLine, known_g: Decimal | None) -> UsageLine:
+    """Keep the known part, without attaching it to a different scale reading."""
+    return replace(line, grams=None, after_weigh_in_g=known_g or None, part_after_unknown=bool(known_g))
+
+
+def on_other_spool(line: UsageLine, spool_id: UUID | None, *, is_unclear: bool) -> UsageLine:
+    """A split belongs to the old spool. Its known grams belong to the print."""
+    if line.grams is None:
+        return with_minimum(replace(line, spool_id=spool_id), line.after_weigh_in_g)
+
+    return replace(line, spool_id=spool_id, after_weigh_in_g=None, part_after_unknown=is_unclear)
 
 
 def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
@@ -140,8 +162,11 @@ def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     spool = edit.spool_id if "spool_id" in fields else base.spool_id
     changed_spool = spool != base.spool_id
     grams = edit.grams if "grams" in fields else base.grams
-    after = None if changed_spool else base.after_weigh_in_g
-    unknown = False if changed_spool else base.part_after_unknown
+    placed = on_other_spool(base, spool, is_unclear=False) if changed_spool else base
+    after, unknown = placed.after_weigh_in_g, placed.part_after_unknown
+    if placed.is_at_least and grams is not None:
+        # A total replaces the provisional minimum. It says nothing about a split.
+        after, unknown = None, False
     origin = base.provenance
 
     if "after_weigh_in_g" in fields:

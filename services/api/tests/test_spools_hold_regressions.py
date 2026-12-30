@@ -13,12 +13,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.quick_contracts import ResultPatch
+from filamentry.core.quick_contracts import UsageLine as Edit
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewRevision
+from filamentry.printer import completion
+from filamentry.printer.contracts import OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
@@ -195,6 +199,28 @@ def test_a_third_correction_moves_only_the_feeders_six_grams(desk: Desk) -> None
     assert desk.left() == {"A": Decimal(100), "B": Decimal(91), "C": Decimal(94)}
 
 
+def test_editing_grams_keeps_the_holder_separate_from_feeder_two(desk: Desk) -> None:
+    printed = desk.log(desk.line("A", "9"), desk.line("B", "6"))
+    assert desk.move(desk.put_in(None, "B", "09:00"))["moved"] == [printed]
+    url = f"{ATTEMPTS}/{printed}"
+    before = desk.client.get(url).json()
+    edited = desk.client.post(
+        f"{url}/confirm",
+        json={
+            "version": before["version"],
+            "corrects": before["settlement_number"],
+            "result": "good",
+            "lines": [desk.line("B", "8"), desk.line("B", "6", channel=2)],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    change = desk.put_in(None, "C", "09:30")
+    assert [Decimal(row["grams"]) for row in change["confirmed_prints"]] == [Decimal(8)]
+    assert desk.move(change)["moved"] == [printed]
+    assert desk.lines(printed) == {("C", None, Decimal(8)), ("B", 2, Decimal(6))}
+    assert desk.left() == {"A": Decimal(100), "B": Decimal(94), "C": Decimal(92)}
+
+
 def test_an_unknown_next_arrival_keeps_the_legacy_balance_and_debit(scene: Scene) -> None:
     """5. Only D's arrival is uncertain. C's recorded debit still follows the scale."""
     scene.add("Black D", 100)
@@ -258,6 +284,23 @@ def test_a_whole_print_move_answers_the_provisional_question(scene: Scene) -> No
     assert booked(scene, printed) == {"Black C": 9}
     assert printed.settlement_complete
     assert scene.amounts("Black A", "Black C") == [(192, 192), (167, 167)]
+
+
+def test_one_tap_suggestions_do_not_claim_an_uncertain_swap_when_editing_a(scene: Scene) -> None:
+    scene.load(1, "Black A", "09:00")
+    printed = clip(scene)
+    filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    good = completion.QuickConfirmation(result=OwnerResult.GOOD, request=ResultPatch())
+    completion.confirm(scene.session, OWNER, printed, good, "one-tap")
+    assert booked(scene, printed) == {"Black A": None, "Black C": None}
+    edit = Edit(spool_id=scene.spools["Black A"], channel=1, grams="8")
+    change = completion.QuickConfirmation(request=ResultPatch(patch=True, lines=[edit]))
+    completion.confirm(scene.session, OWNER, printed, change, "edit-only-a")
+    assert booked(scene, printed) == {"Black A": 8, "Black C": None}
+    assert scene.free("Black C").new_plates_g == 0
+    filament.change_slot(scene.session, OWNER, request(scene, "12:00", spool="Black C"))
+    assert booked(scene, printed) == {"Black A": 8}
+    assert scene.amounts("Black A", "Black C") == [(184, 184), (176, 176)]
 
 
 def test_zero_answers_one_unnumbered_colour_only(scene: Scene, client: TestClient) -> None:

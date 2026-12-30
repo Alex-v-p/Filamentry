@@ -63,7 +63,7 @@ def preview_tare_correction(session: Session, spool_id: UUID, tare_g: Decimal) -
     with leaving_nothing(session):
         lock_spool(session, spool_id)
 
-        return _correct(session, load_book(session, spool_id), tare_g, reason=None).correction
+        return restate_readings(session, load_book(session, spool_id), tare_g, reason=None).correction
 
 
 def correct_tare(
@@ -77,7 +77,7 @@ def correct_tare(
     lock_spool(session, spool_id)
     book = load_book(session, spool_id)
     saved = current_tares(session, [spool_id]).get(spool_id)
-    done = _correct(session, book, tare_g, reason)
+    done = restate_readings(session, book, tare_g, reason)
 
     if saved is not None and saved.tare_g == tare_g and not saved.is_guess:
         return done.correction
@@ -95,11 +95,22 @@ class _Corrected:
 
     correction: TareCorrection
     readings: list[WeighIn]
+    corrected_anchor: WeighIn | None
     tare_id: UUID | None = None
     tares_before: dict[str, str | None] = field(default_factory=dict)
 
+    @property
+    def ends_undo(self) -> dict[str, str]:
+        spool_id = self.correction.spool_id
+        ends = history.changed(history.empty_weight(spool_id))
+        if self.corrected_anchor is not None:
+            ends[history.anchor(spool_id)] = history.CORRECTED_SINCE
+            ends[history.correction_of(self.corrected_anchor.id)] = history.CORRECTED_SINCE
+        return ends
 
-def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | None) -> _Corrected:
+
+def restate_readings(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | None) -> _Corrected:
+    """Correct an empty weight under the spool lock. The caller records the whole edit once."""
     not_negative_grams(tare_g, "empty weight")
     spool_id = book.spool.id
     saved = current_tares(session, [spool_id]).get(spool_id)
@@ -134,7 +145,8 @@ def _correct(session: Session, book: SpoolBook, tare_g: Decimal, reason: str | N
         after=after,
     )
 
-    return _Corrected(correction, readings, tare_id, tares_before)
+    anchor = book.reading if book.reading in readings else None
+    return _Corrected(correction, readings, anchor, tare_id, tares_before)
 
 
 def _scale_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
@@ -166,13 +178,8 @@ def _record_correction(
 
     anchor = history.anchor(spool.id)
     empty_weight = history.empty_weight(spool.id)
-    ends_undo = history.changed(empty_weight)
-
-    if any(book.reading is not None and one.id == book.reading.id for one in readings):
-        assert book.reading is not None  # noqa: S101 - it is one of them
-        corrected = history.entry_of_reading(session, book.reading)
-        ends_undo[anchor] = history.CORRECTED_SINCE
-        ends_undo[history.correction_of(book.reading.id)] = history.CORRECTED_SINCE
+    if done.corrected_anchor is not None:
+        corrected = history.entry_of_reading(session, done.corrected_anchor)
 
     words = history_text.empty_weight_corrected(actor, spool, correction, weighed_at)
     return activity.record(
@@ -193,7 +200,7 @@ def _record_correction(
             facts={"tare_id": str(done.tare_id), "tares_before": done.tares_before},
             corrects_event_id=corrected.id if corrected else None,
             undo=history.while_unchanged(empty_weight, anchor),
-            ends_undo=ends_undo,
+            ends_undo=done.ends_undo,
         ),
     )
 

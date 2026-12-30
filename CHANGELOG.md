@@ -4,6 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Editing one amount keeps the other answers while a print waits for review.
+- Changing spools keeps the known minimum. Renumbering a slot keeps the original weighing split.
+- Editing grams keeps the holder separate from the feeder.
+- Correcting the empty weight recalculates past weighings. Undo restores each earlier weight.
 - Merging a hand log with a printer report asks once about the same unknown spool on the holder.
 - Each colour keeps its own answer. A single zero leaves the other colours open.
 - Correcting a slot keeps the original weighing split and the holder’s grams on the right spool.

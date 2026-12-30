@@ -165,7 +165,7 @@ def check_lines(lines: Sequence[UsageLine]) -> None:
                 index, line, field, "Enter the amount used after weighing or leave it unknown."
             )
 
-        if line.spool_id is None:
+        if line.spool_id is None and not line.is_at_least:
             raise _invalid_line(index, line, "spool_id", "Choose the spool that was weighed.")
 
         if line.grams is not None and line.after_weigh_in_g > line.grams:
@@ -278,7 +278,7 @@ def settle_now(
         spools,
         books_again=settlement.books_again,
         allow_unsplit=settlement.quick is not None,
-        before_move=replaced if settlement.moved else (),
+        replaced=replaced,
     )
 
     if settlement.quick is not None:
@@ -469,13 +469,20 @@ def _add_lines(
     *,
     books_again: bool,
     allow_unsplit: bool,
-    before_move: Sequence[SettlementLine],
+    replaced: Sequence[SettlementLine],
 ) -> None:
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
     placement = load_placement(session, attempt, named, books_again=books_again)
     started_with = _first_estimates(session, attempt.attempt_id)
     from_slots: list[tuple[SettlementLine, bool]] = []
-    originals = {line.line_id: line for line in before_move}
+    originals = {line.line_id: line for line in replaced}
+    # The detailed form sends the spool and channel but no ledger ID. A change of
+    # grams on the holder mustn't move them to a feeder that used this spool too.
+    holder_lines = {
+        line.spool_id: line.line_id
+        for line in replaced
+        if line.channel is None and as_usage(line).from_holder
+    }
 
     for usage in added:
         placed = PlacedLine(attempt.started_at, None, ())
@@ -530,7 +537,8 @@ def _add_lines(
                 {"replacement_id": str(line.id), "line_id": str(usage.line_id)},
             ]
 
-        if usage.from_holder and usage.channel is None:
+        same_holder = spool_id in holder_lines and usage.line_id in (None, holder_lines[spool_id])
+        if usage.channel is None and (usage.from_holder or same_holder):
             numbered.opened_lines = [*numbered.opened_lines, {HOLDER_LINE_FACT: str(line.id)}]
 
         if original is not None:

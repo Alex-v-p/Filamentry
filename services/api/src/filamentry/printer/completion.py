@@ -62,6 +62,7 @@ from filamentry.printer.saved_form import (
     drop_form,
     is_same_form,
     saved_form,
+    waiting_form,
 )
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import PrintChanges, Settlement, ShownSpool, UsageLine
@@ -102,16 +103,21 @@ def _quick_form(
     if omitted and attempt.usage_confirmed and not failed:
         return form
 
+    waiting_answer = waiting_form(attempt) if request.patch else None
     if omitted and not attempt.usage_confirmed:
         lines = _suggested_usage(session, attempt, form.result, places)
     else:
-        lines = spools.usage_lines(session, attempt.id, request, failed=failed)
+        lines = spools.usage_lines(
+            session, attempt.id, request, failed=failed,
+            waiting=waiting_answer.lines if waiting_answer else None,
+        )
 
     corrects = request.corrects if request.corrects is not None else form.corrects
     if request.patch or (failed and omitted):
         corrects = attempt.settlement_number if corrects is None else corrects
 
-    return replace(form, lines=lines, corrects=corrects)
+    expanded = replace(form, lines=lines, corrects=corrects)
+    return filled_in(expanded, waiting_answer) if waiting_answer else expanded
 
 
 def _suggested_usage(
@@ -130,7 +136,8 @@ def _suggested_usage(
         if stock and stock.material is None and not draft.in_slot and not draft.saved:
             stock = None
         line = draft.saved or UsageLine(
-            stock.spool_id if stock else None, draft.channel, None, Provenance.MANUAL
+            stock.spool_id if stock else None, draft.channel, None, Provenance.MANUAL,
+            from_slot_uncertainty=bool(draft.in_slot and draft.in_slot.from_uncertain_swap),
         )
         if line.grams is None and draft.is_measured:
             line = replace(line, grams=draft.grams, provenance=Provenance.MEASURED)
@@ -871,11 +878,17 @@ def _measured_lines(
     channels = {place.channel for place in places if place.spool_id == offer.spool_id}
     channel = channels.pop() if len(channels) == 1 else None
     measured = UsageLine(offer.spool_id, channel, offer.used_g, Provenance.MEASURED)
-    others = dict.fromkeys(
-        UsageLine(place.spool_id, place.channel, None, Provenance.MANUAL)
-        for place in places
-        if place.spool_id != offer.spool_id
-    )
+    others: list[UsageLine] = []
+    for place in places:
+        if place.spool_id == offer.spool_id:
+            continue
+        line = UsageLine(
+            place.spool_id, place.channel, None, Provenance.MANUAL,
+            from_slot_uncertainty=place.from_uncertain_swap,
+        )
+        # A known spool and channel can recur. Each unknown colour needs its own answer.
+        if line.spool_id is None or line not in others:
+            others.append(line)
 
     return (measured, *others)
 

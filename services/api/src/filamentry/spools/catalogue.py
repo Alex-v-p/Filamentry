@@ -32,7 +32,7 @@ from filamentry.spools.administration import (
 from filamentry.spools.books import SpoolBook, load_book, load_books
 from filamentry.spools.contracts import DemoSpool, SpoolStock
 from filamentry.spools.inputs import exact_grams, grams_change
-from filamentry.spools.models import CodeCounter, Spool, Tare, WeighIn
+from filamentry.spools.models import CodeCounter, Spool, Tare
 from filamentry.spools.preferences import get_preferences
 from filamentry.spools.stock import (
     current_tares,
@@ -267,6 +267,10 @@ def update_spool(
             return None
         return weighing.record_reading(session, actor, spool_id, reading).event_id
 
+    restated = None
+    if "tare_g" in changed:
+        restated = tares.restate_readings(session, load_book(session, spool.id), after["tare_g"], reason=None)
+
     for name in changed - {"tare_g"}:
         setattr(spool, name, after[name])
     save_with_unique_label(session, spool)
@@ -284,12 +288,10 @@ def update_spool(
     values = [history.described(spool.id, name) for name in in_order if name != "tare_g"]
     facts: dict[str, Any] = {}
     ends = history.changed(*values)
-    if "tare_g" in changed:
-        tare = tares.add_tare(session, spool.id, after["tare_g"], reason=None)
-        attached = session.scalars(select(WeighIn.id).where(WeighIn.tare_id == tare.id))
-        facts = {"tare_id": str(tare.id), "tares_before": dict.fromkeys(map(str, attached))}
+    if restated is not None:
+        facts = {"tare_id": str(restated.tare_id), "tares_before": restated.tares_before}
         values.extend((history.empty_weight(spool.id), history.anchor(spool.id)))
-        ends |= history.changed(history.empty_weight(spool.id))
+        ends |= restated.ends_undo
         mark_stock_changed(session, [spool.id])
     elif reading is not None:
         refuse_retired(spool)
