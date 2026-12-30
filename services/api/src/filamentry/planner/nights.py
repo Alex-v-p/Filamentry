@@ -14,6 +14,7 @@ from filamentry.planner.calculating.new_plan import (
     make_plan,
     ran_out_of_time,
 )
+from filamentry.planner.calculating.subset import check_coverage, subset
 from filamentry.planner.engine.calendar import Calendar, to_seconds
 from filamentry.planner.engine.types import Budget, PlanResult
 from filamentry.planner.explain.changes import no_plan_view
@@ -55,7 +56,7 @@ def ask_all(session: Session, unsaved: SettingsRequest | None, budget: Budget) -
     def column(choice: NightChoice, switches: NightSwitches) -> NightColumn:
         question = ask(session, now, settings=settings, night_switches=switches, budget=budget)
 
-        return NightColumn(choice, question)
+        return NightColumn(choice, subset(question))
 
     fastest = column(NightChoice.FASTEST, NightSwitches(True, False))
     # Too long for a day: these get their exception by themselves, named, and saved on accepting.
@@ -111,6 +112,7 @@ def compare(
 
 def _column_view(session: Session, column: NightColumn, answer: PlanResult) -> NightPlanView:
     question = column.question
+    check_coverage(question, answer)
     plan = make_plan(session, question, answer, About((Cause(CauseCode.NIGHTS),)))
     shown = not_stored(plan, question.accepted, question.now)
     names = PlanNames(session, plan)

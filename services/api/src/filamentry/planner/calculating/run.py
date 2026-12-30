@@ -34,6 +34,12 @@ from filamentry.planner.calculating.new_plan import (
     ran_out_of_time,
 )
 from filamentry.planner.calculating.solver_process import solve
+from filamentry.planner.calculating.subset import (
+    check_coverage,
+    conflicts,
+    has_independent_work,
+    subset,
+)
 from filamentry.planner.engine.types import PlanResult
 from filamentry.planner.explain.changes import no_plan_view, smallest_changes
 from filamentry.planner.explain.names import PlanNames
@@ -138,12 +144,17 @@ def _earlier_version(session: Session, request: CalculationRequest) -> StoredPla
     return plan_store.read_plan(session, request.proposal_id)
 
 
-def _calculate_proposal(context: JobContext, calculation_id: UUID) -> None:
+def _calculate_proposal(
+    context: JobContext, calculation_id: UUID, *, retry_stale: bool = True
+) -> None:
     factory = context.session_factory
 
     with factory() as session:
         _one_moment(session)
         row = session.get_one(CalculationRow, calculation_id)
+        if row.state not in BUSY_STATES:
+            return
+
         request = CalculationRequest.model_validate(row.request)
         limit_s = row.limit_s
         switches = request.night_switches
@@ -160,10 +171,31 @@ def _calculate_proposal(context: JobContext, calculation_id: UUID) -> None:
         _finish(factory, calculation_id, why_not, {})
         return
 
-    answers = solve([question.problem], limit_s=limit_s, while_waiting=_still_wanted(context))
+    question = subset(question)
+    if not question.problem.runs:
+        _finish(factory, calculation_id, CalculationOutcome.NOTHING_TO_PLAN, {})
+        return
+
+    started = time.monotonic()
+    checkpoint = _still_wanted(context)
+    answers = solve([question.problem], limit_s=limit_s, while_waiting=checkpoint)
+
+    blocked = conflicts(answers[0]) if answers else {}
+    if blocked and has_independent_work(question.problem, set(blocked)):
+        # One bounded retry. Keep the original refusal when no independent branch remains.
+        other = subset(question, blocked)
+        remaining = limit_s - (time.monotonic() - started)
+        if 0 < len(other.problem.runs) < len(question.problem.runs) and remaining > 0:
+            alternative = solve([other.problem], limit_s=remaining, while_waiting=checkpoint)
+            if alternative and alternative[0].planned and has_a_plan(alternative[0]):
+                question, answers = other, alternative
 
     with unit_of_work(factory) as session:
-        _store_answer(session, calculation_id, request, question, answers)
+        if _store_answer(session, calculation_id, request, question, answers, retry_stale):
+            return
+
+    # Release the transaction before reading a fresh snapshot and running the solver again.
+    _calculate_proposal(context, calculation_id, retry_stale=False)
 
 
 def _store_answer(
@@ -172,13 +204,15 @@ def _store_answer(
     request: CalculationRequest,
     question: PlanQuestion,
     answers: list[PlanResult] | None,
-) -> None:
+    retry_stale: bool,
+) -> bool:
+    """False only when another calculation from fresh inputs is needed."""
     plan_store.lock_planner(session)
     row = _busy_row(session, calculation_id)
 
     # Cancelled or replaced while the solver worked.
     if row is None:
-        return
+        return True
 
     basis = basis_of(question)
     row.input_fingerprint = basis.fingerprint
@@ -186,7 +220,7 @@ def _store_answer(
     if answers is None:
         row.stopped_by_clock = True
         _end(row, CalculationOutcome.TIME_WAS_UP, {})
-        return
+        return True
 
     [result] = answers
     row.steps = result.steps
@@ -194,13 +228,17 @@ def _store_answer(
 
     if ran_out_of_time(result):
         _end(row, CalculationOutcome.TIME_WAS_UP, {})
-        return
+        return True
 
     # Nothing is planned on an old answer.
     if basis_now(session).fingerprint != basis.fingerprint:
-        _end(row, CalculationOutcome.INPUT_CHANGED, {})
-        return
+        if retry_stale:
+            return False
 
+        _end(row, CalculationOutcome.INPUT_CHANGED, {})
+        return True
+
+    check_coverage(question, result)
     about = About(
         causes=causes_of(question, request),
         project_id=request.project_id,
@@ -213,7 +251,7 @@ def _store_answer(
     if not has_a_plan(result):
         no_plan = no_plan_view(names, question, result)
         _end(row, CalculationOutcome.NO_PLAN, {"no_plan": no_plan.model_dump(mode="json")})
-        return
+        return True
 
     facts: dict[str, Any] = {"is_proven": plan.is_proven}
 
@@ -221,7 +259,7 @@ def _store_answer(
     if question.night_switches is None and is_same_plan(question, plan):
         facts["draft_was_saved"] = _save_draft(session, plan)
         _end(row, CalculationOutcome.SAME_AS_ACCEPTED, facts)
-        return
+        return True
 
     # So that a second try can be pinned or left out from its proposal.
     add_missing_prints(session, [one for one in plan.runs if one.try_number > 1])
@@ -236,6 +274,7 @@ def _store_answer(
         ],
     }
     _end(row, CalculationOutcome.NEW_PLAN, facts)
+    return True
 
 
 def _save_draft(session: Session, plan: NewPlan) -> bool:
@@ -270,6 +309,8 @@ def _calculate_nights(context: JobContext, calculation_id: UUID) -> None:
         limit_s = row.limit_s
         columns = nights.ask_all(session, request.settings, nights_budget(limit_s))
         why_not = columns[0].question.why_not
+        if why_not is None and not columns[0].question.problem.runs:
+            why_not = CalculationOutcome.NOTHING_TO_PLAN
 
     if why_not is not None:
         _finish(factory, calculation_id, why_not, {})

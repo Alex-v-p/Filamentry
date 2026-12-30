@@ -1,6 +1,6 @@
 """What the owner enters by hand: plates without a file, their contents and estimates."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
@@ -39,6 +39,7 @@ from filamentry.imports.figure_catch_up import present_states
 from filamentry.imports.history_format import figures, part_item, pieces, sentence_case
 from filamentry.imports.history_text import PlateChange, Words
 from filamentry.imports.models import Estimate, Plate
+from filamentry.imports.values import channel_from_json
 from filamentry.library import service as library
 
 # The column is a 32-bit integer.
@@ -206,6 +207,32 @@ def _with_revisions_in_use(
     ]
 
 
+def merge_channels(
+    saved: Sequence[ChannelRequirement],
+    supplied: Sequence[ChannelRequirement],
+    fields: Mapping[int, set[str]],
+) -> list[ChannelRequirement]:
+    """Merge by channel identity, keeping omitted values distinct from an explicit clear."""
+    merged = {line.channel: line for line in saved}
+    if len({line.channel for line in supplied}) != len(supplied):
+        raise InvalidInputError("Enter each colour once.")
+
+    for line in supplied:
+        old = merged.get(line.channel)
+        if old is None:
+            merged[line.channel] = line
+            continue
+
+        changes = {
+            key: getattr(line, key)
+            for key in ("material", "colour_name", "colour_hex", "grams")
+            if key in fields.get(line.channel, set())
+        }
+        merged[line.channel] = replace(old, **changes)
+
+    return list(merged.values())
+
+
 def set_manual_estimate(
     session: Session,
     actor: Actor,
@@ -217,6 +244,9 @@ def set_manual_estimate(
     not_used: Collection[int] = (),
     for_filaments: Sequence[FilamentChoice] | None = None,
     grams_include_waste: bool | None = None,
+    patch: bool | None = None,
+    supplied: set[str] | None = None,
+    channel_fields: Mapping[int, set[str]] | None = None,
 ) -> UUID:
     """Becomes the estimate in use, made for the plate as it is now. The one before stays.
 
@@ -227,14 +257,71 @@ def set_manual_estimate(
     """
     # Locked, so that of two equal requests at once the second one sees the first.
     plate = load_plate(session, plate_id, lock=True)
-    _check_figures(channels, total_grams, duration_s)
-
-    if total_grams is None and duration_s is None and all(c.grams is None for c in channels):
-        raise InvalidInputError("Enter the grams or the print time.")
-
     states = present_states(session, [plate_id])
     judged = judge_plates(session, [plate_id], states).get(plate_id)
     before = judged.estimate if judged else None
+
+    # Older callers have no field mask. A time on its own can amend the owner's
+    # current figures for this plate without borrowing grams from a file or print.
+    # Explicit replacement and edits for another filament keep their own meaning.
+    if (
+        patch is None
+        and duration_s is not None
+        and total_grams is None
+        and not channels
+        and not not_used
+        and for_filaments is None
+        and grams_include_waste is None
+        and judged is not None
+        and judged.state in (EstimateState.CURRENT, EstimateState.INCOMPLETE)
+        and before is not None
+        and before.source == Provenance.MANUAL
+        and before.for_filaments is None
+        and not before.conflicts
+    ):
+        patch = True
+        supplied = {"duration_s"}
+        channel_fields = {}
+
+    if patch:
+        if supplied is None or channel_fields is None:
+            raise InvalidInputError("Say which figures changed.")
+
+        # A patch can complete the current slice, never promote a superseded one.
+        if before is not None and for_filaments is None:
+            if (
+                judged is None
+                or judged.state not in (EstimateState.CURRENT, EstimateState.INCOMPLETE)
+                or before.conflicts
+                or before.for_filaments is not None
+            ):
+                raise ConflictError("Check the changed slice before editing its figures.")
+
+            channels = merge_channels(
+                [channel_from_json(one) for one in before.channels], channels, channel_fields
+            )
+            if "duration_s" not in supplied:
+                duration_s = before.duration_s
+            if "total_grams" not in supplied:
+                total_grams = before.total_grams
+            if "grams_include_waste" not in supplied:
+                grams_include_waste = before.grams_include_waste
+            if "not_used" not in supplied:
+                not_used = [one["channel"] for one in before.channels if one.get("not_used")]
+        else:
+            channels = merge_channels([], channels, channel_fields)
+
+        if not set(not_used) <= {one.channel for one in channels}:
+            raise InvalidInputError("Choose a colour on this plate.")
+
+    _check_figures(channels, total_grams, duration_s)
+    if (
+        total_grams is None
+        and duration_s is None
+        and all(c.grams is None or c.channel in not_used for c in channels)
+    ):
+        raise InvalidInputError("Enter the grams or the print time.")
+
     # What the owner left out is unknown, and stored as such.
     filaments = figure_events.filaments_for(
         states[plate_id], figure_events.as_filaments(for_filaments)

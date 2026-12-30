@@ -77,6 +77,36 @@ def _check_line(line: HourLine, field: str) -> None:
 # --- The settings ---------------------------------------------------------------------------------
 
 
+def merge_hours(
+    lines: tuple[HourLine, ...] | None, field: str = "weekday_hours"
+) -> tuple[HourLine, ...] | None:
+    """Combine overlapping windows on the same local day before checking the week."""
+    if not lines:
+        return lines
+
+    if len(lines) > _MOST_LINES:
+        raise refusal("too_many_lines", "Use at most 4 lines.", field)
+
+    for index, line in enumerate(lines):
+        _check_line(line, f"{field}.{index}")
+
+    merged: list[HourLine] = []
+    for line in sorted(lines, key=_span):
+        start, end = _span(line)
+        if merged and start < _span(merged[-1])[1]:
+            if end > _span(merged[-1])[1]:
+                # A line crossing two midnights cannot be shortened to its clock times.
+                combined = HourLine(merged[-1].start, line.end)
+                if _span(combined)[1] != end or combined.start == combined.end:
+                    return lines
+
+                merged[-1] = combined
+        else:
+            merged.append(line)
+
+    return lines if len(merged) == len(lines) else tuple(merged)
+
+
 def has_swap_hours(values: PlannerValues) -> bool:
     return bool(values.weekday_hours or values.weekend_hours)
 
@@ -92,19 +122,12 @@ def check_values(
 ) -> None:
     """``dates`` are the stored ones that aren't past. ``before`` is the present record.
 
-    ``may_become_unset``: only an undo can bring back that the swap hours were never set.
+    ``may_become_unset`` is kept for callers of the old Undo contract.
     ``sleep_before_overlaps``: an undo gives one reason, and D9 names the sleep hours first.
     """
     _check_ranges(values)
     _check_sleep_shape(values.sleep_hours)
     _check_lines(values)
-
-    if has_swap_hours(before) and not has_swap_hours(values) and not may_become_unset:
-        raise refusal(
-            "last_hours_removed",
-            "Keep at least one time in the week, or no plan is possible.",
-            "weekday_hours",
-        )
 
     week = _week(values)
     sleep_changed = before.sleep_hours != values.sleep_hours

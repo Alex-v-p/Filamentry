@@ -14,7 +14,8 @@ import {
   ChangedElsewhereNote,
   EditFormDirective,
   HoursField,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   SwitchField,
   TimeField,
   askConflictsInDialog,
@@ -60,7 +61,8 @@ const PREVIEW_DELAY_MS = 500;
     HoursField,
     Note,
     NumberField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SettingRow,
     SwitchField,
     TimeField,
@@ -100,7 +102,7 @@ export class RulesForm {
   protected readonly fieldsOff = computed(() => (this.connection.isOffline() ? '' : null));
 
   protected readonly hasNoHours = computed(
-    () => this.view().weekday_hours === null && this.view().weekend_hours === null,
+    () => !this.view().weekday_hours?.length && !this.view().weekend_hours?.length,
   );
 
   /** Plates that can never fit between two nights, also once their exception is on. */
@@ -180,9 +182,7 @@ export class RulesForm {
     },
   });
 
-  protected readonly canSave = computed(
-    () => this.editForm.changed() && !this.connection.isOffline() && !this.run.busy(),
-  );
+  protected readonly runBusy = this.run.busy;
 
   constructor() {
     askConflictsInDialog(this.editForm, {
@@ -268,7 +268,12 @@ export class RulesForm {
   }
 
   private canPreview(): boolean {
-    return this.editForm.changed() && !this.editForm.fields().invalid();
+    const values = this.editForm.values();
+    return (
+      !!(values.weekday.length || values.weekend.length) &&
+      this.editForm.changed() &&
+      !this.editForm.fields().invalid()
+    );
   }
 
   private askPreview({ evenUnchanged = false } = {}): Observable<PreviewState> {
@@ -359,6 +364,9 @@ export class RulesForm {
   private saved(view: SettingsSaved): void {
     this.record.accept(view);
     this.toasts.success('Rules saved');
+    if (!view.weekday_hours?.length && !view.weekend_hours?.length) {
+      return;
+    }
 
     this.run.start((idempotencyKey) =>
       this.api.post('/api/v1/planner/calculations', { body: { cause: 'rules' }, idempotencyKey }),

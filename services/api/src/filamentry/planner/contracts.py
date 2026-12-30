@@ -583,7 +583,7 @@ class HourLine:
 class PlannerValues:
     """Everything that one save of the settings sets."""
 
-    # None: never set, for both at once. Empty: set, with no hours on those days.
+    # None: unspecified for this group. Empty: set, with no hours on those days.
     weekday_hours: tuple[HourLine, ...] | None
     weekend_hours: tuple[HourLine, ...] | None
     sleep_hours: HourLine

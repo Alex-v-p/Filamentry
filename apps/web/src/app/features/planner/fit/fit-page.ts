@@ -15,6 +15,10 @@ import { LoadContent, LoadSkeleton, LoadState, SkeletonRows } from '../../../sha
 import {
   DateTimeFields,
   DayAndTime,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
   dayAndTimeRules,
   localMoment,
   resolveLocalTime,
@@ -76,6 +80,9 @@ const PREVIEW_DELAY_MS = 500;
     LoadState,
     RouterLink,
     SkeletonRows,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
   ],
   templateUrl: './fit-page.html',
   host: { class: 'block' },
@@ -122,8 +129,6 @@ export class FitPage {
   protected readonly ready = form(this.readyModel, (path) => dayAndTimeRules(path));
 
   protected readonly saving = signal(false);
-
-  protected readonly missingReason = signal(false);
 
   protected readonly isDirty = signal(false);
 
@@ -172,6 +177,39 @@ export class FitPage {
 
     return state.kind === 'found' && state.view.offer !== null;
   });
+
+  private readonly useSchedule = signal(false);
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (this.connection.isOffline()) {
+        return [{ message: 'Reconnect to save the fit.' }];
+      }
+
+      if (!this.collect()) {
+        return [{ field: 'plates', message: 'Choose a fit answer for at least one part.' }];
+      }
+
+      const { day, time } = this.readyModel();
+      if (this.misfits().length && (day || time) && !this.newVersionAt()) {
+        return [{ field: 'ready', message: 'Enter a valid day and time or clear both.' }];
+      }
+
+      if (this.useSchedule() && !this.canAccept()) {
+        return [{ message: 'No schedule is ready. You can still save the answer.' }];
+      }
+
+      return [];
+    },
+    revision: this.answers,
+    submit: () => (this.useSchedule() ? this.accept() : this.save()),
+    review: () => this.check.reload(),
+  });
+
+  protected submit(useSchedule = false): void {
+    this.useSchedule.set(useSchedule);
+    void this.feedback.submit();
+  }
 
   private readonly previewRequest = computed(() => {
     const [first] = this.misfits();
@@ -247,6 +285,7 @@ export class FitPage {
     const parts = { ...this.answers()[plate.plate.run_id]?.parts, [partId]: answer };
 
     this.change(plate, { parts });
+    this.feedback.corrected('plates');
   }
 
   protected change(plate: FitPlate, changes: Partial<PlateAnswer>): void {
@@ -288,9 +327,13 @@ export class FitPage {
           text = 'Fit saved. See the change on the planner';
         }
 
-        return { text, undo: saved ? this.undo(saved.event_id) : undefined };
+        return { text };
       },
-      refused: () => this.saving.set(false),
+      refused: (problem) => {
+        this.saving.set(false);
+        this.feedback.refuse(problem);
+        this.feedback.present(false);
+      },
     });
   }
 
@@ -314,17 +357,16 @@ export class FitPage {
           body: { offer, fit },
           idempotencyKey,
         }),
-      done: (accepted) => {
+      done: () => {
         this.leave();
 
-        return {
-          text: 'New plan accepted',
-          undo: accepted?.event_id ? this.undo(accepted.event_id) : undefined,
-        };
+        return { text: 'New plan accepted' };
       },
       refused: (problem) => {
         this.saving.set(false);
 
+        this.feedback.refuse(problem);
+        this.feedback.present(false);
         if (problem.code === 'plan_changed') {
           this.moves.set({ kind: 'changed' });
           this.check.reload();
@@ -367,8 +409,7 @@ export class FitPage {
       };
     }
 
-    const readyAt =
-      view.plates.find((one) => one.new_version_at)?.new_version_at ?? view.new_version_default_at;
+    const readyAt = view.plates.find((one) => one.new_version_at)?.new_version_at;
 
     this.answers.set(answers);
     this.readyModel.set(readyAt ? localMoment(Date.parse(readyAt)) : { day: null, time: null });
@@ -405,32 +446,11 @@ export class FitPage {
           ];
     });
 
-    const needsReason = this.misfits().some((one) => this.reasonOf(one) === null);
-
-    this.missingReason.set(needsReason);
-
-    if (needsReason) {
-      document.querySelector<HTMLElement>('[data-reason] button')?.focus();
-    }
-
-    return needsReason || plates.length === 0 ? null : { plates };
+    return plates.length === 0 ? null : { plates };
   }
 
   private leave(): void {
     this.isDirty.set(false);
     void this.router.navigateByUrl(plannerLinks.plan);
-  }
-
-  private undo(eventId: string) {
-    return {
-      doing: 'undoing your answers',
-      notDone: 'Couldn’t undo this.',
-      send: (idempotencyKey: string) =>
-        this.api.post('/api/v1/planner/undo/{event_id}', {
-          path: { event_id: eventId },
-          idempotencyKey,
-        }),
-      done: () => undefined,
-    };
   }
 }

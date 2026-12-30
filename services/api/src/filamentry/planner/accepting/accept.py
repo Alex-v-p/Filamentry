@@ -18,6 +18,8 @@ from filamentry.planner import fit_checks, plan_store
 from filamentry.planner.accepting import history, plan_rows
 from filamentry.planner.accepting.applying import Applied, apply, hold_all, refuse_changed
 from filamentry.planner.builds import pieces
+from filamentry.planner.builds.finishing import settle_projects
+from filamentry.planner.builds.stored import lock_projects, require_open
 from filamentry.planner.calculating.previews import plan_of_offer
 from filamentry.planner.plan_contracts import (
     AcceptedPlan,
@@ -39,6 +41,7 @@ def accept(
     *,
     seen_basis: str,
     printed_before: Sequence[PrintedBefore] = (),
+    feasible_only: bool = False,
 ) -> AcceptedPlan:
     """Stores the draft in the projects, reserves the filament and gives the plan its number.
 
@@ -58,7 +61,14 @@ def accept(
     revisions = hold_all(session, plan)
     _refuse_if_changed(session, plan, previous, seen_basis)
     _refuse_without_plates(plan)
-    _take_printed_before(session, plan, printed_before)
+    if feasible_only:
+        # A quick schedule leaves any unmentioned older pieces available for later.
+        _check_subset(plan)
+        if printed_before:
+            projects = {run.project_id for run in plan.runs if run.project_id is not None}
+            take_selected_pieces(session, projects, printed_before)
+    else:
+        _take_printed_before(session, plan, printed_before)
 
     models = history.models_of(session, history.planned(plan))
     applied = apply(session, actor, plan, models=models, revisions=revisions)
@@ -133,6 +143,52 @@ def _refuse_without_plates(plan: NewPlan) -> None:
         raise ConflictError(
             "Nothing in this plan can be printed yet.", code=PlanRefusal.NOTHING_PLANNED
         )
+
+
+def _check_subset(plan: NewPlan) -> None:
+    """A proposal can predate quick scheduling. Never reserve a placeholder from one."""
+    for run in history.planned(plan):
+        if run.had_started:
+            continue
+
+        if (
+            run.is_placeholder
+            or run.duration_s is None
+            or run.starts_at is None
+            or not run.lines
+            or any(
+                line.spool_id is None or line.estimate_g is None or line.reserved_g is None
+                for line in run.lines
+            )
+        ):
+            raise ConflictError(
+                "A plate still needs figures or a spool. Calculate again.",
+                code=PlanRefusal.PLAN_CHANGED,
+            )
+
+
+def take_selected_pieces(
+    session: Session, project_ids: set[UUID], answers: Sequence[PrintedBefore]
+) -> None:
+    """Keep the per-revision choices separate from the legacy whole-build answer."""
+    plan_store.lock_planner(session)
+    selected = {(one.project_id, one.revision_id): one for one in answers}
+    projects = lock_projects(session, project_ids & {one.project_id for one in answers})
+    questions = pieces.printed_before(session, list(projects))
+    available = {(q.project_id, q.revision_id): q for q in questions}
+    if len(selected) != len(answers) or any(
+        key not in available or (answer.use_them and available[key].pieces < answer.offered)
+        for key, answer in selected.items()
+    ):
+        raise pieces.pieces_taken(questions)
+
+    for key in sorted(selected, key=lambda k: not available[k].is_in_use):
+        answer = selected[key]
+        project = projects[answer.project_id]
+        require_open(project)
+        pieces.answer_printed_before(session, project, answer.revision_id, use_them=answer.use_them)
+
+    settle_projects(session, projects)
 
 
 def _take_printed_before(session: Session, plan: NewPlan, answers: Sequence[PrintedBefore]) -> None:

@@ -25,6 +25,7 @@ export type RowStatus =
   | { code: 'short'; spool: string; grams: number | null; atLeast: boolean }
   | { code: 'plate_not_planned'; plate: string }
   | { code: 'waits_for_fit'; plates: string[] }
+  | { code: 'not_found' }
   | { code: 'planned' };
 
 export interface RowStatusView {
@@ -83,6 +84,7 @@ const TABLE: Table = {
       'none',
       'ruler',
     ),
+  not_found: () => view('Still looking for a place', 'warn', 'clock'),
   planned: () => view('Planned', 'none', 'clock'),
 };
 

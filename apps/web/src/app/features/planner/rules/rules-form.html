@@ -1,14 +1,15 @@
 <form
+  #edit="appEditForm"
   class="col g32 min-[1100px]:grid min-[1100px]:grid-cols-[minmax(0,1fr)_380px] min-[1100px]:items-start min-[1100px]:gap-12"
   [appEditForm]="editForm"
-  [saveUnavailable]="!canSave()"
+  [saveUnavailable]="connection.isOffline() || runBusy()"
 >
   <div class="col g48 min-w-0">
     @if (hasNoHours()) {
       <app-note
         kind="warn"
         heading="When can you swap plates?"
-        body="Without hours nothing can be planned, because every print needs you to take off the one before."
+        body="Your queue works without hours. Add hours for a timetable."
       />
     }
 
@@ -29,6 +30,7 @@
             [days]="weekdays"
             [others]="[{ days: weekend, rows: editForm.values().weekend }]"
             [unavailable]="fieldsOff()"
+            appSubmitField="weekday"
             [formField]="editForm.fields.weekday"
           />
         </div>
@@ -42,6 +44,7 @@
             [days]="weekend"
             [others]="[{ days: weekdays, rows: editForm.values().weekday }]"
             [unavailable]="fieldsOff()"
+            appSubmitField="weekend"
             [formField]="editForm.fields.weekend"
           />
         </div>
@@ -55,6 +58,7 @@
               label="Asleep, from"
               hideLabel
               [unavailable]="fieldsOff()"
+              appSubmitField="sleep.from"
               [formField]="editForm.fields.sleep.from"
             />
 
@@ -66,6 +70,7 @@
               hideLabel
               isEnd
               [unavailable]="fieldsOff()"
+              appSubmitField="sleep.to"
               [formField]="editForm.fields.sleep.to"
             />
           </div>
@@ -137,6 +142,7 @@
             [least]="0"
             [most]="120"
             [unavailable]="fieldsOff()"
+            appSubmitField="swapMin"
             [formField]="editForm.fields.swapMin"
           />
         </app-setting-row>
@@ -178,6 +184,7 @@
             [least]="0"
             [most]="240"
             [unavailable]="fieldsOff()"
+            appSubmitField="finishLaterMin"
             [formField]="editForm.fields.finishLaterMin"
           />
         </app-setting-row>
@@ -260,7 +267,14 @@
       </section>
     }
 
-    <app-save-problem what="Your change" [form]="editForm" />
+    <app-submit-summary [feedback]="edit.submission" />
+    <p id="rules-save-info" class="s m">
+      @if (connection.isOffline()) {
+        Reconnect to save these rules.
+      } @else if (runBusy()) {
+        Wait for this calculation to finish.
+      }
+    </p>
 
     <div class="col g8">
       <button
@@ -268,9 +282,13 @@
         kind="primary"
         type="submit"
         [saving]="editForm.saving()"
-        [unavailable]="!canSave()"
+        [reasonId]="connection.isOffline() || runBusy() ? 'rules-save-info' : null"
       >
-        Save and see the new plan
+        {{
+          editForm.values().weekday.length || editForm.values().weekend.length
+            ? 'Save and see the new plan'
+            : 'Save rules'
+        }}
       </button>
 
       @if (editForm.changed()) {

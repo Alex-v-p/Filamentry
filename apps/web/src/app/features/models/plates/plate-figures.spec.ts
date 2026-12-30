@@ -48,6 +48,12 @@ describe('saving a manual estimate without an answer', () => {
     )!;
     const url = '/api/v1/imports/plates/p1/estimates';
 
+    save.click();
+    await settle();
+    http.expectNone(url);
+    expect(document.activeElement).toBe(field);
+    expect(document.body.textContent).toContain('Enter the grams of a colour or the print time.');
+
     field.value = '12.50';
     field.dispatchEvent(new Event('input'));
     save.click();

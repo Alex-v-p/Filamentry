@@ -1,76 +1,113 @@
-/** Grams per colour and the print time (D5, "Typing figures"). Nothing is filled in beforehand. */
 import { Component, computed, input, signal } from '@angular/core';
 
 import { toThousandths } from '../../../core/format/decimal';
-import { DurationField, GramsField } from '../../../shared/ui/forms';
+import { SubmitFieldDirective, type SubmitIssue } from '../../../shared/ui/forms';
+import { parseDuration } from '../../../shared/ui/forms/values/duration-text';
+import { parseEstimateGrams } from '../../../shared/estimate/estimate-values';
 import { filamentName, type FigureLine, type TypedFigures } from './plate-figures';
 
 const MOST_GRAMS = toThousandths('9999.99')!;
 
 @Component({
   selector: 'app-planner-figure-fields',
-  imports: [DurationField, GramsField],
+  imports: [SubmitFieldDirective],
   host: { class: 'col g12' },
   template: `
     @for (line of lines(); track line.channel) {
-      <app-grams-field
-        [label]="lines().length > 1 ? 'Grams of ' + name(line) : 'Grams'"
-        [value]="grams()[line.channel] ?? null"
-        (valueChange)="setGrams(line.channel, $event)"
-      />
+      <label class="col g4" [appSubmitField]="'channel-' + line.channel + '.grams'">
+        {{ lines().length > 1 ? 'Grams of ' + name(line) : 'Grams' }}
+        <input
+          class="input min-h-11"
+          type="text"
+          inputmode="decimal"
+          placeholder="Unknown"
+          [value]="grams()[line.channel] ?? ''"
+          (input)="setGrams(line.channel, $any($event.target).value)"
+        />
+      </label>
     }
 
-    <app-duration-field label="Print time" [(value)]="seconds" />
+    <div class="row wrap g8" appSubmitField="duration_s">
+      <label class="col g4">
+        Hours
+        <input
+          class="input min-h-11 w-24"
+          type="text"
+          inputmode="numeric"
+          [value]="hours()"
+          (input)="hours.set($any($event.target).value)"
+        />
+      </label>
 
-    @if (mistake()) {
-      <p class="err-t" role="alert">{{ mistake() }}</p>
-    }
+      <label class="col g4">
+        Minutes
+        <input
+          class="input min-h-11 w-24"
+          type="text"
+          inputmode="numeric"
+          [value]="minutes()"
+          (input)="minutes.set($any($event.target).value)"
+        />
+      </label>
+    </div>
   `,
 })
 export class FigureFields {
   readonly lines = input.required<readonly FigureLine[]>();
-
-  protected readonly grams = signal<Readonly<Record<number, string | null>>>({});
-
-  protected readonly seconds = signal<number | null>(null);
-
-  private readonly tried = signal(false);
-
-  readonly isChanged = computed(
-    () => this.seconds() !== null || Object.values(this.grams()).some((one) => one !== null),
-  );
-
-  private readonly wrong = computed(() => {
-    const amounts = this.lines().map((line) => toThousandths(this.grams()[line.channel]));
-
-    if (amounts.some((one) => one === null || one <= 0n || one > MOST_GRAMS)) {
-      return this.lines().length > 1
-        ? 'Enter the grams of every colour, 0.01 to 9,999.99 g.'
-        : 'Enter the grams, 0.01 to 9,999.99 g.';
-    }
-
-    return (this.seconds() ?? 0) < 60 ? 'Enter the print time, at least 1 minute.' : null;
-  });
-
-  protected readonly mistake = computed(() => (this.tried() ? this.wrong() : null));
-
+  protected readonly grams = signal<Record<number, string>>({});
+  protected readonly hours = signal('');
+  protected readonly minutes = signal('');
   protected readonly name = filamentName;
 
-  protected setGrams(channel: number, value: string | null): void {
+  private readonly duration = computed(() =>
+    parseDuration({ hours: this.hours(), minutes: this.minutes() }),
+  );
+
+  readonly isChanged = computed(() =>
+    Boolean(
+      this.hours() || this.minutes() || Object.values(this.grams()).some((one) => one.trim()),
+    ),
+  );
+
+  readonly issues = computed<SubmitIssue[]>(() => {
+    const issues: SubmitIssue[] = [];
+    let hasGrams = false;
+
+    for (const line of this.lines()) {
+      const field = `channel-${line.channel}.grams`;
+      const parsed = parseEstimateGrams(this.grams()[line.channel] ?? '');
+      hasGrams ||= parsed.value !== null;
+      const amount = toThousandths(parsed.value);
+      if (parsed.problem) {
+        issues.push({ field, message: parsed.problem });
+      } else if (amount !== null && (amount <= 0n || amount > MOST_GRAMS)) {
+        issues.push({ field, message: 'Enter more than 0 and at most 9,999.99 g.' });
+      }
+    }
+
+    const problem = this.duration().problem;
+    if (problem) {
+      issues.push({ field: 'duration_s', message: problem });
+    }
+
+    if (!issues.length && !hasGrams && this.duration().value === null) {
+      issues.push({
+        field: `channel-${this.lines()[0]?.channel}.grams`,
+        message: 'Enter the grams of one colour or the print time.',
+      });
+    }
+
+    return issues;
+  });
+
+  protected setGrams(channel: number, value: string): void {
     this.grams.update((grams) => ({ ...grams, [channel]: value }));
   }
 
-  /** What was typed; null when something is missing, and then the fields say so. */
-  read(): TypedFigures | null {
-    this.tried.set(true);
-
-    if (this.wrong() !== null) {
-      return null;
-    }
-
+  read(): TypedFigures {
     return {
-      grams: this.lines().map((line) => this.grams()[line.channel]!),
-      seconds: this.seconds()!,
+      grams: this.lines().map((line) => parseEstimateGrams(this.grams()[line.channel] ?? '').value),
+      seconds: this.duration().value,
     };
   }
 }

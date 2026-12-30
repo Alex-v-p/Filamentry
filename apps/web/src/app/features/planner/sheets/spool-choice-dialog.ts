@@ -8,7 +8,13 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { RadioField, type Choice } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+  type Choice,
+} from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import type { DraftChange } from '../messages/draft-changes';
 import { plateName, spoolName } from '../plates/plate-row';
@@ -38,6 +44,7 @@ export interface ChosenSpool {
 }
 
 export interface OtherFilament {
+  plate: components['schemas']['PlateView'];
   isOtherMaterial: boolean;
   /** Every colour of the plate, with this one filled in. */
   lines: FigureLine[];
@@ -88,7 +95,11 @@ export function refusalOf(choice: SpoolChoice, isOnePlate = false): string | und
       return undefined;
 
     case 'too_little':
-      return choice.short_g ? `${gramsUp(choice.short_g)} short` : 'Too little filament';
+      return choice.needed_g === null
+        ? 'Enter the plate grams first'
+        : choice.short_g
+          ? `${gramsUp(choice.short_g)} short`
+          : 'Too little filament';
 
     case 'in_use':
       return spoolInUseText('in_use', choice.in_use_by);
@@ -120,9 +131,21 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
 
 @Component({
   selector: 'app-planner-spool-choice-dialog',
-  imports: [Button, PreviewLines, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    PreviewLines,
+    RadioField,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
-    <app-surface-frame [unsaved]="isChanged() ? 'You haven’t saved this choice.' : null">
+    <app-surface-frame
+      [appSubmitFeedback]="feedback"
+      [unsaved]="isChanged() ? 'You haven’t saved this choice.' : null"
+    >
       @if (spools.data(); as view) {
         <p class="s m">{{ names() }}</p>
 
@@ -135,7 +158,9 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
           />
         }
 
-        @if (view.none_holds_all) {
+        @if (!groups().length) {
+          <p>Enter a filament estimate first to see which spools fit.</p>
+        } @else if (view.none_holds_all) {
           <p>No spool holds these together. Choose one plate at a time.</p>
         }
 
@@ -145,8 +170,8 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
 
         <app-planner-preview-lines [preview]="preview" notSaved="Nothing was saved." />
 
-        @if (mistake()) {
-          <p class="err-t" role="alert">{{ mistake() }}</p>
+        @if (direct() && !isChanged()) {
+          <p class="s m">Tap a matching spool to save it. Other filaments need your OK.</p>
         }
       } @else if (spools.status() === 'failed') {
         <p role="alert">{{ refused() ?? 'The spools didn’t load.' }}</p>
@@ -158,8 +183,14 @@ export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<str
         <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
       }
 
-      @if (spools.data()?.none_holds_all === false) {
-        <button appButton surfaceMain kind="primary" (click)="done()">Compare plans</button>
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
+      @if (
+        groups().length && spools.data()?.none_holds_all === false && (!direct() || isChanged())
+      ) {
+        <button appButton surfaceMain kind="primary" (click)="feedback.submit()">
+          Compare plans
+        </button>
       }
 
       @if (spools.status() === 'failed' && refused() === null) {
@@ -193,7 +224,7 @@ export class SpoolChoiceDialog {
 
   protected readonly picked = signal<Record<number, string>>({});
 
-  private readonly tried = signal(false);
+  protected readonly direct = computed(() => this.isOnePlate && this.groups().length === 1);
 
   protected readonly names = computed(() =>
     (this.spools.data()?.plates ?? []).map(plateName).join(', '),
@@ -203,8 +234,10 @@ export class SpoolChoiceDialog {
     (this.spools.data()?.groups ?? []).map((group) => ({
       channel: group.channel,
       label: [group.colour_name, group.material].filter(Boolean).join(' ') || 'Spool',
+      before: group.choices.find((choice) => choice.is_chosen)?.spool.spool_id ?? null,
       chosen:
-        group.choices.find((choice) => choice.is_chosen || choice.is_planned)?.spool.spool_id ??
+        group.choices.find((choice) => choice.is_chosen)?.spool.spool_id ??
+        group.choices.find((choice) => choice.is_planned)?.spool.spool_id ??
         null,
       choices: group.choices.map((choice) => spoolChoice(choice, this.isOnePlate)),
     })),
@@ -219,7 +252,7 @@ export class SpoolChoiceDialog {
             {
               channel: group.channel,
               spoolId,
-              before: group.chosen,
+              before: group.before,
               other: this.otherFilament(group.channel, spoolId),
             },
           ]
@@ -238,6 +271,7 @@ export class SpoolChoiceDialog {
     }
 
     return {
+      plate: this.spools.data()!.plates[0],
       isOtherMaterial: choice.verdict === 'other_material',
       lines: groups.map((one) => {
         const { material, colour_name } = one.channel === channel ? choice : one;
@@ -250,13 +284,16 @@ export class SpoolChoiceDialog {
 
   protected readonly isChanged = computed(() => this.changed().length > 0);
 
-  protected readonly mistake = computed(() =>
-    this.tried() && !this.isChanged() ? 'Choose another spool first.' : null,
-  );
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => (this.isChanged() ? [] : [{ message: 'Choose another spool first.' }]),
+    submit: () => this.done(),
+  });
 
   /** Without figures for another filament there is nothing to calculate yet. */
   protected readonly preview = createDraftPreview(() =>
-    this.changed().some((one) => one.other) ? [] : spoolChanges(this.surface.data, this.changed()),
+    this.direct() || this.changed().some((one) => one.other)
+      ? []
+      : spoolChanges(this.surface.data, this.changed()),
   );
 
   private readonly isAsked = signal(false);
@@ -273,16 +310,14 @@ export class SpoolChoiceDialog {
   protected pick(channel: number, spoolId: string | null): void {
     if (spoolId) {
       this.picked.update((picked) => ({ ...picked, [channel]: spoolId }));
+      const [choice] = this.changed();
+      if (this.direct() && choice && !choice.other) {
+        this.surface.close([choice]);
+      }
     }
   }
 
-  protected done(): void {
-    this.tried.set(true);
-
-    if (!this.isChanged()) {
-      return;
-    }
-
+  private done(): void {
     if (this.preview.isBusy()) {
       this.isAsked.set(true);
     } else {

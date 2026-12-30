@@ -49,6 +49,7 @@ def accept_plan(
                 OWNER,
                 plan_id,
                 seen_basis=request.basis,
+                feasible_only=request.feasible_only,
                 printed_before=[one.to_answer() for one in request.printed_before],
             )
         ),
@@ -65,7 +66,8 @@ def accept_change(session: SessionDep, key: IdempotencyKey, request: AcceptChang
         request=request,
         result_type=AcceptedView,
         operation=lambda: AcceptedView.of(
-            accept.accept_change(session, OWNER, request.offer, fit=request.fit)
+            accept.accept_change(session, OWNER, request.offer, fit=request.fit),
+            undoable=request.fit is None,
         ),
     )
 

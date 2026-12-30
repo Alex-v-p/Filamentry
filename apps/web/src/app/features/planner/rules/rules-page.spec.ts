@@ -93,6 +93,19 @@ describe('RulesPage', () => {
     await settle();
   };
 
+  it('clears the last swap hours in two taps, keeping unspecified days and the queue', async () => {
+    element().querySelector<HTMLButtonElement>('[aria-label="Remove these hours"]')!.click();
+    await settle();
+    await press('Save rules');
+
+    const save = http.expectOne((request) => request.method === 'PUT');
+    expect(save.request.body).toMatchObject({ weekday_hours: [], weekend_hours: null, version: 4 });
+    save.flush({ ...settingsView({ weekday_hours: [], version: 5 }), event_id: 'changed' });
+    await settle();
+    http.expectNone('/api/v1/planner/calculations');
+    expect(element().textContent).toContain('Your queue works without hours.');
+  });
+
   const switchOf = (name: string) =>
     [...element().querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((one) =>
       element()

@@ -5850,7 +5850,7 @@ export interface paths {
         };
         /**
          * Get Older Pieces
-         * @description Earlier pieces for a queued model, or a proposed build with the given part choices.
+         * @description What has to be answered before this model can be added. ``part``: the ticked ones.
          */
         get: operations["planner_get_older_pieces"];
         put?: never;
@@ -7770,6 +7770,11 @@ export interface components {
         AcceptedView: {
             /** Event Id */
             event_id: string | null;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
             /** Number */
             number: number;
             /**
@@ -7785,6 +7790,7 @@ export interface components {
             reserved_g: string;
             /** Spools */
             spools: number;
+            undo?: components["schemas"]["UndoRef"] | null;
             /** Was Accepted */
             was_accepted: boolean;
         };
@@ -7810,10 +7816,19 @@ export interface components {
             /** Basis */
             basis: string;
             /**
-             * Printed Before
+             * Feasible Only
+             * @default false
+             */
+            feasible_only: boolean;
+            /**
+             * Override Tokens
              * @default []
              */
-            printed_before: components["schemas"]["PrintedBeforeAnswer"][];
+            override_tokens: string[];
+            /** Printed Before */
+            printed_before?: components["schemas"]["PrintedBeforeAnswer"][];
+            /** Version */
+            version?: number | null;
         };
         /** AcceptPreviewIn */
         AcceptPreviewIn: {
@@ -8099,11 +8114,11 @@ export interface components {
             /** Finish */
             finish?: string | null;
             /** Label */
-            label?: string | null;
+            label: string;
             /** Lot */
             lot?: string | null;
             /** Material */
-            material?: string | null;
+            material: string;
             /** Notes */
             notes?: string | null;
             /** Price */
@@ -8143,8 +8158,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Discrepancy G */
-            discrepancy_g?: string | null;
             /**
              * Estimated Since G
              * Format: decimal
@@ -8178,7 +8191,7 @@ export interface components {
             /** Lot */
             lot: string | null;
             /** Material */
-            material: string | null;
+            material: string;
             /** Measured At */
             measured_at: string | null;
             /** Net G */
@@ -8191,8 +8204,6 @@ export interface components {
             price: string | null;
             /** Prints Miss Waste */
             prints_miss_waste: boolean;
-            /** Remaining G */
-            remaining_g?: string | null;
             /**
              * Reserved G
              * Format: decimal
@@ -8311,8 +8322,6 @@ export interface components {
             accept_ai_tags: boolean;
             /** Ai On */
             ai_on: boolean;
-            /** Ai Saved On */
-            ai_saved_on?: boolean | null;
             /** Answers On */
             answers_on: boolean;
             /** Background Expiry S */
@@ -8524,13 +8533,6 @@ export interface components {
         AlertState: "open" | "back" | "closed";
         /** AlertSummary */
         AlertSummary: {
-            /** Actionable Count */
-            actionable_count: number;
-            /**
-             * As Of
-             * Format: date-time
-             */
-            as_of: string;
             /** Failures While Muted */
             failures_while_muted: number;
             /** New Count */
@@ -8618,8 +8620,6 @@ export interface components {
         AllSeenResult: {
             /** Changed */
             changed: number;
-            /** Event Id */
-            event_id?: string | null;
         };
         /**
          * AmountCertainty
@@ -12577,7 +12577,7 @@ export interface components {
             /** Source Kinds */
             source_kinds: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Tags */
-            tags: components["schemas"]["TagChoice"][];
+            tags: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Total */
             total: number;
         };
@@ -13362,8 +13362,6 @@ export interface components {
             risky_plate: components["schemas"]["PlateView"] | null;
             starts: components["schemas"]["PlateView"] | null;
             takes_off: components["schemas"]["PlateView"] | null;
-            /** Takes Off Name */
-            takes_off_name?: string | null;
         };
         /** Health */
         Health: {
@@ -15069,8 +15067,6 @@ export interface components {
              * @default []
              */
             left_out_optional: components["schemas"]["PartRef"][];
-            left_out_reason?: components["schemas"]["CannotJudge"] | null;
-            left_out_shortfall?: components["schemas"]["Shortfall"] | null;
             /**
              * Model Id
              * Format: uuid
@@ -16161,8 +16157,9 @@ export interface components {
          * NewProject
          * @description One ticked model. A model with one part has no ``parts``.
          *
-         *     Send an empty list to leave earlier pieces free. Omitting ``printed_before`` retains the
-         *     older client's question round. A stale allocation still returns ``pieces_taken``.
+         *     ``printed_before`` answers the questions about older pieces. While one is open the request is
+         *     refused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than
+         *     the page showed. Both name the questions, and nothing is made.
          */
         NewProject: {
             /**
@@ -16296,7 +16293,7 @@ export interface components {
          * NotCountedReason
          * @enum {string}
          */
-        NotCountedReason: "order_unknown" | "empty_weight_unknown" | "below_empty_weight" | "undone";
+        NotCountedReason: "order_unknown" | "empty_weight_unknown" | "undone";
         /** NoteSaved */
         NoteSaved: {
             /** Event Id */
@@ -17156,41 +17153,6 @@ export interface components {
             revisions: components["schemas"]["RevisionOut"][];
             /** Version */
             version: number;
-        };
-        /** PartPrintOut */
-        PartPrintOut: {
-            /** Attempt Id */
-            attempt_id: string | null;
-            /** Colour Name */
-            colour_name: string | null;
-            /** Copies */
-            copies: number | null;
-            /** Copies Failed */
-            copies_failed: number | null;
-            /** Copies Good */
-            copies_good: number | null;
-            /** Duration S */
-            duration_s: number | null;
-            /** Finished At */
-            finished_at: string | null;
-            /** Grams */
-            grams: string | null;
-            grams_provenance: components["schemas"]["Provenance"] | null;
-            /** Material */
-            material: string | null;
-            /** Notes */
-            notes: string | null;
-            outcome: components["schemas"]["PrintOutcome"];
-            /** Plate Grams */
-            plate_grams: string | null;
-            /** Printer Name */
-            printer_name: string | null;
-            /** Project Id */
-            project_id?: string | null;
-            /** Revision Id */
-            revision_id: string | null;
-            /** Simulated */
-            simulated: boolean;
         };
         /** PartProgressView */
         PartProgressView: {
@@ -19730,92 +19692,42 @@ export interface components {
             id: string;
             kind: components["schemas"]["SubjectKind"];
         };
-        /** QueueCreate */
-        QueueCreate: {
+        /** QueueForecast */
+        QueueForecast: {
             /** Basis */
-            basis?: string | null;
-            /**
-             * Mode
-             * @default reuse
-             * @enum {string}
-             */
-            mode: "reuse" | "another_set";
-            /**
-             * Model Id
-             * Format: uuid
-             */
-            model_id: string;
-            /**
-             * Override Tokens
-             * @default []
-             */
-            override_tokens: string[];
-            /** Part Id */
-            part_id?: string | null;
-            /** Plate Id */
-            plate_id?: string | null;
-            /**
-             * Priority
-             * @default normal
-             * @enum {string}
-             */
-            priority: "next" | "normal";
-            /** Revision Id */
-            revision_id?: string | null;
-            /**
-             * Sets
-             * @default 1
-             */
-            sets: number;
-            /** Version */
-            version?: number | null;
+            basis: string;
+            /** Next Run Id */
+            next_run_id: string | null;
+            /** Ready */
+            ready: number;
+            /** Rows */
+            rows: components["schemas"]["QueueRun"][];
+            /** Waiting */
+            waiting: number;
         };
-        /** QueueItem */
-        QueueItem: {
-            /** Event Id */
-            event_id?: string | null;
-            /**
-             * Issues
-             * @default []
-             */
-            issues: components["schemas"]["Issue"][];
+        /** QueueRun */
+        QueueRun: {
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Estimate G */
+            estimate_g: string | null;
             /**
              * Item Id
              * Format: uuid
              */
             item_id: string;
-            /** Missing Part Ids */
-            missing_part_ids: string[];
-            /** Project Id */
-            project_id: string | null;
             /** Reasons */
             reasons: string[];
-            /** Run Ids */
-            run_ids: string[];
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
             /** State */
             state: string;
-            undo?: components["schemas"]["UndoRef"] | null;
-            /** Version */
-            version: number;
-        };
-        /** QueuePatch */
-        QueuePatch: {
-            /** Basis */
-            basis?: string | null;
-            /**
-             * Operation
-             * @enum {string}
-             */
-            operation: "next" | "increment" | "decrement" | "skip" | "resume" | "remove" | "reuse_pieces";
-            /**
-             * Override Tokens
-             * @default []
-             */
-            override_tokens: string[];
-            /** Piece Ids */
-            piece_ids?: string[] | null;
-            /** Version */
-            version: number;
         };
         /** Reading[float] */
         Reading_float_: {
@@ -20063,8 +19975,12 @@ export interface components {
              * Format: date-time
              */
             measured_at: string;
-            /** Net G */
-            net_g: string | null;
+            /**
+             * Net G
+             * Format: decimal
+             * @example 12.5
+             */
+            net_g: string;
             /** Previous Net G */
             previous_net_g: string | null;
             /**
@@ -20282,7 +20198,7 @@ export interface components {
              */
             part_id: string;
             /** Prints */
-            prints: components["schemas"]["PartPrintOut"][];
+            prints: components["schemas"]["PrintOut"][];
             /** Version */
             version: number;
         };
@@ -20421,7 +20337,7 @@ export interface components {
          * @description The status of a plate's row, the first that applies in this order (D5, "Row status").
          * @enum {string}
          */
-        RowStatus: "failed" | "partly_good" | "cancelled" | "to_confirm" | "printing" | "finished" | "left_out_by_you" | "no_estimate" | "waits_for_slice" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "waits_for_fit" | "planned";
+        RowStatus: "failed" | "partly_good" | "cancelled" | "to_confirm" | "printing" | "finished" | "left_out_by_you" | "no_estimate" | "waits_for_slice" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "waits_for_fit" | "not_found" | "planned";
         /**
          * RulesPreview
          * @description "With these changes" on the rules page.
@@ -21126,102 +21042,6 @@ export interface components {
          * @enum {string}
          */
         SavedSort: "relevance" | "recent" | "last_printed" | "added" | "name" | "least_filament";
-        /** SavedSpoolView */
-        SavedSpoolView: {
-            amount_state: components["schemas"]["AmountState"];
-            /** Available G */
-            available_g: string | null;
-            /** Bought Net G */
-            bought_net_g: string | null;
-            /** Brand */
-            brand: string | null;
-            /** Code */
-            code: string;
-            /** Colour Hex */
-            colour_hex: string | null;
-            /** Colour Name */
-            colour_name: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Discrepancy G */
-            discrepancy_g?: string | null;
-            /**
-             * Estimated Since G
-             * Format: decimal
-             * @example 12.5
-             */
-            estimated_since_g: string;
-            /** Event Id */
-            event_id?: string | null;
-            /** Expected Leftover G */
-            expected_leftover_g: string | null;
-            /** Family */
-            family: string | null;
-            /** Finish */
-            finish: string | null;
-            /** Gross G */
-            gross_g: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Upper Bound */
-            is_upper_bound: boolean;
-            /** Label */
-            label: string;
-            /** Label Printed At */
-            label_printed_at: string | null;
-            /** Lot */
-            lot: string | null;
-            /** Material */
-            material: string | null;
-            /** Measured At */
-            measured_at: string | null;
-            /** Net G */
-            net_g: string | null;
-            /** Notes */
-            notes: string | null;
-            /** Over Reserved G */
-            over_reserved_g: string | null;
-            /** Price */
-            price: string | null;
-            /** Prints Miss Waste */
-            prints_miss_waste: boolean;
-            /** Remaining G */
-            remaining_g?: string | null;
-            /**
-             * Reserved G
-             * Format: decimal
-             * @example 12.5
-             */
-            reserved_g: string;
-            /** Retired At */
-            retired_at: string | null;
-            /** Saved Tare G */
-            saved_tare_g: string | null;
-            /** Simulated */
-            simulated: boolean;
-            /** Stock Revision */
-            stock_revision: number;
-            /** Tare Copied From */
-            tare_copied_from: string | null;
-            /** Tare G */
-            tare_g: string | null;
-            /** Tare Is Guess */
-            tare_is_guess: boolean;
-            /** Version */
-            version: number;
-            /**
-             * Weighed Holds G
-             * Format: decimal
-             * @example 12.5
-             */
-            weighed_holds_g: string;
-        };
         /**
          * SavedWithPrint
          * @description ``used_g`` null: the print was already confirmed, so the weighing was saved alone.
@@ -21559,11 +21379,6 @@ export interface components {
             estimate_was_current: boolean | null;
             /** Grams */
             grams: string | null;
-            /**
-             * Line Id
-             * Format: uuid
-             */
-            line_id: string;
             /** Part After Unknown */
             part_after_unknown: boolean;
             provenance: components["schemas"]["Provenance"];
@@ -22683,8 +22498,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Discrepancy G */
-            discrepancy_g?: string | null;
             /**
              * Estimated Since G
              * Format: decimal
@@ -22713,7 +22526,7 @@ export interface components {
             /** Lot */
             lot: string | null;
             /** Material */
-            material: string | null;
+            material: string;
             /** Measured At */
             measured_at: string | null;
             /** Net G */
@@ -22726,8 +22539,6 @@ export interface components {
             price: string | null;
             /** Prints Miss Waste */
             prints_miss_waste: boolean;
-            /** Remaining G */
-            remaining_g?: string | null;
             /**
              * Reserved G
              * Format: decimal
@@ -23215,17 +23026,6 @@ export interface components {
          * @enum {string}
          */
         TagAppliedBy: "owner" | "automatic";
-        /** TagChoice */
-        TagChoice: {
-            /** Automatic Origin */
-            automatic_origin?: ("ai" | "sample_ai") | null;
-            /** Count */
-            count: number;
-            /** Label */
-            label: string;
-            /** Value */
-            value: string;
-        };
         /** TagCreate */
         TagCreate: {
             /** Name */
@@ -24018,21 +23818,15 @@ export interface components {
             /** Finish */
             finish?: string | null;
             /** Label */
-            label?: string | null;
+            label: string;
             /** Lot */
             lot?: string | null;
             /** Material */
-            material?: string | null;
+            material: string;
             /** Notes */
             notes?: string | null;
-            /**
-             * Override Tokens
-             * @default []
-             */
-            override_tokens: string[];
             /** Price */
             price?: string | null;
-            reading?: components["schemas"]["ReadingRequest"] | null;
             /** Version */
             version: number;
         };
@@ -37259,7 +37053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueItem"][];
+                    "application/json": unknown;
                 };
             };
             /** @description Any failure */
@@ -37282,11 +37076,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QueueCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -37294,7 +37084,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueItem"];
+                    "application/json": unknown;
                 };
             };
             /** @description Any failure */
@@ -37319,11 +37109,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QueuePatch"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -37331,7 +37117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueItem"];
+                    "application/json": unknown;
                 };
             };
             /** @description Any failure */
@@ -37360,7 +37146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueForecast"];
                 };
             };
             /** @description Any failure */
@@ -39446,7 +39232,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSpoolView"];
+                    "application/json": components["schemas"]["SpoolView"];
                 };
             };
             /** @description Any failure */
@@ -39514,7 +39300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedSpoolView"];
+                    "application/json": components["schemas"]["SpoolView"];
                 };
             };
             /** @description Any failure */

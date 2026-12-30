@@ -15,6 +15,7 @@ import {
   totalWords,
   typedEstimate,
 } from './estimate-values';
+import { SubmitFieldDirective, type SubmitIssue } from '../ui/forms';
 import { ErrorText } from '../ui/forms/fields/field-frame';
 
 type TypedEstimate = components['schemas']['TypedEstimateIn'];
@@ -27,7 +28,7 @@ const MATERIALS = ['PETG', 'PLA', 'ABS', 'ASA', 'TPU'];
  */
 @Component({
   selector: 'app-estimate-form',
-  imports: [ErrorText],
+  imports: [ErrorText, SubmitFieldDirective],
   host: { class: 'col g24' },
   templateUrl: './estimate-form.html',
 })
@@ -100,6 +101,49 @@ export class EstimateForm {
 
   protected titleOf(key: string): string {
     return this.plates().find((plate) => plate.key === key)?.title ?? '';
+  }
+
+  /** Only a dedicated estimate dialog requires at least one figure. */
+  readonly issues = computed<SubmitIssue[]>(() => {
+    const issues: SubmitIssue[] = [];
+    for (const plate of this.typing()) {
+      for (const line of plate.lines) {
+        const message = gramsMistake(line);
+        if (message) {
+          issues.push({ field: this.gramsKey(plate, line), message });
+        }
+      }
+
+      const message = timeMistake(plate) || plateMistake(plate);
+      if (message) {
+        issues.push({ field: this.timeKey(plate), message });
+      }
+    }
+
+    return issues;
+  });
+
+  readonly requiredIssues = computed<SubmitIssue[]>(() => {
+    const issues = this.issues();
+    const [plate] = this.typing();
+    if (issues.length || !plate || this.typing().some((one) => typedEstimate(one, null))) {
+      return issues;
+    }
+    const first = plate.lines.find((line) => line.isUsed);
+    return [
+      {
+        field: first ? this.gramsKey(plate, first) : this.timeKey(plate),
+        message: 'Enter the grams of a colour or the print time.',
+      },
+    ];
+  });
+
+  protected gramsKey(plate: PlateTyping, line: EstimateLine): string {
+    return `plate-${plate.key}-grams-${line.colour.channel}`;
+  }
+
+  protected timeKey(plate: PlateTyping): string {
+    return `plate-${plate.key}-time`;
   }
 
   /** The estimates of the plates that say something; null while there is a mistake. */

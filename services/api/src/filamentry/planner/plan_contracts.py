@@ -489,6 +489,7 @@ class RowStatus(StrEnum):
     TOO_LITTLE_FILAMENT = "too_little_filament"
     WAITS_FOR_PLATE = "waits_for_plate"
     WAITS_FOR_FIT = "waits_for_fit"
+    NOT_FOUND = "not_found"
     PLANNED = "planned"
 
 

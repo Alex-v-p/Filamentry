@@ -78,7 +78,24 @@ describe('panelButtons', () => {
 
   it('never offers to start a print', () => {
     const outside = panel('print_outside', { attempt_id: 'a' });
+    const knownPlate = panel('print_outside_linked', { attempt_id: 'a' });
 
-    expect(texts(outside)).toEqual(['Leave it out of the plan', 'It’s one of my plates']);
+    expect(texts(knownPlate)).toEqual(['Open the print', 'Leave it out of the plan']);
+    expect(panelButtons(knownPlate)[1].command).toEqual({ kind: 'leave_outside', attemptId: 'a' });
+    expect(texts(outside)).toEqual(['Link to a plate', 'Leave it out of the plan']);
+    expect(panelButtons(outside).map((button) => button.command)).toEqual([
+      { kind: 'link_print', attemptId: 'a' },
+      { kind: 'leave_outside', attemptId: 'a' },
+    ]);
+  });
+
+  it('lets the owner decide about a filename match even without an end time', () => {
+    const view = panel('end_unknown', { attempt_id: 'a', facts: { filename_match: true } });
+    expect(texts(view)).toEqual([
+      'Enter when it ends',
+      'Link to a plate',
+      'Leave it out of the plan',
+    ]);
+    expect(texts({ ...view, facts: {} })).toEqual(['Enter when it ends']);
   });
 });

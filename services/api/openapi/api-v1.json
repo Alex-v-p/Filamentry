@@ -144,13 +144,36 @@
             "title": "Basis",
             "type": "string"
           },
-          "printed_before": {
+          "feasible_only": {
+            "default": false,
+            "title": "Feasible Only",
+            "type": "boolean"
+          },
+          "override_tokens": {
             "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "printed_before": {
             "items": {
               "$ref": "#/components/schemas/PrintedBeforeAnswer"
             },
             "title": "Printed Before",
             "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -483,6 +506,14 @@
             ],
             "title": "Event Id"
           },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -505,16 +536,26 @@
             "title": "Spools",
             "type": "integer"
           },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "was_accepted": {
             "title": "Was Accepted",
             "type": "boolean"
           }
         },
         "required": [
+          "event_id",
           "plan_id",
           "number",
           "was_accepted",
-          "event_id",
           "reserved_g",
           "spools"
         ],
@@ -1185,16 +1226,9 @@
             "title": "Finish"
           },
           "label": {
-            "anyOf": [
-              {
-                "maxLength": 60,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
+            "maxLength": 60,
+            "title": "Label",
+            "type": "string"
           },
           "lot": {
             "anyOf": [
@@ -1209,16 +1243,9 @@
             "title": "Lot"
           },
           "material": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
+            "maxLength": 20,
+            "title": "Material",
+            "type": "string"
           },
           "notes": {
             "anyOf": [
@@ -1287,6 +1314,10 @@
             "title": "Tare G"
           }
         },
+        "required": [
+          "label",
+          "material"
+        ],
         "title": "AddSpoolRequest",
         "type": "object"
       },
@@ -1547,22 +1578,6 @@
             "title": "Created At",
             "type": "string"
           },
-          "discrepancy_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discrepancy G"
-          },
           "estimated_since_g": {
             "examples": [
               "12.5"
@@ -1668,15 +1683,8 @@
             "title": "Lot"
           },
           "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
+            "title": "Material",
+            "type": "string"
           },
           "measured_at": {
             "anyOf": [
@@ -1752,22 +1760,6 @@
           "prints_miss_waste": {
             "title": "Prints Miss Waste",
             "type": "boolean"
-          },
-          "remaining_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remaining G"
           },
           "reserved_g": {
             "examples": [
@@ -2131,17 +2123,6 @@
           "ai_on": {
             "title": "Ai On",
             "type": "boolean"
-          },
-          "ai_saved_on": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ai Saved On"
           },
           "answers_on": {
             "title": "Answers On",
@@ -2707,15 +2688,6 @@
       },
       "AlertSummary": {
         "properties": {
-          "actionable_count": {
-            "title": "Actionable Count",
-            "type": "integer"
-          },
-          "as_of": {
-            "format": "date-time",
-            "title": "As Of",
-            "type": "string"
-          },
           "failures_while_muted": {
             "title": "Failures While Muted",
             "type": "integer"
@@ -2727,9 +2699,7 @@
         },
         "required": [
           "new_count",
-          "failures_while_muted",
-          "actionable_count",
-          "as_of"
+          "failures_while_muted"
         ],
         "title": "AlertSummary",
         "type": "object"
@@ -2922,18 +2892,6 @@
           "changed": {
             "title": "Changed",
             "type": "integer"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           }
         },
         "required": [
@@ -14387,7 +14345,7 @@
           },
           "tags": {
             "items": {
-              "$ref": "#/components/schemas/TagChoice"
+              "$ref": "#/components/schemas/filamentry__library__contracts_browse__Choice"
             },
             "title": "Tags",
             "type": "array"
@@ -16814,17 +16772,6 @@
                 "type": "null"
               }
             ]
-          },
-          "takes_off_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Takes Off Name"
           }
         },
         "required": [
@@ -22221,26 +22168,6 @@
             "title": "Left Out Optional",
             "type": "array"
           },
-          "left_out_reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CannotJudge"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "left_out_shortfall": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Shortfall"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "model_id": {
             "format": "uuid",
             "title": "Model Id",
@@ -25609,7 +25536,7 @@
         "type": "object"
       },
       "NewProject": {
-        "description": "One ticked model. A model with one part has no ``parts``.\n\nSend an empty list to leave earlier pieces free. Omitting ``printed_before`` retains the\nolder client's question round. A stale allocation still returns ``pieces_taken``.",
+        "description": "One ticked model. A model with one part has no ``parts``.\n\n``printed_before`` answers the questions about older pieces. While one is open the request is\nrefused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than\nthe page showed. Both name the questions, and nothing is made.",
         "properties": {
           "is_another_one": {
             "default": false,
@@ -25962,7 +25889,6 @@
         "enum": [
           "order_unknown",
           "empty_weight_unknown",
-          "below_empty_weight",
           "undone"
         ],
         "title": "NotCountedReason",
@@ -28529,216 +28455,6 @@
           "revisions"
         ],
         "title": "PartOut",
-        "type": "object"
-      },
-      "PartPrintOut": {
-        "properties": {
-          "attempt_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
-          "colour_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "copies": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Copies"
-          },
-          "copies_failed": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Copies Failed"
-          },
-          "copies_good": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Copies Good"
-          },
-          "duration_s": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grams"
-          },
-          "grams_provenance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Provenance"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "outcome": {
-            "$ref": "#/components/schemas/PrintOutcome"
-          },
-          "plate_grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plate Grams"
-          },
-          "printer_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Printer Name"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "revision_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revision Id"
-          },
-          "simulated": {
-            "title": "Simulated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "revision_id",
-          "outcome",
-          "copies",
-          "copies_good",
-          "copies_failed",
-          "finished_at",
-          "printer_name",
-          "material",
-          "colour_name",
-          "grams",
-          "grams_provenance",
-          "plate_grams",
-          "duration_s",
-          "notes",
-          "simulated"
-        ],
-        "title": "PartPrintOut",
         "type": "object"
       },
       "PartProgressView": {
@@ -36721,42 +36437,13 @@
         "title": "QuestionSubject",
         "type": "object"
       },
-      "QueueCreate": {
+      "QueueForecast": {
         "properties": {
           "basis": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Basis"
-          },
-          "mode": {
-            "default": "reuse",
-            "enum": [
-              "reuse",
-              "another_set"
-            ],
-            "title": "Mode",
+            "title": "Basis",
             "type": "string"
           },
-          "model_id": {
-            "format": "uuid",
-            "title": "Model Id",
-            "type": "string"
-          },
-          "override_tokens": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Override Tokens",
-            "type": "array"
-          },
-          "part_id": {
+          "next_run_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -36766,111 +36453,80 @@
                 "type": "null"
               }
             ],
-            "title": "Part Id"
+            "title": "Next Run Id"
           },
-          "plate_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plate Id"
-          },
-          "priority": {
-            "default": "normal",
-            "enum": [
-              "next",
-              "normal"
-            ],
-            "title": "Priority",
-            "type": "string"
-          },
-          "revision_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revision Id"
-          },
-          "sets": {
-            "default": 1,
-            "minimum": 1.0,
-            "title": "Sets",
+          "ready": {
+            "title": "Ready",
             "type": "integer"
           },
-          "version": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/QueueRun"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "next_run_id",
+          "rows",
+          "ready",
+          "waiting"
+        ],
+        "title": "QueueForecast",
+        "type": "object"
+      },
+      "QueueRun": {
+        "properties": {
+          "attempt_id": {
             "anyOf": [
               {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "model_id"
-        ],
-        "title": "QueueCreate",
-        "type": "object"
-      },
-      "QueueItem": {
-        "properties": {
-          "event_id": {
+            "title": "Duration S"
+          },
+          "estimate_g": {
             "anyOf": [
               {
-                "format": "uuid",
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Event Id"
-          },
-          "issues": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
+            "title": "Estimate G"
           },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
             "type": "string"
-          },
-          "missing_part_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Missing Part Ids",
-            "type": "array"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
           },
           "reasons": {
             "items": {
@@ -36879,104 +36535,62 @@
             "title": "Reasons",
             "type": "array"
           },
-          "run_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Run Ids",
-            "type": "array"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          },
-          "undo": {
+          "reserved_g": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UndoRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "item_id",
-          "project_id",
-          "run_ids",
-          "missing_part_ids",
-          "state",
-          "reasons",
-          "version"
-        ],
-        "title": "QueueItem",
-        "type": "object"
-      },
-      "QueuePatch": {
-        "properties": {
-          "basis": {
-            "anyOf": [
-              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Basis"
+            "title": "Reserved G"
           },
-          "operation": {
-            "enum": [
-              "next",
-              "increment",
-              "decrement",
-              "skip",
-              "resume",
-              "remove",
-              "reuse_pieces"
-            ],
-            "title": "Operation",
-            "type": "string"
-          },
-          "override_tokens": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Override Tokens",
-            "type": "array"
-          },
-          "piece_ids": {
+          "run_id": {
             "anyOf": [
               {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
+                "format": "uuid",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Piece Ids"
+            "title": "Run Id"
           },
-          "version": {
-            "title": "Version",
-            "type": "integer"
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
           }
         },
         "required": [
-          "version",
-          "operation"
+          "item_id",
+          "run_id",
+          "state",
+          "reasons",
+          "duration_s",
+          "starts_at",
+          "estimate_g",
+          "reserved_g"
         ],
-        "title": "QueuePatch",
+        "title": "QueueRun",
         "type": "object"
       },
       "ReadingRequest": {
@@ -37625,20 +37239,13 @@
             "type": "string"
           },
           "net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "examples": [
+              "12.5"
             ],
-            "title": "Net G"
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Net G",
+            "type": "string"
           },
           "previous_net_g": {
             "anyOf": [
@@ -38241,7 +37848,7 @@
           },
           "prints": {
             "items": {
-              "$ref": "#/components/schemas/PartPrintOut"
+              "$ref": "#/components/schemas/PrintOut"
             },
             "title": "Prints",
             "type": "array"
@@ -38639,6 +38246,7 @@
           "too_little_filament",
           "waits_for_plate",
           "waits_for_fit",
+          "not_found",
           "planned"
         ],
         "title": "RowStatus",
@@ -40776,444 +40384,6 @@
         "title": "SavedSort",
         "type": "string"
       },
-      "SavedSpoolView": {
-        "properties": {
-          "amount_state": {
-            "$ref": "#/components/schemas/AmountState"
-          },
-          "available_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Available G"
-          },
-          "bought_net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bought Net G"
-          },
-          "brand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Brand"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "colour_hex": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Hex"
-          },
-          "colour_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "discrepancy_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discrepancy G"
-          },
-          "estimated_since_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Estimated Since G",
-            "type": "string"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
-          },
-          "expected_leftover_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Leftover G"
-          },
-          "family": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Family"
-          },
-          "finish": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish"
-          },
-          "gross_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gross G"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_upper_bound": {
-            "title": "Is Upper Bound",
-            "type": "boolean"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "label_printed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label Printed At"
-          },
-          "lot": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lot"
-          },
-          "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
-          },
-          "measured_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured At"
-          },
-          "net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net G"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "over_reserved_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Over Reserved G"
-          },
-          "price": {
-            "anyOf": [
-              {
-                "examples": [
-                  "19.95"
-                ],
-                "format": "decimal",
-                "pattern": "^\\d+(\\.\\d{1,2})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price"
-          },
-          "prints_miss_waste": {
-            "title": "Prints Miss Waste",
-            "type": "boolean"
-          },
-          "remaining_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remaining G"
-          },
-          "reserved_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Reserved G",
-            "type": "string"
-          },
-          "retired_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retired At"
-          },
-          "saved_tare_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Saved Tare G"
-          },
-          "simulated": {
-            "title": "Simulated",
-            "type": "boolean"
-          },
-          "stock_revision": {
-            "title": "Stock Revision",
-            "type": "integer"
-          },
-          "tare_copied_from": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare Copied From"
-          },
-          "tare_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare G"
-          },
-          "tare_is_guess": {
-            "title": "Tare Is Guess",
-            "type": "boolean"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          },
-          "weighed_holds_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Weighed Holds G",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "label",
-          "material",
-          "colour_name",
-          "colour_hex",
-          "brand",
-          "finish",
-          "family",
-          "lot",
-          "price",
-          "bought_net_g",
-          "notes",
-          "amount_state",
-          "gross_g",
-          "tare_g",
-          "saved_tare_g",
-          "tare_is_guess",
-          "tare_copied_from",
-          "net_g",
-          "reserved_g",
-          "available_g",
-          "expected_leftover_g",
-          "over_reserved_g",
-          "weighed_holds_g",
-          "measured_at",
-          "estimated_since_g",
-          "is_upper_bound",
-          "prints_miss_waste",
-          "simulated",
-          "label_printed_at",
-          "stock_revision",
-          "retired_at",
-          "created_at",
-          "version"
-        ],
-        "title": "SavedSpoolView",
-        "type": "object"
-      },
       "SavedWithPrint": {
         "description": "``used_g`` null: the print was already confirmed, so the weighing was saved alone.",
         "properties": {
@@ -42180,11 +41350,6 @@
             ],
             "title": "Grams"
           },
-          "line_id": {
-            "format": "uuid",
-            "title": "Line Id",
-            "type": "string"
-          },
           "part_after_unknown": {
             "title": "Part After Unknown",
             "type": "boolean"
@@ -42230,7 +41395,6 @@
           }
         },
         "required": [
-          "line_id",
           "settlement_number",
           "recorded_at",
           "superseded_by",
@@ -45688,22 +44852,6 @@
             "title": "Created At",
             "type": "string"
           },
-          "discrepancy_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Discrepancy G"
-          },
           "estimated_since_g": {
             "examples": [
               "12.5"
@@ -45804,15 +44952,8 @@
             "title": "Lot"
           },
           "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
+            "title": "Material",
+            "type": "string"
           },
           "measured_at": {
             "anyOf": [
@@ -45888,22 +45029,6 @@
           "prints_miss_waste": {
             "title": "Prints Miss Waste",
             "type": "boolean"
-          },
-          "remaining_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remaining G"
           },
           "reserved_g": {
             "examples": [
@@ -47393,44 +46518,6 @@
         ],
         "title": "TagAppliedBy",
         "type": "string"
-      },
-      "TagChoice": {
-        "properties": {
-          "automatic_origin": {
-            "anyOf": [
-              {
-                "enum": [
-                  "ai",
-                  "sample_ai"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Automatic Origin"
-          },
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "value",
-          "label",
-          "count"
-        ],
-        "title": "TagChoice",
-        "type": "object"
       },
       "TagCreate": {
         "properties": {
@@ -49931,16 +49018,9 @@
             "title": "Finish"
           },
           "label": {
-            "anyOf": [
-              {
-                "maxLength": 60,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
+            "maxLength": 60,
+            "title": "Label",
+            "type": "string"
           },
           "lot": {
             "anyOf": [
@@ -49955,16 +49035,9 @@
             "title": "Lot"
           },
           "material": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
+            "maxLength": 20,
+            "title": "Material",
+            "type": "string"
           },
           "notes": {
             "anyOf": [
@@ -49977,14 +49050,6 @@
               }
             ],
             "title": "Notes"
-          },
-          "override_tokens": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Override Tokens",
-            "type": "array"
           },
           "price": {
             "anyOf": [
@@ -50002,22 +49067,14 @@
             ],
             "title": "Price"
           },
-          "reading": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadingRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "version": {
             "title": "Version",
             "type": "integer"
           }
         },
         "required": [
+          "label",
+          "material",
           "version"
         ],
         "title": "UpdateSpoolRequest",
@@ -75607,7 +74664,7 @@
     },
     "/api/v1/planner/models/{model_id}/printed-before": {
       "get": {
-        "description": "Earlier pieces for a queued model, or a proposed build with the given part choices.",
+        "description": "What has to be answered before this model can be added. ``part``: the ticked ones.",
         "operationId": "planner_get_older_pieces",
         "parameters": [
           {
@@ -76845,13 +75902,7 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/QueueItem"
-                  },
-                  "title": "Response Planner List Queue",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -76888,23 +75939,11 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueueCreate"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueItem"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -76933,7 +75972,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QueueForecast"
+                }
               }
             },
             "description": "Successful Response"
@@ -76982,23 +76023,11 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueuePatch"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueItem"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
@@ -80593,7 +79622,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedSpoolView"
+                  "$ref": "#/components/schemas/SpoolView"
                 }
               }
             },
@@ -80887,7 +79916,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedSpoolView"
+                  "$ref": "#/components/schemas/SpoolView"
                 }
               }
             },

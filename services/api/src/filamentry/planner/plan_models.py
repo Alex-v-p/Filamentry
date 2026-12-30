@@ -110,6 +110,8 @@ class FitAnswerRow(IdMixin, TimestampMixin, Base):
     photo_id: Mapped[UUID | None]
     # "New version ready by". NULL: nobody knows, so what waits for it has no times.
     new_version_at: Mapped[datetime | None]
+    # Without a schedule, remember which figures were current at the failed fit check.
+    failed_estimate_id: Mapped[UUID | None]
 
 
 class ApprovalRow(IdMixin, Base):

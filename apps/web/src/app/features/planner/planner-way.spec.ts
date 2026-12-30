@@ -152,6 +152,8 @@ class PretendServer {
 
   hasStarted = false;
 
+  showQueue = false;
+
   /** Every change that was asked for, as "POST /planner/projects". */
   readonly changes: string[] = [];
 
@@ -171,6 +173,44 @@ class PretendServer {
 
         // As with an accepted plan of another project: the page goes to the planner.
         return { project_ids: ['box'], has_accepted_plan: true };
+      case 'GET /queue/forecast':
+        return this.showQueue
+          ? {
+              basis: 'one',
+              next_run_id: 'run-1',
+              ready: 1,
+              waiting: 0,
+              rows: [
+                {
+                  item_id: 'box',
+                  run_id: 'run-1',
+                  state: 'ready',
+                  reasons: [],
+                  duration_s: 7200,
+                  starts_at: null,
+                  estimate_g: '25',
+                  reserved_g: this.isAccepted ? '30' : null,
+                },
+              ],
+            }
+          : { basis: 'one', next_run_id: null, ready: 0, waiting: 0, rows: [] };
+      case 'GET /plates/run-1/spools':
+        return { plates: [PLATE], groups: [] };
+      case 'GET /api/v1/imports/plates/plate-1':
+        return { contents_known: true, contents: [{ copies: 4 }] };
+      case 'GET /plan/remove':
+        return {
+          plan_id: 'p1',
+          freed: [{ spool: SPOOL, grams: '30' }],
+          freed_g: '30',
+          kept: [],
+          kept_g: '0',
+          kept_for: [],
+          still_in_use: [],
+        };
+      case 'POST /plan/remove':
+        this.isAccepted = false;
+        return { freed_g: '30', kept_g: '0', has_open_project: true };
       case 'GET /page':
         return this.page();
       case 'GET /items':
@@ -421,6 +461,21 @@ describe('The way from a model to a started print', () => {
 
   const text = () => document.body.textContent ?? '';
 
+  it('removes a schedule in two taps, keeping the queued plate and its estimate', async () => {
+    server.showQueue = server.isAccepted = server.isAdded = true;
+    await TestBed.inject(Router).navigateByUrl('/planner');
+    await answerAll();
+    expect(text()).toContain('30 g held');
+    expect(text()).toContain('4 good pieces');
+    await choose('Remove schedule');
+    expect(server.changes).toEqual([]);
+    await choose('Remove');
+    expect(server.changes).toEqual(['POST /api/v1/planner/plan/remove']);
+    expect(text()).not.toContain('30 g held');
+    expect(text()).toContain('≈25 g');
+    expect(text()).toContain('Guard');
+  });
+
   it('adds, calculates, accepts, and writes down the start', async () => {
     await TestBed.inject(Router).navigateByUrl('/planner');
     await answerAll();
@@ -446,7 +501,7 @@ describe('The way from a model to a started print', () => {
     expect(text()).toContain('Filamentry never starts a print.');
     expect(server.isAccepted).toBe(false);
 
-    await choose('Accept plan');
+    await choose('Use this schedule');
 
     // The accepted plan: its timeline and its plates, with the reserved grams.
     expect(address()).toBe('/planner');

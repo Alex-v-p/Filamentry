@@ -116,7 +116,7 @@ export class ChangePlanMenu {
     ];
   }
 
-  private async remove(origin: HTMLElement): Promise<void> {
+  async remove(origin: HTMLElement): Promise<void> {
     let preview: RemovePreview;
 
     try {
@@ -128,11 +128,11 @@ export class ChangePlanMenu {
 
     const ok = await this.surfaces.open<ConfirmDialog, ConfirmQuestion, boolean>(ConfirmDialog, {
       kind: 'dialog',
-      title: 'Remove this plan?',
+      title: 'Remove schedule?',
       origin,
       data: {
         sentences: removeQuestion(preview),
-        confirm: 'Remove plan',
+        confirm: 'Remove',
         cancel: 'Keep plan',
         danger: true,
       },

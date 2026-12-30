@@ -14,6 +14,7 @@ from tests.test_planner_settings_support import (
     request_for,
     save,
     saved,
+    undo,
 )
 
 pytestmark = pytest.mark.postgres
@@ -65,11 +66,20 @@ def test_saving_what_is_stored_already_changes_nothing(client: TestClient) -> No
 
 
 def test_saved_hours_are_the_owners(client: TestClient) -> None:
-    result = saved(client, weekend_hours=[line("09:00", "23:00")])
+    """Quick plan §2 distinguishes unspecified days from days with no availability."""
+    weekend = [line("09:00", "23:00")]
+    result = saved(client, weekend_hours=weekend)
 
     assert result["hours_owner"] == "owner"
-    # The week is set as a whole: the other days have no hours.
-    assert result["weekday_hours"] == []
+    assert result["weekday_hours"] is None
+    assert result["weekend_hours"] == weekend
+    assert read(client)["weekday_hours"] is None
+
+    empty = saved(client, weekday_hours=[])
+    assert empty["hours_owner"] == "owner"
+    assert empty["weekday_hours"] == []
+    assert empty["weekend_hours"] == weekend
+    assert read(client)["weekday_hours"] == []
 
 
 def test_an_older_version_is_answered_with_what_is_there_now(client: TestClient) -> None:
@@ -137,8 +147,12 @@ def _refused(client: TestClient, **changes: Any) -> tuple[str, str]:
             "asleep_at_start",
             "weekday_hours.0",
         ),
+        # Saturday into Sunday overlaps a different day's range and cannot be merged.
         (
-            {"weekend_hours": [line("09:00", "12:00"), line("11:00", "13:00")]},
+            {
+                "weekend_hours": [line("20:00", "02:00"), line("01:00", "03:00")],
+                "sleep_hours": line("04:00", "10:00"),
+            },
             "hours_overlap",
             "weekend_hours.1",
         ),
@@ -164,6 +178,21 @@ def test_what_is_not_allowed_is_refused_and_stores_nothing(
     client: TestClient, changes: dict[str, Any], code: str, field: str
 ) -> None:
     assert _refused(client, **changes) == (code, field)
+
+
+def test_equivalent_overlaps_merge_without_adding_availability(client: TestClient) -> None:
+    """Quick plan §2 merges equivalent overlaps on the same days."""
+    ranges = [line("09:00", "12:00"), line("11:00", "13:00")]
+    merged = [line("09:00", "13:00")]
+    result = saved(client, weekend_hours=ranges)
+    assert result["weekend_hours"] == merged
+    assert read(client)["weekend_hours"] == merged
+    assert result["weekday_hours"] is None
+    repeated = saved(client, weekend_hours=list(reversed(ranges)))
+    assert repeated["version"] == result["version"]
+    assert repeated["event_id"] is None
+    [entry] = history(client)
+    assert entry["changes"] == {"weekend_hours": {"from": None, "to": merged}}
 
 
 # Sleep from 04:00 to 10:00 leaves room for hours past midnight.
@@ -206,9 +235,17 @@ def test_sleep_hours_cannot_move_over_hours(client: TestClient) -> None:
     )
 
 
-def test_the_last_line_of_the_week_stays(client: TestClient) -> None:
-    saved(client, weekday_hours=[line("18:00", "22:00")])
+def test_removing_the_last_line_of_the_week_is_reversible(client: TestClient) -> None:
+    """Quick plan §2 allows removing every swap range without assuming attendance."""
+    weekday = [line("18:00", "22:00")]
+    before = saved(client, weekday_hours=weekday)
+    cleared = saved(client, weekday_hours=[], weekend_hours=[])
+    assert cleared["version"] == before["version"] + 1
+    assert cleared["hours_owner"] == "owner"
+    stored = read(client)
+    assert (stored["weekday_hours"], stored["weekend_hours"]) == ([], [])
+    assert stored["sleep_hours"] == before["sleep_hours"]
 
-    refusal = _refused(client, weekday_hours=[], weekend_hours=[])
-
-    assert refusal == ("last_hours_removed", "weekday_hours")
+    undo(client, cleared["event_id"])
+    restored = read(client)
+    assert (restored["weekday_hours"], restored["weekend_hours"]) == (weekday, None)

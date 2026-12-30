@@ -110,19 +110,19 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
           }
 
           @case ('no_hours') {
-            <h2 class="t2">Nothing was calculated: you have no swap hours</h2>
+            <h2 class="t2">Add swap hours for a timetable</h2>
 
             <a class="btn pri self-start" [routerLink]="links.rules">Set your hours</a>
           }
 
           @case ('end_unknown') {
-            <h2 class="t2">Nothing was calculated: when the running print ends is unknown</h2>
+            <h2 class="t2">Times wait for the end of this print</h2>
 
             <a class="btn pri self-start" [routerLink]="links.plan">Say when it ends</a>
           }
 
           @case ('nothing_to_plan') {
-            <h2 class="t2">There is nothing to plan</h2>
+            <h2 class="t2">No schedule yet. Check the waiting plates.</h2>
 
             <a class="btn pri self-start" [routerLink]="links.plan">Back to the plan</a>
           }

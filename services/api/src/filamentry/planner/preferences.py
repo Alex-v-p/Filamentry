@@ -31,7 +31,7 @@ from filamentry.planner.contracts import HourLine, HoursOwner, PlannerSettings, 
 from filamentry.planner.models import SETTINGS_ID, SettingsRow
 from filamentry.planner.plan_contracts import PlanState
 from filamentry.planner.plan_models import PlanRow, PlanRunRow
-from filamentry.planner.setting_rules import check_values
+from filamentry.planner.setting_rules import check_values, merge_hours
 from filamentry.planner.stored_dates import current_dates, today
 from filamentry.spools import service as spools
 from filamentry.spools.margin import SpareFilament, SpareWanted
@@ -191,14 +191,11 @@ def read_value(field: str, stored: Any) -> Any:
 
 
 def normalised(values: PlannerValues) -> PlannerValues:
-    """Once any swap hours exist, the whole week is set: the other days have none, not unknown."""
-    if not values.weekday_hours and not values.weekend_hours:
-        return replace(values, weekday_hours=None, weekend_hours=None)
-
+    """Unspecified days and days with no availability are distinct."""
     return replace(
         values,
-        weekday_hours=values.weekday_hours or (),
-        weekend_hours=values.weekend_hours or (),
+        weekday_hours=merge_hours(values.weekday_hours, "weekday_hours"),
+        weekend_hours=merge_hours(values.weekend_hours, "weekend_hours"),
     )
 
 
@@ -281,13 +278,6 @@ def save_preferences(
         leftovers_since=leftovers_since,
     )
 
-    # A group without hours that becomes "set, none" reads the same, so it gets no line.
-    visible = [
-        field
-        for field in changed
-        if not (field in history_text.SWAP_HOURS and not getattr(current, field))
-        or getattr(wanted, field)
-    ]
     names = [setting_value_name(field) for field in changed]
 
     return activity.record(
@@ -297,8 +287,8 @@ def save_preferences(
             action="settings.changed",
             target_type=SETTINGS_TARGET,
             target_id=None,
-            sentence=history_text.settings_sentence(wanted, visible),
-            detail=history_text.settings_detail(current, wanted, visible),
+            sentence=history_text.settings_sentence(wanted, changed),
+            detail=history_text.settings_detail(current, wanted, changed),
             changes={
                 field: change(
                     stored_value(getattr(current, field)),

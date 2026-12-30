@@ -18,6 +18,12 @@ First version in progress. The library, filament, the live printer page, activit
 - Save searches with zero matches and name the filament channels you know.
 - Edit parts recovers an unanswered save after reload. Plate counts stay open for review if the plate changed elsewhere.
 - Search inside a collection picker without submitting its selections. A pending monitoring change can be checked after leaving Settings.
+- Planner shows ready and waiting plates, estimates and held grams before you choose a schedule.
+- A schedule can include time for fit checks. Plates stay waiting until the fit is confirmed.
+- Save a fit answer without a reason, or clear the last swap hours.
+- Done and Failed use the existing print even without a schedule. A matching filename now suggests a link you can decline.
+- A failed queued print gets one retry even if you leave grams for later. New figures can release a failed fit check for another try.
+- Planner estimates keep milligrams when you paste a unit. Spool checks consider which plates can fit together.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

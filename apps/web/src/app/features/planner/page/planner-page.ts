@@ -27,11 +27,13 @@ import { FirstUse } from '../states/first-use';
 import { WaitingProjects } from '../states/waiting-projects';
 import type { NoticeAction } from '../text/calculation-text';
 import { AcceptedPlan } from './accepted-plan';
+import { QueuePanel } from './queue-panel';
 
 @Component({
   selector: 'app-planner-page',
   imports: [
     AcceptedPlan,
+    QueuePanel,
     CalculationPanel,
     FailedPlate,
     FinishedPlan,

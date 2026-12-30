@@ -114,6 +114,16 @@ describe('FitPage', () => {
       (one) => one.textContent!.trim() === words,
     )!;
 
+  it('explains an empty answer at the field and the button without a write', async () => {
+    await press('Save answers');
+    const page = fixture.nativeElement as HTMLElement;
+    const message = 'Choose a fit answer for at least one part.';
+    expect(page.querySelector('.err-t')?.textContent).toContain(message);
+    expect(page.querySelector('app-submit-summary')?.textContent).toContain(message);
+    expect(document.activeElement).toBe(button('Fits'));
+    http.expectNone('/api/v1/planner/fit');
+  });
+
   it('sends the answer without accepting a plan', async () => {
     button('Fits').click();
     await settle();
@@ -132,15 +142,20 @@ describe('FitPage', () => {
     ]);
   });
 
-  it('asks what is wrong before it saves a part that doesn’t fit', async () => {
+  it('quick rule 2 lets a failed fit stand alone, without a reason', async () => {
     button('Doesn’t fit').click();
     await settle();
     http.expectOne('/api/v1/planner/previews');
     button('Save the answer only').click();
     await settle();
 
-    http.expectNone('/api/v1/planner/fit');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Choose what’s wrong.');
+    const request = http.expectOne('/api/v1/planner/fit');
+
+    expect(request.request.body.plates[0]).toMatchObject({
+      parts: [{ part_id: 'part-01', answer: 'does_not_fit' }],
+      reason: null,
+      new_version_at: null,
+    });
   });
 
   it('shows no new plan when two tests don’t fit', async () => {
@@ -180,6 +195,7 @@ describe('FitPage', () => {
 
   it('asks to calculate again after the plan changed under it', async () => {
     await press('Doesn’t fit');
+    (fixture.nativeElement as HTMLElement).querySelector('summary')!.click();
     await press('Too tight');
     http.expectOne('/api/v1/planner/previews').flush({
       took_too_long: false,

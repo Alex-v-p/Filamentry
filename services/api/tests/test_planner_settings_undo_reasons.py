@@ -12,7 +12,9 @@ from tests.test_planner_settings_support import (
     away,
     days_ahead,
     line,
+    read,
     saved,
+    undo,
 )
 
 pytestmark = pytest.mark.postgres
@@ -57,12 +59,29 @@ def days_to_a_weekday() -> int:
     return next(days for days in range(2, 9) if date.fromisoformat(days_ahead(days)).weekday() < 3)
 
 
-def test_no_time_left_for_a_swap(client: TestClient) -> None:
+def test_no_time_left_for_a_swap_is_a_valid_undo(client: TestClient) -> None:
+    """Quick plan §2 allows clearing hours. Preview and Undo must agree on exactly what goes."""
     saved(client, weekday_hours=[line("18:00", "22:00")])
-    second = saved(client, weekend_hours=[line("10:00", "12:00")])
+    weekend = [line("10:00", "12:00")]
+    second = saved(client, weekend_hours=weekend)
     saved(client, weekday_hours=[])
+    before = read(client)
+    preview = client.get(f"{UNDO}/{second['event_id']}")
+    assert preview.status_code == 200
+    assert preview.json()["changes"] == {"weekend_hours": {"from": weekend, "to": None}}
+    assert read(client) == before
 
-    assert refusal(client, second["event_id"]) == {"reason": "no_swap_time_left"}
+    done = undo(client, second["event_id"])
+    assert done["changes"] == preview.json()["changes"]
+    assert done["detail"] == preview.json()["detail"]
+    cleared = read(client)
+    assert (cleared["weekday_hours"], cleared["weekend_hours"]) == ([], None)
+
+    # An owner edit after Undo must still prevent putting the old hours over it.
+    saved(client, weekend_hours=[line("13:00", "15:00")])
+    newer = read(client)
+    assert refusal(client, done["event_id"])["reason"] == "changed_since"
+    assert read(client) == newer
 
 
 def test_hours_now_in_the_sleep_hours_come_before_an_overlap(client: TestClient) -> None:

@@ -71,32 +71,52 @@ def test_when_all_fit_the_others_go_on(scene: PartsScene) -> None:
     assert refs[scene.revisions["Clip test"]].fit is FitResult.FIT_CONFIRMED
 
 
-def test_a_misfit_asks_for_a_new_plan_and_confirms_no_print(scene: PartsScene) -> None:
+@pytest.mark.parametrize("reason", [None, FitReason.TOO_TIGHT])
+def test_a_misfit_asks_for_a_new_plan_and_confirms_no_print(
+    scene: PartsScene, reason: FitReason | None
+) -> None:
+    """Quick plan §2 allows a failed fit verdict alone, including on an unconfirmed print."""
     project_id = scene.build()
     attempt = scene.print_plate("01", project_id, is_confirmed=False)
 
-    with pytest.raises(InvalidInputError):
-        save(scene, answer(scene, project_id, "01", FitCheckAnswer.DOES_NOT_FIT))
-
-    saved = save(
-        scene,
-        answer(
+    if reason is None:
+        verdict = answer(scene, project_id, "01", FitCheckAnswer.DOES_NOT_FIT)
+    else:
+        verdict = answer(
             scene,
             project_id,
             "01",
             FitCheckAnswer.DOES_NOT_FIT,
             FitCheckAnswer.FITS,
-            reason=FitReason.TOO_TIGHT,
-        ),
-    )
+            reason=reason,
+        )
 
+    saved = save(scene, verdict)
     assert (saved.all_fit, saved.needs_new_plan) == (False, True)
+    page = fit_checks.open_checks(scene.session, scene.plates["01"])
+    [plate] = [one for one in page.plates if one.plate.run_id == verdict.run_id]
+    assert plate.reason == reason
+    assert {part.part_id: part.answer for part in plate.parts} == {
+        part.part_id: part.answer for part in verdict.parts
+    }
+    assert len(page.waiting) == 9
     [summary] = printer.attempts_for_runs(scene.session, [scene.run(project_id, "01")])
     assert summary.attempt_id == attempt.id
     assert not summary.usage_confirmed
     assert scene.part(project_id, "Clip test").to_confirm == 1
     refs = library.revision_refs(scene.session, list(scene.revisions.values()))
     assert refs[scene.revisions["Clip test"]].fit is FitResult.POOR_FIT
+
+
+def test_a_misfit_reason_without_a_failed_part_is_refused(scene: PartsScene) -> None:
+    project_id = scene.build()
+    scene.print_plate("01", project_id, is_confirmed=False)
+    before = fit_checks.open_checks(scene.session, scene.plates["01"])
+    verdict = answer(scene, project_id, "01", FitCheckAnswer.FITS, reason=FitReason.TOO_TIGHT)
+    with pytest.raises(InvalidInputError, match="A reason only goes with a part"):
+        save(scene, verdict)
+
+    assert fit_checks.open_checks(scene.session, scene.plates["01"]) == before
 
 
 def test_not_sure_is_no_answer(scene: PartsScene) -> None:

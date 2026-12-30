@@ -66,9 +66,7 @@ function outcomeOf(view: CalculationView): Outcome | null {
     case 'no_hours':
       return {
         title: 'When can you swap plates?',
-        text:
-          'Without hours nothing can be planned, because every print needs you to take off the ' +
-          'one before.',
+        text: 'Your queue works without hours. Add hours for a timetable.',
         link: { to: plannerLinks.rules, words: 'Set your hours' },
       };
     case 'end_unknown':
@@ -79,8 +77,8 @@ function outcomeOf(view: CalculationView): Outcome | null {
       };
     case 'nothing_to_plan':
       return {
-        title: 'Nothing to plan',
-        text: 'There are no plates to plan.',
+        title: 'No schedule yet',
+        text: 'Check the waiting plates in your queue.',
         link: { to: plannerLinks.plan, words: 'Back to the plan' },
       };
     case 'input_changed':

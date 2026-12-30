@@ -3,6 +3,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
+import { makeQuickFixtures } from '../../../core/api/quick-fixtures';
+import {
+  QUICK_RESULT_PORT,
+  mockQuickResultPort,
+} from '../../../shared/prints/result-form/quick-result-port';
 import type { PlanItem } from '../data/planner-store';
 import { LIST_REFRESH_MS } from '../data/planner-store';
 import { PlannerPage } from './planner-page';
@@ -35,6 +40,7 @@ describe('PlannerPage', () => {
   let fixture: ComponentFixture<PlannerPage>;
   let http: HttpTestingController;
   let pageAnswered: boolean;
+  let port: ReturnType<typeof mockQuickResultPort>;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -43,6 +49,8 @@ describe('PlannerPage', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
 
+    port = mockQuickResultPort({ kind: 'cancelled' });
+    TestBed.overrideProvider(QUICK_RESULT_PORT, { useValue: port });
     http = TestBed.inject(HttpTestingController);
     pageAnswered = false;
     fixture = TestBed.createComponent(PlannerPage);
@@ -87,6 +95,180 @@ describe('PlannerPage', () => {
     await vi.advanceTimersByTimeAsync(500);
     fixture.detectChanges();
   }
+
+  it.each([
+    ['Started', 'started'],
+    ['Done', 'good'],
+    ['Failed', 'failed'],
+  ])('passes %s to the result controller in one tap without a schedule', async (label, action) => {
+    const { forecast } = makeQuickFixtures();
+    const run = forecast.next_run_id!;
+
+    await answer([
+      {
+        ...item('Box'),
+        plates: [
+          {
+            plate_id: 'p',
+            name: 'Clip',
+            number: '01',
+            prints: [{ run_id: run, copy_number: 1, is_demo: false, is_waiting: true, spools: [] }],
+          },
+        ],
+      },
+    ]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Clip');
+    expect(text()).toContain('≈24 g');
+    expect(text()).toContain('29 g held');
+    expect(text()).toContain('Needs slicing');
+
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    buttons.find((one) => one.textContent?.trim() === label)!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(port.calls).toEqual([
+      {
+        input: { use: 'log', about: { plannedRunId: run, plateId: 'p', name: 'Clip' } },
+        action,
+      },
+    ]);
+    http.expectNone('/api/v1/planner/calculations');
+  });
+
+  it.each([
+    ['Done', 'good', 'running'],
+    ['Failed', 'failed', 'running'],
+    ['Done', 'good', 'waiting'],
+  ])(
+    'passes %s to the existing print (%s, %s) before the next ready plate',
+    async (label, action, state) => {
+      const { forecast } = makeQuickFixtures();
+      await answer([item('Box')]);
+      http.expectOne('/api/v1/planner/queue/forecast').flush({
+        ...forecast,
+        rows: [
+          forecast.rows[0],
+          {
+            ...forecast.rows[0],
+            run_id: 'earlier-run',
+            state,
+            reasons: state === 'waiting' ? ['Result still open.'] : [],
+            attempt_id: 'started-print',
+          },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+      expect(buttons.some((one) => one.textContent?.trim() === 'Started')).toBe(false);
+      buttons.find((one) => one.textContent?.trim() === label)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(port.calls).toEqual([{ input: { use: 'confirm', printId: 'started-print' }, action }]);
+    },
+  );
+
+  it('asks to refresh a running row with no print ID instead of logging it again', async () => {
+    const { forecast } = makeQuickFixtures();
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush({
+      ...forecast,
+      rows: [{ ...forecast.rows[0], state: 'running', attempt_id: null }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(text()).toContain('Couldn’t find this print');
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    expect(buttons.some((one) => one.textContent?.trim() === 'Done')).toBe(false);
+    buttons.find((one) => one.textContent?.trim() === 'Refresh queue')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
+    expect(port.calls).toEqual([]);
+  });
+
+  it.each([
+    ['Fits', 'fits'],
+    ['Doesn’t fit', 'does_not_fit'],
+  ])('saves %s inline in one tap without a reason or a schedule', async (label, answerFit) => {
+    const { forecast } = makeQuickFixtures();
+    forecast.rows[1].reasons = ['Waiting for a fit check.'];
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush(forecast);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/planner/fit').flush({
+      plates: [
+        {
+          plate: { run_id: 'test', plate_id: 'p', name: 'Clip' },
+          parts: [{ part_id: 'part', name: 'Pin', answer: null }],
+          can_answer: true,
+          note: null,
+          photo_id: null,
+        },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    buttons.find((one) => one.textContent?.trim() === label)!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    const save = http.expectOne('/api/v1/planner/fit');
+    expect(save.request.body.plates).toEqual([
+      {
+        run_id: 'test',
+        parts: [{ part_id: 'part', answer: answerFit }],
+        note: null,
+        photo_id: null,
+      },
+    ]);
+    http.expectNone('/api/v1/planner/previews');
+  });
+
+  it('keeps an all-waiting queue actionable without inventing time, grams or a start', async () => {
+    const { forecast } = makeQuickFixtures();
+    const [row] = forecast.rows;
+    await answer([item('Box')]);
+    http.expectOne('/api/v1/planner/queue/forecast').flush({
+      ...forecast,
+      next_run_id: null,
+      ready: 0,
+      waiting: 1,
+      rows: [
+        {
+          ...row,
+          state: 'waiting',
+          reasons: ['Needs a new slice.'],
+          duration_s: null,
+          estimate_g: null,
+          reserved_g: null,
+        },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/planner/plates/' + row.run_id + '/spools').flush({
+      groups: [],
+      plates: [{ run_id: row.run_id, plate_id: 'p', name: 'Clip', number: '01' }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Needs a new slice.');
+    expect(text()).toContain('Grams unknown');
+    expect(text()).toContain('Time unknown');
+    expect(text()).not.toContain('0 g held');
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    buttons.find((one) => one.textContent?.trim() === 'Started')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(port.calls).toHaveLength(1);
+    expect(port.calls[0].action).toBe('started');
+    http.expectNone('/api/v1/planner/calculations');
+  });
 
   it('stays on the page when a calculation it didn’t start finishes', async () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');

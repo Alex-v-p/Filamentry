@@ -23,6 +23,7 @@ from filamentry.planner.builds.plate_names import PlateNames
 from filamentry.planner.builds.stored import OPEN, find_project, item_of, lock_projects
 from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.follow.forecast import forecast
+from filamentry.planner.listening import follow_later
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitCheckAnswer, ForecastRun
 from filamentry.planner.plan_models import FitAnswerRow
@@ -301,6 +302,8 @@ def save_answers(session: Session, actor: Actor, answers: FitAnswers) -> FitSave
     tests = _all_together(now, {runs[one.run_id].plate_id for one in answers.plates})
     given = [one.answer for plate in answers.plates for one in plate.parts]
 
+    follow_later(session, answers)
+
     return FitSaved(
         event_id=event_id,
         all_fit=all(now.run_to_check(one) is None for one in tests),
@@ -356,9 +359,6 @@ def _save_plate(
 
     misfits = FitCheckAnswer.DOES_NOT_FIT in given.values()
 
-    if misfits and plate.reason is None:
-        raise InvalidInputError("Choose what's wrong.", code="choose_a_reason")
-
     if not misfits and plate.reason is not None:
         raise InvalidInputError("A reason only goes with a part that doesn't fit.")
 
@@ -367,6 +367,7 @@ def _save_plate(
     for part_id, answer in given.items():
         ref = on_plate[part_id]
         row = checks.answers[run.id].get(part_id)
+        was_failed = row is not None and row.answer == FitCheckAnswer.DOES_NOT_FIT
         is_new = row is None or row.answer != answer or row.note != plate.note
 
         if row is None:
@@ -376,6 +377,11 @@ def _save_plate(
             session.add(row)
 
         fails = answer is FitCheckAnswer.DOES_NOT_FIT
+        if fails and not was_failed:
+            figures = checks.names.plates.get(run.plate_id)
+            row.failed_estimate_id = figures.estimate_id if figures is not None else None
+        elif not fails:
+            row.failed_estimate_id = None
         row.revision_id = ref.revision_id
         row.answer = answer
         row.reason = plate.reason if fails else None

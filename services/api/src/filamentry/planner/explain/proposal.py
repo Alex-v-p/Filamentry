@@ -152,7 +152,7 @@ class _Proposal:
                 and not changed
                 and not accepted_elsewhere
                 and bool(self._planned)
-                and layout not in _ABOUT_ONE_PLATE
+                and self._adds_work_or_replans(layout)
             ),
             has_accepted_plan=accepted is not None,
             is_proven=plan.is_proven,
@@ -194,6 +194,17 @@ class _Proposal:
         )
 
     # --- Which page ----------------------------------------------------------------------------
+
+    def _adds_work_or_replans(self, layout: ProposalLayout) -> bool:
+        """A blocked addition alone must not replace the schedule already in use.
+
+        A mixed addition can still commit the new plates that fit.
+        """
+        if self._before is None or layout not in _ABOUT_ONE_PLATE:
+            return True
+
+        scheduled = {run.run_id for run in self._before.runs if run.place is not None}
+        return any(run.run_id not in scheduled for run in self._planned)
 
     def _what_it_is_about(self) -> PlanRun | None:
         """The plate that the proposal is about and that can't be planned, or the first one when

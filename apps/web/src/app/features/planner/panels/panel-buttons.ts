@@ -36,6 +36,12 @@ export function panelButtons(panel: PanelView): PanelButton[] {
   const [plate] = panel.plates;
   const [spool] = panel.spools;
   const attemptId = panel.attempt_id;
+  const outside: PanelButton[] = attemptId
+    ? [
+        { text: 'Link to a plate', command: { kind: 'link_print', attemptId } },
+        { text: 'Leave it out of the plan', command: { kind: 'leave_outside', attemptId } },
+      ]
+    : [];
   const newPlan = (cause: CauseCode, text = 'See the new plan'): PanelButton => ({
     text,
     command: { kind: 'calculate', cause },
@@ -68,15 +74,17 @@ export function panelButtons(panel: PanelView): PanelButton[] {
       ];
     case 'end_unknown':
       return attemptId
-        ? [{ text: 'Enter when it ends', command: { kind: 'enter_end', attemptId }, primary: true }]
-        : [];
-    case 'print_outside':
-      return attemptId
         ? [
-            { text: 'Leave it out of the plan', command: { kind: 'leave_outside', attemptId } },
-            { text: 'It’s one of my plates', command: { kind: 'link_print', attemptId } },
+            {
+              text: 'Enter when it ends',
+              command: { kind: 'enter_end', attemptId },
+              primary: true,
+            },
+            ...(panel.facts['filename_match'] ? outside : []),
           ]
         : [];
+    case 'print_outside':
+      return outside;
     case 'print_outside_linked':
       return attemptId
         ? [

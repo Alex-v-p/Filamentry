@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from functools import cached_property
 from itertools import pairwise
 from uuid import UUID
 
@@ -54,10 +55,9 @@ from filamentry.planner.schemas_draft import (
     RemovedChange,
     SpoolChange,
 )
+from filamentry.printer import attempts
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import AttemptState, AttemptSummary, SourceKind
-from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState
+from filamentry.printer.contracts import AttemptState, AttemptSummary, OwnerResult, SourceKind
 
 
 class Stage(StrEnum):
@@ -199,16 +199,16 @@ class BookReader:
         *,
         misfits: Mapping[UUID, datetime | None] | None = None,
         planned_estimates: Mapping[UUID, UUID | None] | None = None,
+        for_schedule: bool = False,
     ) -> None:
         self._session = session
+        self._for_schedule = for_schedule
         self._wishes = wishes
         self._misfits = dict(misfits or {})
         # The figures each print had in the accepted plan: other ones are a new slice.
         self._planned_estimates = dict(planned_estimates or {})
         self._source = printer.source_state(session)
         self._book = Book()
-        # Prints that went wrong, while nobody knows yet what they took.
-        self._second_try_waits: set[UUID] = set()
 
     def read(self) -> Book:
         self._in_accepted_plan = runs_in_accepted_plan(self._session)
@@ -266,8 +266,6 @@ class BookReader:
             for one in printer.attempts_for_runs(session, run_ids)
             if one.planned_run_id is not None
         }
-        # Of these the grams, or the end, aren't known yet.
-        self._unsettled = {one.attempt_id for one in printer.unsettled_prints(session)}
         self._answers = _grouped(
             session.scalars(select(FitAnswerRow).where(FitAnswerRow.run_id.in_(run_ids))),
             lambda row: row.run_id,
@@ -489,8 +487,15 @@ class BookReader:
             ):
                 continue
 
-            if not self._can_be_tried_again(run):
-                self._second_try_waits.add(run.run_id)
+            # The queue owns this intention even with unknown use. Until follow has
+            # saved its identity, a calculation must not allocate another try against
+            # an unsettled print. Stored retries go through the ordinary stock checks.
+            if (
+                self._for_schedule
+                and run.attempt is not None
+                and not self._is_misfit(run.run_id)
+                and run.attempt.attempt_id in self._unsettled
+            ):
                 continue
 
             retry = self._retry(plate, run)
@@ -502,6 +507,10 @@ class BookReader:
         )
 
         return [run for _, run in found if run.run_id in kept and self._is_of_this_source(run)]
+
+    @cached_property
+    def _unsettled(self) -> set[UUID]:
+        return {one.attempt_id for one in printer.unsettled_prints(self._session)}
 
     def _still_wanted(self, tries: list[RunInBook]) -> list[RunInBook]:
         """Without a second try whose first one turned out to be good after all."""
@@ -614,6 +623,12 @@ class BookReader:
         if attempt.state is AttemptState.RUNNING:
             return Stage.PRINTING
 
+        # A printer report alone is not the owner's verdict. Grams can come later.
+        if not attempt.usage_confirmed and attempt.state is AttemptState.FAILED:
+            recorded = attempts.get_attempt(self._session, attempt.attempt_id)
+            if recorded.owner_result == OwnerResult.FAILED:
+                return Stage.NOT_GOOD
+
         if not attempt.usage_confirmed or attempt.state is AttemptState.ENDED_UNKNOWN:
             return Stage.TO_CONFIRM
 
@@ -644,22 +659,6 @@ class BookReader:
             return False
 
         return run.stage is Stage.NOT_GOOD or self._is_misfit(run.run_id)
-
-    def _can_be_tried_again(self, run: RunInBook) -> bool:
-        """Not while nobody knows what the failed print took (D5, "After a failure"), unless its
-        spools were weighed after it: then nothing is held for it any more."""
-        # The answer about the fit doesn't wait for the grams.
-        if run.attempt is None or self._is_misfit(run.run_id):
-            return True
-
-        if run.attempt.attempt_id not in self._unsettled:
-            return True
-
-        reserved = spools.reservations_for_runs(self._session, [run.run_id])[run.run_id]
-
-        return bool(reserved) and all(
-            one.state in (ReservationState.RELEASED, ReservationState.CONSUMED) for one in reserved
-        )
 
     def _retry(self, plate: _WantedPlate, run: RunInBook) -> RunInBook:
         assert run.project_id is not None  # noqa: S101 - only prints of a project are tried again
@@ -708,6 +707,8 @@ class BookReader:
             kept_as.get(one.revision_id, one.revision_id) for one in answers
         }
         planned_with = self._planned_estimates.get(retry_of_id)
+        if planned_with is None and answers:
+            planned_with = min(answers, key=lambda one: (one.created_at, one.id)).failed_estimate_id
         has_new_figures = (
             plate is not None
             and planned_with is not None
@@ -806,7 +807,7 @@ class BookReader:
         if not self._went_wrong(test):
             return True
 
-        if test.run_id in self._second_try_waits or self._is_misfit(test.run_id):
+        if self._is_misfit(test.run_id):
             return False
 
         # Nothing more is needed of it, so the fit of a good piece can still be told.

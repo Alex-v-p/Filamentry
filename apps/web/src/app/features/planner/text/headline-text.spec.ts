@@ -45,7 +45,7 @@ describe('headlineWords', () => {
 
     expect(words.title).toBe('Take off Test clip');
     expect(headlineWords(headline('all_printed', { starts: null }), null).title).toBe(
-      'All plates are printed',
+      'Scheduled plates finished',
     );
   });
 
@@ -84,7 +84,7 @@ describe('headlineWords', () => {
     ['check_bed', 'Check that the bed is empty'],
     ['add_slice', 'Add the new slice of Clip tests'],
     ['no_clock_times', 'No clock times until this print ends'],
-    ['all_printed', 'All plates are printed'],
+    ['all_printed', 'Scheduled plates finished'],
   ] as const)('has a title for %s', (code, title) => {
     expect(headlineWords(headline(code), null).title).toBe(title);
   });

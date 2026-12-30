@@ -1,4 +1,9 @@
-<form class="col g48" [appEditForm]="editForm" [saveUnavailable]="connection.isOffline()">
+<form
+  #edit="appEditForm"
+  class="col g48"
+  [appEditForm]="editForm"
+  [saveUnavailable]="connection.isOffline()"
+>
   <section class="col g24" aria-labelledby="hours">
     <div class="col g4">
       <!-- On a phone the bar at the top already names the page. -->
@@ -25,7 +30,7 @@
 
         <div class="col g8 grow">
           @if (editForm.values().weekday.length === 0 && saved().weekday.length === 0) {
-            <p class="m">Not set</p>
+            <p class="m">{{ view().weekday_hours === null ? 'Not set' : 'No swap hours' }}</p>
           }
 
           <app-hours-field
@@ -35,6 +40,7 @@
             [days]="weekdays"
             [others]="[{ days: weekend, rows: editForm.values().weekend }]"
             [unavailable]="fieldsOff()"
+            appSubmitField="weekday"
             [formField]="editForm.fields.weekday"
           />
         </div>
@@ -45,7 +51,7 @@
 
         <div class="col g8 grow">
           @if (editForm.values().weekend.length === 0 && saved().weekend.length === 0) {
-            <p class="m">Not set</p>
+            <p class="m">{{ view().weekend_hours === null ? 'Not set' : 'No swap hours' }}</p>
           }
 
           <app-hours-field
@@ -55,6 +61,7 @@
             [days]="weekend"
             [others]="[{ days: weekdays, rows: editForm.values().weekday }]"
             [unavailable]="fieldsOff()"
+            appSubmitField="weekend"
             [formField]="editForm.fields.weekend"
           />
         </div>
@@ -69,6 +76,7 @@
             label="Asleep, from"
             hideLabel
             [unavailable]="fieldsOff()"
+            appSubmitField="sleep.from"
             [formField]="editForm.fields.sleep.from"
           />
 
@@ -81,6 +89,7 @@
             isEnd
             [mistake]="sleepRefusal()"
             [unavailable]="fieldsOff()"
+            appSubmitField="sleep.to"
             [formField]="editForm.fields.sleep.to"
           />
         </div>
@@ -137,6 +146,7 @@
           [least]="0"
           [most]="240"
           [unavailable]="fieldsOff()"
+          appSubmitField="finishLaterMin"
           [formField]="editForm.fields.finishLaterMin"
         />
       </app-setting-row>
@@ -152,6 +162,7 @@
           [least]="0"
           [most]="120"
           [unavailable]="fieldsOff()"
+          appSubmitField="swapMin"
           [formField]="editForm.fields.swapMin"
         />
       </app-setting-row>
@@ -187,6 +198,7 @@
         [least]="0"
         [most]="50"
         [unavailable]="fieldsOff()"
+        appSubmitField="extraPercent"
         [formField]="editForm.fields.extraPercent"
       />
     </app-setting-row>
@@ -199,6 +211,7 @@
         [least]="0"
         [most]="50"
         [unavailable]="fieldsOff()"
+        appSubmitField="extraGrams"
         [formField]="editForm.fields.extraGrams"
       />
     </app-setting-row>
@@ -220,6 +233,7 @@
         [least]="1"
         [most]="365"
         [unavailable]="fieldsOff()"
+        appSubmitField="oldAfterDays"
         [formField]="editForm.fields.oldAfterDays"
       />
     </app-setting-row>
@@ -234,9 +248,7 @@
     <div
       class="sticky bottom-[calc(80px+env(safe-area-inset-bottom))] z-10 col g8 min-[900px]:bottom-6"
     >
-      @if (!editForm.noAnswer()) {
-        <app-save-problem what="Your change" [form]="editForm" />
-      }
+      <app-submit-summary [feedback]="edit.submission" />
 
       <div
         class="panel flex flex-col gap-3 py-3 pr-4 pl-5 shadow-[var(--pop)] sm:flex-row sm:items-center"
@@ -277,7 +289,6 @@
             type="submit"
             appMovesFocusOn
             [saving]="editForm.saving()"
-            [unavailable]="connection.isOffline()"
           >
             {{ editForm.noAnswer() ? 'Check again' : 'Save changes' }}
           </button>
