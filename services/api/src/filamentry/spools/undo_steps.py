@@ -3,7 +3,8 @@
 Every function handles both directions: ``UndoStep.is_undo`` says which one.
 """
 
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -13,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import OWNER, ActivityEntry
+from filamentry.activity.contracts import CHANGED_SINCE, OWNER, ActivityEntry
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.spools import history
@@ -27,6 +28,7 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
+from filamentry.spools.forms_shown import slot_line_ids, uncertain_line_ids
 from filamentry.spools.left_slots import emptied_after
 from filamentry.spools.measuring import counted_readings
 from filamentry.spools.models import (
@@ -39,11 +41,14 @@ from filamentry.spools.models import (
     Tare,
     WeighIn,
 )
+from filamentry.spools.partial_usage import as_usage
+from filamentry.spools.print_contracts import VoidReason
 from filamentry.spools.reopened_prints import take_back_reopening, with_open_lines
-from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.settlements import settle_now
 from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
 from filamentry.spools.used_up import TakenOut, take_out_of_use
+from filamentry.spools.voiding import void_usage
 
 
 @dataclass(frozen=True)
@@ -65,11 +70,24 @@ class UndoStep:
 
 def _weigh_in(session: Session, step: UndoStep) -> None:
     """Also the empty weight that was saved with it."""
+    if "placed_reading_id" in step.facts:
+        reading = session.get_one(WeighIn, UUID(step.facts["placed_reading_id"]))
+        if reading.undone_at is not None:
+            raise ConflictError(
+                "Restore this weighing before changing its time.", code="cannot_be_undone"
+            )
+        timing = step.facts["timing_before" if step.is_undo else "timing_after"]
+        reading.place_at = datetime.fromisoformat(timing["place_at"])
+        reading.relation = timing["relation"]
+        reading.not_counted = timing["not_counted"]
+        reading.during_attempt_id = UUID(timing["attempt_id"]) if timing["attempt_id"] else None
+        return
+
     reading = session.get_one(WeighIn, UUID(step.facts["weigh_in_id"]))
     reading.undone_at = utc_now() if step.is_undo else None
 
     # The empty weight was changed while the weighing was undone, to more than the scale showed.
-    if not step.is_undo and reading.net_g is not None and reading.net_g < 0:
+    if not step.is_undo and reading.below_tare and not step.facts.get("weight_only"):
         raise ConflictError(
             "This can't be put back any more, because the weight is less than the empty spool.",
             code="cannot_be_undone",
@@ -200,7 +218,7 @@ def _tare(session: Session, step: UndoStep) -> None:
     for tare_id in {one for one in step.facts["tares_before"].values() if one is not None}:
         weighing = history.entry_that_saved_tare(session, corrected.spool_id, tare_id)
 
-        if weighing is not None:
+        if weighing is not None and "weigh_in_id" in weighing.facts:
             _keep_or_drop_saved_tare(session, weighing.facts)
 
 
@@ -208,13 +226,41 @@ def _description(session: Session, step: UndoStep) -> None:
     assert step.original.target_id is not None  # noqa: S101 - it is about a spool
     spool = session.get_one(Spool, step.original.target_id)
 
+    if "weigh_in_id" in step.facts:
+        _weigh_in(session, step)
+    elif "tares_before" in step.facts:
+        _tare(session, step)
+
     for name, value in step.original.changes.items():
+        if name == "tare_g":
+            continue
         wanted = value["from" if step.is_undo else "to"]
         is_number = name in ("price", "bought_net_g") and wanted is not None
         setattr(spool, name, Decimal(wanted) if is_number else wanted)
 
     save_with_unique_label(session, spool)
     mark_stock_changed(session, [spool.id])
+
+
+def _added(session: Session, step: UndoStep) -> TakenOut | None:
+    """Keep the original row, code and entry so the spool can be restored."""
+    assert step.original.target_id is not None  # noqa: S101 - a spool
+    spool = session.get_one(Spool, step.original.target_id)
+    if step.is_undo:
+        used = session.scalar(
+            select(SettlementLine.id).where(SettlementLine.spool_id == spool.id).limit(1)
+        )
+        if used is not None:
+            raise ConflictError(
+                "A print used this spool. Keep its history and mark it as used up.",
+                code="cannot_be_undone",
+            )
+        return take_out_of_use(session, [spool], step.demo_now)
+
+    spool.retired_at = None
+    save_with_unique_label(session, spool)
+    mark_stock_changed(session, [spool.id])
+    return None
 
 
 def _used_up(session: Session, step: UndoStep) -> TakenOut | None:
@@ -395,10 +441,38 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
     """
     assert step.original.target_id is not None  # noqa: S101 - it is about a print
     attempt = lock_attempt(session, step.original.target_id)
-    number = step.facts[SETTLEMENT_NUMBER_FACT] - (1 if step.is_undo else 0)
+    first = step.original.action == "ledger.consumed"
+    if first and not step.facts.get("usage_only"):
+        raise ConflictError("Undo this change on the print.", code="not_undone_here")
+
+    active = active_lines(session, attempt.attempt_id)
+    booked = step.facts[SETTLEMENT_NUMBER_FACT]
+    if step.facts.get("usage_only"):
+        # A merge or a grouped save may have its history elsewhere. Check the actual rows too.
+        expected = _lines_at(session, attempt.attempt_id, booked if step.is_undo else booked - 1)
+        if _owner_lines(active) != _owner_lines(expected):
+            raise ConflictError(
+                "This print's filament use changed. Check its current amounts first.",
+                code="cannot_be_undone",
+                context={"reason": CHANGED_SINCE},
+            )
+
+    if first and step.is_undo:
+        void_usage(
+            session,
+            attempt.attempt_id,
+            f"undo-use:{step.original.id}:{attempt.settlement_number}",
+            because=VoidReason.UNDONE,
+        )
+        return
+
+    number = booked - (1 if step.is_undo else 0)
     lines = with_open_lines(session, attempt, _lines_at(session, attempt.attempt_id, number))
 
-    if set(lines) == {as_usage(line) for line in active_lines(session, attempt.attempt_id)}:
+    current = [as_usage(line) for line in active]
+    if Counter((one.line_id, one) for one in lines) == Counter(
+        (one.line_id, one) for one in current
+    ):
         return
 
     settle_now(
@@ -411,7 +485,7 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
             times=AttemptTimes(attempt.started_at, attempt.ended_after, attempt.effective_at),
             lines=lines,
             request_key="",
-            corrects=attempt.settlement_number,
+            corrects=attempt.settlement_number if attempt.is_settled else None,
             simulated=attempt.simulated,
             record_event=False,
             books_again=True,
@@ -419,7 +493,16 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
     )
 
 
-def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLine, ...]:
+def _owner_lines(lines: Sequence[SettlementLine]) -> Counter[tuple[UUID, UsageLine]]:
+    origins = {line.booking for line in lines}
+    supplied_by_slots = slot_line_ids(origins) | uncertain_line_ids(origins)
+
+    return Counter(
+        (line.line_id, as_usage(line)) for line in lines if line.id not in supplied_by_slots
+    )
+
+
+def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[SettlementLine, ...]:
     """The lines that counted after this settlement."""
     numbers = {
         row.id: row.number
@@ -434,7 +517,7 @@ def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLin
     )
 
     return tuple(
-        as_usage(line)
+        line
         for line in lines
         if numbers[line.settlement_id] <= number
         and (line.superseded_by_id is None or numbers[line.superseded_by_id] > number)
@@ -448,10 +531,12 @@ TAKE_BACK: Mapping[str, Callable[[Session, UndoStep], TakenOut | None]] = {
     "ledger.adjusted": _adjustment,
     "spool.tare_corrected": _tare,
     "spool.updated": _description,
+    "spool.added": _added,
     "spool.retired": _used_up,
     "spool.restored": _in_use_again,
     "slot.assigned": _slot_change,
     "slot.cleared": _slot_change,
     "slot.kept": _slot_colour,
     "ledger.corrected": _moved_usage,
+    "ledger.consumed": _moved_usage,
 }

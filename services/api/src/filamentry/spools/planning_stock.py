@@ -28,6 +28,7 @@ class WhyNotNew(StrEnum):
     IN_USE = "in_use"  # by a print outside the plan, without a current estimate
     NOT_WEIGHED = "not_weighed"
     USED_UP = "used_up"
+    MATERIAL_UNKNOWN = "material_unknown"
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,9 @@ def _stock_of(book: SpoolBook, replanned: set[UUID]) -> PlanningStock:
 def _why_not_new(book: SpoolBook) -> WhyNotNew | None:
     if book.spool.retired_at is not None:
         return WhyNotNew.USED_UP
+
+    if book.spool.material is None:
+        return WhyNotNew.MATERIAL_UNKNOWN
 
     if book.free.net_g is None:
         return WhyNotNew.NOT_WEIGHED

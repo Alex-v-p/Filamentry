@@ -122,6 +122,9 @@ class _Change:
             simulated=self._is_demo,
         )
 
+        # Prints before slots and spools, as for whoever corrects one of them now.
+        printer.hold_prints(self._session, spools.prints_of_slot_change(self._session, change))
+
         if request.content is SlotContent.UNKNOWN:
             staying = spools.charged_to_slot(self._session, change)
             open_before = spools.prints_with_open_lines(self._session)
@@ -130,8 +133,6 @@ class _Change:
 
             return _Applied(changed=changed, staying=staying, reopened=tuple(sorted(opened)))
 
-        # Prints before slots and spools, as for whoever corrects one of them now.
-        printer.hold_prints(self._session, spools.prints_of_slot_change(self._session, change))
         result = spools.assign_slot(self._session, actor, change)
 
         return _Applied(
@@ -345,7 +346,7 @@ def move_late_swap(
     asked = [one.attempt_id for one in request.moves]
     # Prints before spools: this changes the usage of prints without ``printer`` doing it.
     printer.hold_prints(session, asked)
-    unchanged = [
+    candidates = [
         move
         for move in (
             UsageMove(
@@ -357,9 +358,9 @@ def move_late_swap(
             )
             for one in request.moves
         )
-        if _is_unchanged(session, move)
+        if _has_source(session, move)
     ]
-    moves = spools.moves_that_apply(session, unchanged)
+    moves = spools.moves_that_apply(session, candidates)
     # Several lines of one print can move. They have one entry in the history.
     moved = list(dict.fromkeys(one.attempt_id for one in moves))
     touched = {request.to_spool_id, *(one.from_spool_id for one in moves)}
@@ -391,16 +392,14 @@ def preview_late_swap(session: Session, request: LateSwapRequest) -> LateSwapRes
     return result.model_copy(update={"event_ids": []})
 
 
-def _is_unchanged(session: Session, move: UsageMove) -> bool:
-    """Not once the print was corrected, moved or taken back on another device."""
+def _has_source(session: Session, move: UsageMove) -> bool:
+    """Leave the check for intervening moves to spools, under the settlement lock."""
     try:
         usage = spools.attempt_usage(session, move.attempt_id)
     except NotFoundError:
         return False
 
-    return usage.settlement_number == move.settlement_number and any(
-        move.between.takes(line.spool_id, line.channel) for line in usage.lines
-    )
+    return any(move.between.takes(line.spool_id, line.channel) for line in usage.lines)
 
 
 def _entry_of_move(session: Session, attempt_id: UUID) -> ActivityEntry:

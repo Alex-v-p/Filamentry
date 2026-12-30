@@ -36,6 +36,7 @@ class UsedFilament:
     grams: Decimal | None
     # Of unknown grams, the part that is known.
     at_least_g: Decimal | None = None
+    estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,8 +67,15 @@ class SettledPrint:
         return LinkedItem("attempt", self.attempt_id, self.label) if self.label else "a print"
 
 
-def print_settled(actor: Actor, settled: SettledPrint) -> Words:
+def print_settled(actor: Actor, settled: SettledPrint, *, usage_only: bool = False) -> Words:
     reserved = reserved_while_unknown(settled.kept)
+
+    if usage_only and settled.used_before is None:
+        return Words(
+            sentence=t"Saved filament use for {settled.called}",
+            detail=joined([t"{_used(settled.used_after)} used.", reserved]),
+            items=_print_items(actor, settled, t"saved filament use for {settled.called}"),
+        )
 
     if settled.used_before is None:
         return Words(
@@ -282,12 +290,13 @@ def _amount_of(lines: Sequence[UsedFilament], *, unknown: str) -> str:
     """All of these lines together."""
     known = [line.grams for line in lines if line.grams is not None]
 
+    prefix = "≈" if any(line.estimated and line.grams is not None for line in lines) else ""
     if len(known) == len(lines):
-        return amount(sum(known, Decimal(0)))
+        return prefix + amount(sum(known, Decimal(0)))
 
-    if any(line.at_least_g is not None for line in lines):
+    if any(line.at_least_g is not None for line in lines) or any(known):
         at_least = [line.at_least_g for line in lines if line.grams is None and line.at_least_g]
 
-        return f"at least {amount(sum([*known, *at_least], Decimal(0)))}"
+        return f"at least {prefix}{amount(sum([*known, *at_least], Decimal(0)))}"
 
     return unknown

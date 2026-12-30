@@ -159,7 +159,7 @@ def _order(
     if last is None:
         return Order.AFTER_ANCHOR
 
-    return entry_order(entry, line, event.attempt, last)
+    return entry_order(entry, line, event.attempt, last, event.spools.get(line.id))
 
 
 def _waits(on_spool: PrintOnSpool, last: WeighIn | None) -> bool:
@@ -259,7 +259,8 @@ def _net_when_saved(reading: WeighIn, tares: Sequence[Tare]) -> Decimal | None:
     if not by_then or by_then[-1].tare_g == reading.tare.tare_g:
         return None
 
-    return reading.gross_g - by_then[-1].tare_g
+    net_g = reading.gross_g - by_then[-1].tare_g
+    return net_g if net_g >= 0 else None
 
 
 def _empty_weights(tares: Sequence[Tare], readings: Sequence[WeighIn]) -> list[HistoryEvent]:

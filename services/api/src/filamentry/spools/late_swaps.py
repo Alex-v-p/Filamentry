@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from sqlalchemy.orm import Session
 
+from filamentry.spools import history
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.logged_uses import Place
 from filamentry.spools.models import AttemptUsage, SlotInterval, Spool
@@ -18,7 +19,6 @@ from filamentry.spools.print_rows import (
     PrintRows,
     is_logged,
     load_prints,
-    places_when_named,
     stretch_of,
     uses_of,
 )
@@ -49,35 +49,78 @@ def moves_that_apply(session: Session, moves: Collection[UsageMove]) -> list[Usa
         if move.channel is not None or not is_logged(attempt):
             place = None
         else:
-            place = _place_of_line(rows, attempt, move)
+            place = _place_of_line(rows, move)
 
             # Nothing says from which slot these grams came.
             if place is None:
                 continue
 
-        if _applies(session, rows, move, place):
-            found.append(move if place is None else replace(move, named_in=place[1]))
+            move = replace(
+                move, named_in=SlotKind.EXTERNAL if place[0] is SlotKind.EXTERNAL else place[1]
+            )
+
+        resolved = _still_current(session, rows, move)
+        if resolved is not None and _applies(session, rows, resolved, place):
+            found.append(replace(resolved, settlement_number=attempt.settlement_number))
 
     return found
 
 
-def _place_of_line(rows: PrintRows, attempt: AttemptUsage, move: UsageMove) -> Place | None:
-    """The slot that the line without one belongs to. None: nobody can tell."""
-    places = places_when_named(attempt, move.from_spool_id)
-
-    if len(places) != 1:
+def _still_current(session: Session, rows: PrintRows, move: UsageMove) -> UsageMove | None:
+    """An earlier question survives only moves from other slots, on its original line."""
+    attempt = rows.attempts[move.attempt_id]
+    lines = rows.lines.get(move.attempt_id, [])
+    if not attempt.is_settled or move.settlement_number > attempt.settlement_number:
         return None
 
-    [place] = places
-    lines = [
-        line
-        for line in rows.lines[attempt.attempt_id]
-        if line.spool_id in (move.from_spool_id, move.to_spool_id)
-    ]
+    settlements = rows.settlements.get(move.attempt_id, [])
+    numbers = {row.id: row.number for row in settlements}
+    through = move.settlement_number
+    if through < attempt.settlement_number:
+        channel = move.named_in or move.channel
+        if channel is None or through not in numbers.values():
+            return None
 
-    # The place outside the feeder has no number to keep on the line. Beside another line of these
-    # two spools, nobody could tell afterwards which grams came from there.
-    return None if place[1] is None and len(lines) > 1 else place
+        for row in settlements:
+            if row.number <= move.settlement_number:
+                continue
+
+            entry = history.entry_of_settlement(session, move.attempt_id, row.number)
+            moved = entry.facts.get("moved_channels") if entry else None
+            if not moved or None in moved or channel in moved:
+                return None
+
+            # When the holder arrived on this spool the existing feeder line had
+            # to take its number. Only that line can answer the earlier question.
+            if (
+                isinstance(move.named_in, int)
+                and SlotKind.EXTERNAL in moved
+                and any(
+                    line.settlement_id == row.id
+                    and line.spool_id == move.from_spool_id
+                    and line.channel == move.named_in
+                    for line in lines
+                )
+            ):
+                move = replace(move, channel=move.named_in, named_in=None)
+                through = row.number
+
+    source = [line for line in lines if move.between.takes(line.spool_id, line.channel)]
+    if not source or (
+        through < attempt.settlement_number
+        and any(numbers[line.settlement_id] > through for line in source)
+    ):
+        return None
+
+    return move
+
+
+def _place_of_line(rows: PrintRows, move: UsageMove) -> Place | None:
+    """The slot that the line without one belongs to. None: nobody can tell."""
+    # A pending feeder question may predate the holder arriving on the same spool.
+    # _still_current then follows the original feeder line to its newly assigned number.
+    places = rows.line_places(move.attempt_id, move.from_spool_id, at_number=move.settlement_number)
+    return next(iter(places)) if len(places) == 1 else None
 
 
 def _applies(session: Session, rows: PrintRows, move: UsageMove, place: Place | None) -> bool:

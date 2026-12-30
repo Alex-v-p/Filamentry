@@ -36,6 +36,9 @@ from filamentry.spools.models import (
     Spool,
     WeighIn,
 )
+from filamentry.spools.print_facts import spool_for_line
+from filamentry.spools.print_rows import load_prints
+from filamentry.spools.print_spools import SpoolInPrint
 from filamentry.spools.stock import lock_spool, mark_stock_changed, refuse_retired
 from filamentry.spools.weighing import checked_note
 
@@ -264,6 +267,7 @@ class _Print:
     line: SettlementLine
     settlement: SettlementRow
     attempt: AttemptUsage
+    spool: SpoolInPrint | None = None
 
 
 @dataclass(frozen=True)
@@ -289,7 +293,9 @@ class _Entry:
 
     def order_against(self, reading: WeighIn) -> Order:
         if isinstance(self.cause, _Print):
-            return entry_order(self.entry, self.cause.line, self.cause.attempt, reading)
+            return entry_order(
+                self.entry, self.cause.line, self.cause.attempt, reading, self.cause.spool
+            )
 
         return change_order(self.cause, reading)
 
@@ -301,7 +307,14 @@ def _entries(session: Session, spool_id: UUID) -> list[_Entry]:
         .join(SettlementRow, SettlementRow.id == SettlementLine.settlement_id)
         .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
         .where(LedgerEntry.spool_id == spool_id)
+    ).all()
+    rows = load_prints(
+        session,
+        [AttemptUsage.attempt_id.in_({attempt.attempt_id for _, _, _, attempt in of_prints})],
     )
+    filaments = {
+        attempt_id: rows.filaments_of(attempt) for attempt_id, attempt in rows.attempts.items()
+    }
     by_hand = session.scalars(
         select(LedgerEntry).where(
             LedgerEntry.spool_id == spool_id, LedgerEntry.settlement_line_id.is_(None)
@@ -310,7 +323,15 @@ def _entries(session: Session, spool_id: UUID) -> list[_Entry]:
 
     return [
         *(
-            _Entry(entry, _Print(line, settlement, attempt))
+            _Entry(
+                entry,
+                _Print(
+                    line,
+                    settlement,
+                    attempt,
+                    spool_for_line(line, filaments[attempt.attempt_id], [settlement]),
+                ),
+            )
             for entry, line, settlement, attempt in of_prints
         ),
         *(_Entry(entry, change) for entry, change in changes_by_hand(by_hand)),

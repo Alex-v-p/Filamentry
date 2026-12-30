@@ -23,8 +23,15 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.print_contracts import VoidReason
-from filamentry.spools.print_facts import CONFIRMED_AMOUNTS, earliest, used_stretches
-from filamentry.spools.print_rows import later_parts, merged_records
+from filamentry.spools.print_facts import (
+    CONFIRMED_AMOUNTS,
+    earliest,
+    spool_for_line,
+    start_of_line,
+    used_stretches,
+)
+from filamentry.spools.print_rows import later_parts, load_prints, merged_records
+from filamentry.spools.print_spools import SpoolInPrint
 
 _ZERO = Decimal(0)
 
@@ -56,6 +63,7 @@ class PrintEvent:
     attempt: AttemptUsage
     entries: Sequence[tuple[LedgerEntry, SettlementLine]]
     after: PrintOnSpool
+    spools: dict[UUID, SpoolInPrint]
 
 
 def open_prints(book: SpoolBook) -> list[HistoryLine]:
@@ -86,6 +94,7 @@ class _PrintRows:
     settlements: list[SettlementRow]
     lines: list[SettlementLine]
     entries: dict[UUID, list[LedgerEntry]]  # by the line they belong to, on this spool only
+    spools: dict[UUID, SpoolInPrint]
 
 
 def print_events(session: Session, spool_id: UUID) -> list[HistoryEvent]:
@@ -124,7 +133,7 @@ def _load_prints(session: Session, spool_id: UUID) -> dict[UUID, _PrintRows]:
     """Every print that was ever confirmed with this spool, with all its lines."""
     with_spool = select(SettlementLine.attempt_id).where(SettlementLine.spool_id == spool_id)
     prints = {
-        attempt.attempt_id: _PrintRows(attempt, [], [], defaultdict(list))
+        attempt.attempt_id: _PrintRows(attempt, [], [], defaultdict(list), {})
         for attempt in session.scalars(
             select(AttemptUsage).where(AttemptUsage.attempt_id.in_(with_spool))
         )
@@ -143,6 +152,17 @@ def _load_prints(session: Session, spool_id: UUID) -> dict[UUID, _PrintRows]:
         .order_by(SettlementLine.id)
     ):
         prints[line.attempt_id].lines.append(line)
+
+    current = load_prints(session, [AttemptUsage.attempt_id.in_(prints)])
+
+    for item in prints.values():
+        filaments = current.filaments_of(item.attempt)
+        item.spools.update(
+            (line.id, spool)
+            for line in item.lines
+            if line.spool_id == spool_id
+            and (spool := spool_for_line(line, filaments, item.settlements)) is not None
+        )
 
     by_line = {line.id: line.attempt_id for rows in prints.values() for line in rows.lines}
 
@@ -194,7 +214,7 @@ def _settlement_event(
     return HistoryEvent(
         at=at,
         order=(0, settlement.created_at, settlement.id),
-        print=PrintEvent(rows.attempt, entries, _confirmed_on_spool(rows, counting)),
+        print=PrintEvent(rows.attempt, entries, _confirmed_on_spool(rows, counting), rows.spools),
         line=HistoryLine(
             id=settlement.id,
             kind=kind,
@@ -224,6 +244,7 @@ def _confirmed_on_spool(rows: _PrintRows, lines: Sequence[SettlementLine]) -> Pr
             line,
             [entry for entry in rows.entries[line.id] if not entry.reverses_id],
             attempt.effective_at,
+            spool=rows.spools.get(line.id),
         )
     )
 
@@ -232,7 +253,9 @@ def _confirmed_on_spool(rows: _PrintRows, lines: Sequence[SettlementLine]) -> Pr
         label=attempt.label,
         merged_ids=merged_records(attempt),
         later_part_ids=later_parts(attempt),
-        began_at=earliest(line.began_at for line in lines) if lines else attempt.started_at,
+        began_at=earliest(start_of_line(line, rows.spools.get(line.id)) for line in lines)
+        if lines
+        else attempt.started_at,
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,
         used=used or None,

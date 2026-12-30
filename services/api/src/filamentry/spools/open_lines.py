@@ -1,7 +1,7 @@
 """Open lines in confirmed prints, "Don't know yet", that a change of a slot books or takes away."""
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -16,9 +16,10 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
-from filamentry.spools.forms_shown import spools_named_first
+from filamentry.spools.forms_shown import can_close_question, spools_named_first
 from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage
+from filamentry.spools.partial_usage import as_usage
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
     PrintRows,
@@ -27,7 +28,7 @@ from filamentry.spools.print_rows import (
     stretch_of,
     uses_of,
 )
-from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.settlements import settle_now
 
 OPENED_FACT = "opened_lines"
 CLOSED_FACT = "closed_lines"
@@ -41,6 +42,7 @@ class OpenLine:
     attempt_id: UUID
     spool_id: UUID | None
     channel: int | None
+    from_uncertainty: bool = field(default=False, compare=False)
 
     def is_said_in(self, lines: Iterable[UsageLine]) -> bool:
         """Whether one of these lines is about this spool already."""
@@ -54,6 +56,7 @@ class OpenLine:
             "attempt_id": str(self.attempt_id),
             "spool_id": None if self.spool_id is None else str(self.spool_id),
             "channel": self.channel,
+            **({"from_uncertainty": True} if self.from_uncertainty else {}),
         }
 
     @classmethod
@@ -64,6 +67,7 @@ class OpenLine:
             UUID(stored["attempt_id"]),
             None if spool_id is None else UUID(spool_id),
             stored["channel"],
+            from_uncertainty=stored.get("from_uncertainty", False),
         )
 
 
@@ -135,7 +139,8 @@ def book_lines(
         if not attempt.is_settled:
             continue
 
-        lines = [as_usage(line) for line in active_lines(session, attempt_id)]
+        active = active_lines(session, attempt_id)
+        lines = [as_usage(line) for line in active]
         wanted_open = [line for line in open_ if line.attempt_id == attempt_id]
         wanted_close = [line for line in close if line.attempt_id == attempt_id]
         is_charged = beside is None or any(
@@ -150,6 +155,15 @@ def book_lines(
             wanted_close = [line for line in wanted_close if line.spool_id == beside]
 
         to_close = {(line.spool_id, line.channel): line for line in wanted_close}
+        for line in active:
+            key = (line.spool_id, line.channel)
+            closing = to_close.get(key)
+
+            if closing is not None and not can_close_question(
+                line, provisional=closing.from_uncertainty
+            ):
+                del to_close[key]
+
         kept = [
             line
             for line in lines
@@ -188,7 +202,14 @@ def book_lines(
 
 
 def as_open_usage(line: OpenLine) -> UsageLine:
-    return UsageLine(line.spool_id, line.channel, None, Provenance.MANUAL)
+    return UsageLine(
+        line.spool_id,
+        line.channel,
+        None,
+        Provenance.MANUAL,
+        from_slot_history=True,
+        from_slot_uncertainty=line.from_uncertainty,
+    )
 
 
 # --- Spools that left the print -------------------------------------------------------------------
@@ -211,34 +232,17 @@ class SpoolsThatLeft:
         self._only_by_hand = only_by_hand
         self._joined_before, _ = self._in_prints()
 
-    def close_lines(
-        self, *, besides: Collection[UUID] = (), staying: Collection[UUID] = ()
-    ) -> frozenset[UUID]:
-        """``besides``: prints that stay as they are. ``staying``: spools that keep their lines.
-        Returns the prints that lost a line."""
+    def close_lines(self, *, besides: Collection[UUID] = ()) -> frozenset[UUID]:
+        """Returns the prints that lost a line, excluding ``besides``."""
         self._session.flush()
         _, there_now = self._in_prints()
-        gone = [
-            line
-            for line in self._joined_before - there_now
-            if line.attempt_id not in besides and line.spool_id not in staying
-        ]
+        gone = [line for line in self._joined_before - there_now if line.attempt_id not in besides]
         booked = book_lines(self._session, None, close=gone, open_=())
 
         for line in booked.closed:
-            self._no_longer_name(line)
+            forget_open_spool(self._session, line)
 
         return booked.booked_in
-
-    def _no_longer_name(self, line: OpenLine) -> None:
-        """A print logged by hand names the spools of its lines. This one is no answer any more, so
-        that it counts as news when it joins again."""
-        attempt = self._session.get_one(AttemptUsage, line.attempt_id)
-        uses = uses_of(attempt)
-        kept = tuple(use for use in uses if use.chosen_spool_id != line.spool_id)
-
-        if line.spool_id is not None and _is_by_hand(uses) and kept:
-            attempt.uses = stored_uses(kept)
 
     def _in_prints(self) -> tuple[set[OpenLine], set[OpenLine]]:
         """What joined these prints, and everything that is in them."""
@@ -275,6 +279,19 @@ class SpoolsThatLeft:
                         joined.add(unknown)
 
         return joined, there
+
+
+def forget_open_spool(session: Session, line: OpenLine) -> None:
+    """Stop reporting a spool that a hand-logged print only named on a provisional line."""
+    if line.spool_id is None:
+        return
+
+    attempt = session.get_one(AttemptUsage, line.attempt_id)
+    uses = uses_of(attempt)
+    kept = tuple(use for use in uses if use.chosen_spool_id != line.spool_id)
+
+    if _is_by_hand(uses) and kept:
+        attempt.uses = stored_uses(kept)
 
 
 def _is_by_hand(uses: Collection[PrintUse]) -> bool:

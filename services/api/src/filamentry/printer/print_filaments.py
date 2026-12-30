@@ -96,6 +96,8 @@ def _uses_named(
     if not kept and is_by_hand(attempt):
         lines = as_usage(attempt.usage_lines)
 
+    # A proposal on an omitted line only records what the slot rule suggested.
+    lines = tuple(line for line in lines if not line.from_slot_uncertainty)
     named = [line.spool_id for line in lines if line.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
     slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt)
@@ -286,6 +288,11 @@ def _uses_of_slots(
     uses = []
 
     for slot in slots:
+        # A reported slot identifies the physical spool, never its unknown material.
+        # Even the only remaining filament on the plate is not evidence of compatibility.
+        if in_slot[slot] and all(one.material is None for one in in_slot[slot]):
+            uses.append(_use_of_one_of(slot, ()))
+            continue
         needs = found[slot]
 
         if not needs and len(slots_left) == len(needs_left) == 1:

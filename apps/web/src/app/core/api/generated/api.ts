@@ -8099,11 +8099,11 @@ export interface components {
             /** Finish */
             finish?: string | null;
             /** Label */
-            label: string;
+            label?: string | null;
             /** Lot */
             lot?: string | null;
             /** Material */
-            material: string;
+            material?: string | null;
             /** Notes */
             notes?: string | null;
             /** Price */
@@ -8143,6 +8143,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Discrepancy G */
+            discrepancy_g?: string | null;
             /**
              * Estimated Since G
              * Format: decimal
@@ -8176,7 +8178,7 @@ export interface components {
             /** Lot */
             lot: string | null;
             /** Material */
-            material: string;
+            material: string | null;
             /** Measured At */
             measured_at: string | null;
             /** Net G */
@@ -8189,6 +8191,8 @@ export interface components {
             price: string | null;
             /** Prints Miss Waste */
             prints_miss_waste: boolean;
+            /** Remaining G */
+            remaining_g?: string | null;
             /**
              * Reserved G
              * Format: decimal
@@ -16292,7 +16296,7 @@ export interface components {
          * NotCountedReason
          * @enum {string}
          */
-        NotCountedReason: "order_unknown" | "empty_weight_unknown" | "undone";
+        NotCountedReason: "order_unknown" | "empty_weight_unknown" | "below_empty_weight" | "undone";
         /** NoteSaved */
         NoteSaved: {
             /** Event Id */
@@ -20059,12 +20063,8 @@ export interface components {
              * Format: date-time
              */
             measured_at: string;
-            /**
-             * Net G
-             * Format: decimal
-             * @example 12.5
-             */
-            net_g: string;
+            /** Net G */
+            net_g: string | null;
             /** Previous Net G */
             previous_net_g: string | null;
             /**
@@ -21126,6 +21126,102 @@ export interface components {
          * @enum {string}
          */
         SavedSort: "relevance" | "recent" | "last_printed" | "added" | "name" | "least_filament";
+        /** SavedSpoolView */
+        SavedSpoolView: {
+            amount_state: components["schemas"]["AmountState"];
+            /** Available G */
+            available_g: string | null;
+            /** Bought Net G */
+            bought_net_g: string | null;
+            /** Brand */
+            brand: string | null;
+            /** Code */
+            code: string;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Discrepancy G */
+            discrepancy_g?: string | null;
+            /**
+             * Estimated Since G
+             * Format: decimal
+             * @example 12.5
+             */
+            estimated_since_g: string;
+            /** Event Id */
+            event_id?: string | null;
+            /** Expected Leftover G */
+            expected_leftover_g: string | null;
+            /** Family */
+            family: string | null;
+            /** Finish */
+            finish: string | null;
+            /** Gross G */
+            gross_g: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Upper Bound */
+            is_upper_bound: boolean;
+            /** Label */
+            label: string;
+            /** Label Printed At */
+            label_printed_at: string | null;
+            /** Lot */
+            lot: string | null;
+            /** Material */
+            material: string | null;
+            /** Measured At */
+            measured_at: string | null;
+            /** Net G */
+            net_g: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Over Reserved G */
+            over_reserved_g: string | null;
+            /** Price */
+            price: string | null;
+            /** Prints Miss Waste */
+            prints_miss_waste: boolean;
+            /** Remaining G */
+            remaining_g?: string | null;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Retired At */
+            retired_at: string | null;
+            /** Saved Tare G */
+            saved_tare_g: string | null;
+            /** Simulated */
+            simulated: boolean;
+            /** Stock Revision */
+            stock_revision: number;
+            /** Tare Copied From */
+            tare_copied_from: string | null;
+            /** Tare G */
+            tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
+            /** Version */
+            version: number;
+            /**
+             * Weighed Holds G
+             * Format: decimal
+             * @example 12.5
+             */
+            weighed_holds_g: string;
+        };
         /**
          * SavedWithPrint
          * @description ``used_g`` null: the print was already confirmed, so the weighing was saved alone.
@@ -21463,6 +21559,11 @@ export interface components {
             estimate_was_current: boolean | null;
             /** Grams */
             grams: string | null;
+            /**
+             * Line Id
+             * Format: uuid
+             */
+            line_id: string;
             /** Part After Unknown */
             part_after_unknown: boolean;
             provenance: components["schemas"]["Provenance"];
@@ -22582,6 +22683,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Discrepancy G */
+            discrepancy_g?: string | null;
             /**
              * Estimated Since G
              * Format: decimal
@@ -22610,7 +22713,7 @@ export interface components {
             /** Lot */
             lot: string | null;
             /** Material */
-            material: string;
+            material: string | null;
             /** Measured At */
             measured_at: string | null;
             /** Net G */
@@ -22623,6 +22726,8 @@ export interface components {
             price: string | null;
             /** Prints Miss Waste */
             prints_miss_waste: boolean;
+            /** Remaining G */
+            remaining_g?: string | null;
             /**
              * Reserved G
              * Format: decimal
@@ -23913,15 +24018,21 @@ export interface components {
             /** Finish */
             finish?: string | null;
             /** Label */
-            label: string;
+            label?: string | null;
             /** Lot */
             lot?: string | null;
             /** Material */
-            material: string;
+            material?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
             /** Price */
             price?: string | null;
+            reading?: components["schemas"]["ReadingRequest"] | null;
             /** Version */
             version: number;
         };
@@ -39335,7 +39446,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SpoolView"];
+                    "application/json": components["schemas"]["SavedSpoolView"];
                 };
             };
             /** @description Any failure */
@@ -39403,7 +39514,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SpoolView"];
+                    "application/json": components["schemas"]["SavedSpoolView"];
                 };
             };
             /** @description Any failure */

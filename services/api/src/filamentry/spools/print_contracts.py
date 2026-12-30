@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from filamentry.spools.contracts import AttemptTimes, SlotKind, SpoolToSpool
@@ -116,6 +117,7 @@ class PrintSpool:
     # Only for one spool during the whole print, and for the filament that is on it.
     estimate_g: Decimal | None = None
     waste_missing: bool = False
+    from_uncertain_swap: bool = False
 
 
 # --- What a weighing says about a print ----------------------------------------------------------
@@ -126,6 +128,19 @@ class Measured:
     """The first weighing after the print tells what the print used."""
 
     used_g: Decimal
+
+
+@dataclass(frozen=True)
+class MeasuredUse:
+    """One safe application of a scale difference, rechecked when it is accepted."""
+
+    weigh_in_id: UUID
+    attempt_id: UUID
+    spool_id: UUID
+    used_g: Decimal
+    basis: str
+    line_id: UUID | None
+    channel: int | None
 
 
 class NotMeasuredReason(StrEnum):
@@ -193,7 +208,7 @@ class UsageMove:
     from_spool_id: UUID
     to_spool_id: UUID
     channel: int | None = None
-    named_in: int | None = None
+    named_in: int | Literal[SlotKind.EXTERNAL] | None = None
 
     @property
     def between(self) -> SpoolToSpool:

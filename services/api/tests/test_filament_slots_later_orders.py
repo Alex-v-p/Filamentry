@@ -22,9 +22,10 @@ from filamentry.printer import service as printer
 from filamentry.printer.models import Attempt
 from filamentry.printer.print_acts import Done
 from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
 from filamentry.spools.contracts import SlotContent
 from filamentry.spools.models import LedgerEntry, SettlementLine
-from tests.filament_scene import Scene, empty_scene, follow
+from tests.filament_scene import Scene, at, empty_scene, follow
 from tests.test_filament_slots_later import (
     booked,
     clip,
@@ -110,8 +111,12 @@ class Steps:
         ("12:00, move, 10:30", ["Black C", "Black A"], ONLY_C),
         ("12:00, move, 10:30, undo move, put back move", ["Black C", "Black A"], ONLY_C),
         # Black A may still have been in it, also when the grams move back and forth.
-        ("12:00, move, 10:30, unknown", ["Black C"], C_AND_OPEN_A),
-        ("12:00, move, 10:30, unknown, undo move, put back move", ["Black C"], C_AND_OPEN_A),
+        ("12:00, move, 10:30, unknown", ["Black C", "Black A"], C_AND_OPEN_A),
+        (
+            "12:00, move, 10:30, unknown, undo move, put back move",
+            ["Black C", "Black A"],
+            C_AND_OPEN_A,
+        ),
         # Black A went in after the print.
         ("12:00", ["Black C"], ONLY_A),
         ("12:00, move, undo move", ["Black C"], ONLY_A),
@@ -122,16 +127,18 @@ class Steps:
         ("10:30, 12:00, move, undo move", ["Black C"], ONLY_A),
         ("12:00, move, 10:30, 12:30, undo move", ["Black C"], ONLY_A),
         ("12:00, move", ["Black C"], ONLY_C),
+        # The accepted whole-print move answers the provisional question about Black C.
         ("unknown, 12:00, move", ["Black C"], ONLY_C),
-        ("10:30, unknown, 12:00", ["Black C"], ONLY_A),
+        ("10:30, unknown, 12:00", ["Black C"], A_AND_OPEN_C),
         # Black A was there from the start after all.
         ("12:00, move, undo slot, undo move", ["Black A"], ONLY_A),
         ("10:30, unknown, 09:30", ["Black A"], ONLY_A),
-        # "I don't know" proves nothing, so what is open stays open.
-        ("10:30, unknown", ["Black C"], A_AND_OPEN_C),
-        ("10:30, unknown, undo slot, put back slot", ["Black C"], A_AND_OPEN_C),
-        ("12:00, move, 10:30, unknown, undo move", ["Black C"], A_AND_OPEN_C),
-        ("unknown", ["Black C"], ONLY_A),
+        # D4: "A confirmed print too: its grams stay, and the other spool is held with an open
+        # line, also when it had joined the print before you answered "I don't know"."
+        ("10:30, unknown", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("10:30, unknown, undo slot, put back slot", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("12:00, move, 10:30, unknown, undo move", ["Black C", "Black A"], A_AND_OPEN_C),
+        ("unknown", ["Black C", "Black A"], A_AND_OPEN_C),
     ],
 )
 def test_the_order_of_corrections_and_undos_changes_nothing(
@@ -156,6 +163,8 @@ def test_the_order_of_corrections_and_undos_changes_nothing(
 
     if lines == A_AND_OPEN_C:
         assert scene.free("Black C").new_plates_g == 0
+    elif steps == "unknown, 12:00, move":
+        assert scene.free("Black C").new_plates_g == 167
     elif lines == ONLY_A:
         assert scene.free("Black C").new_plates_g == 176
 
@@ -202,6 +211,13 @@ def test_a_spool_that_is_used_up_since_i_dont_know_is_not_asked_about(scene: Sce
     print_ = clip(scene)
     confirm(scene, print_, ("Black A", "9"))
     correct(scene, None)
+    # D4: "Weigh the spool, or enter the grams first." The unknown start now holds Black C.
+    spools.record_reading(
+        scene.session,
+        OWNER,
+        scene.spools["Black C"],
+        NewReading(gross_g=Decimal(376), measured_at=at("11:30")),
+    )
     spools.retire_spool(scene.session, OWNER, scene.spools["Black C"])
 
     assert len(preview(scene, "12:00").confirmed_prints_that_stay) == 1
@@ -360,7 +376,9 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         # The 9 g join the open line of Black C, so how much it gave stays unknown.
         ("unknown, confirm, undo slot, 12:00, move", {"Black C": None}),
         ("unknown, confirm, undo slot, 12:00, move, 10:40, undo move", A_AND_OPEN_C),
-        ("unknown, confirm, undo slot, 09:30", A_AND_OPEN_C),
+        # D4: "The hold ends as always (its grams are confirmed, or it is weighed after the
+        # print), or when you enter a "Since when" after the print." Here 09:30 rules out C.
+        ("unknown, confirm, undo slot, 09:30", ONLY_A),
         ("clear, confirm, undo slot", A_AND_OPEN_C),
         # Of an unknown slot the form asked for Black C too, and leaving it out is no answer (D6).
         ("clear, confirm, undo slot, put back slot", A_AND_OPEN_C),
@@ -650,7 +668,9 @@ def test_a_time_that_contradicts_prints_in_both_directions_asks_about_one(scene:
     assert changed.reopened_prints == []
 
     move_grams(scene, changed)
-    assert booked(scene, on_a) == ONLY_A
+    # D4: "A confirmed print too: its grams stay, and the other spool is held with an open line,
+    # also when it had joined the print before you answered "I don't know"."
+    assert booked(scene, on_a) == A_AND_OPEN_C
     assert booked(scene, on_c) == {"Black A": 5}
 
 

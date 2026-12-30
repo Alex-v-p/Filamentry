@@ -9,19 +9,23 @@ from uuid import UUID
 from filamentry.core.signals import Provenance
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import ReservationState
+from filamentry.spools.forms_shown import PROVISIONAL_START_FACT
 from filamentry.spools.free_filament_types import LinkedEstimate, PrintOnSpool, UsedStretch
 from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.logged_uses import Filament
 from filamentry.spools.margin import SpareFilament, SpareWanted
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
     ReservationRow,
     SettlementLine,
+    SettlementRow,
     WeighIn,
 )
 from filamentry.spools.open_uses import OpenUse
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, later_parts, merged_records
+from filamentry.spools.print_rows import PrintRows, later_parts, merged_records, stretch_of
+from filamentry.spools.print_spools import SpoolInPrint, certain_spools
 
 # A weight, or grams the owner typed. All other usage is an estimate.
 CONFIRMED_AMOUNTS = (Provenance.MEASURED, Provenance.MANUAL)
@@ -84,16 +88,25 @@ def _confirmed(
     reserved: Sequence[ReservationRow],
     spare: SpareFilament,
 ) -> PrintOnSpool:
+    filaments = rows.filaments_of(attempt)
+    settlements = rows.settlements.get(attempt.attempt_id, [])
+    starts = [spool_for_line(line, filaments, settlements) for line in lines]
     channels = {line.channel for line in lines}
-    estimates = _estimates_for(rows.uses_of(attempt), channels, reserved, spare)
+    eligible = (
+        use
+        for line, spool in zip(lines, starts, strict=True)
+        for use in _eligible_estimates(rows, attempt, line, spool, filaments)
+    )
+    estimates = _estimates_for(dict.fromkeys(eligible), channels, reserved, spare)
     used = tuple(
         stretch
-        for line in lines
+        for line, spool in zip(lines, starts, strict=True)
         for stretch in used_stretches(
             line,
             rows.entries.get(line.id, []),
             attempt.effective_at,
             reservation_ended=(line.attempt_id, line.spool_id, line.channel) in rows.ended_before,
+            spool=spool,
         )
     )
 
@@ -102,7 +115,9 @@ def _confirmed(
         label=attempt.label,
         merged_ids=merged_records(attempt),
         later_part_ids=later_parts(attempt),
-        began_at=earliest(line.began_at for line in lines),
+        began_at=earliest(
+            start_of_line(line, spool) for line, spool in zip(lines, starts, strict=True)
+        ),
         seen_running_until=attempt.ended_after,
         ended_by=attempt.effective_at,
         is_estimated=bool(estimates or reserved),
@@ -111,26 +126,75 @@ def _confirmed(
     )
 
 
+def spool_for_line(
+    line: SettlementLine, filaments: Sequence[Filament], settlements: Sequence[SettlementRow] = ()
+) -> SpoolInPrint | None:
+    """The slot evidence for a booked line, if the owner named a spool of that slot."""
+    matching = [
+        spool
+        for use, found in filaments
+        if line.channel is None or line.channel == use.channel
+        for spool in found.spools
+        if spool.spool_id == line.spool_id
+    ]
+
+    if not matching:
+        return None
+
+    # A provisional start can be settled by the actual time. Keep every definite
+    # booking, including older ones, fixed unless its time is withdrawn.
+    if any({PROVISIONAL_START_FACT: str(line.id)} in row.opened_lines for row in settlements):
+        return replace(matching[0], began_at=earliest(spool.began_at for spool in matching))
+
+    # An uncertain departure can open a question about the next spool. It says nothing
+    # about when this one arrived relative to the weighing that its booking used.
+    starts = [line.began_at, *(spool.began_at for spool in matching if spool.provisional_start)]
+    return replace(matching[0], began_at=earliest(starts))
+
+
+def _eligible_estimates(
+    rows: PrintRows,
+    attempt: AttemptUsage,
+    line: SettlementLine,
+    spool: SpoolInPrint | None,
+    filaments: Sequence[Filament],
+) -> Iterable[PrintUse]:
+    if spool is not None:
+        if spool.estimate_g is not None and spool.use.channel == line.channel:
+            yield replace(spool.use, estimate_g=spool.estimate_g)
+
+        return
+
+    # The owner can replace the suggested spool. The estimate still has to fit the spool they
+    # chose, and a swap still leaves the estimate undivided.
+    for use, found in filaments:
+        if (
+            use.channel != line.channel
+            or found.uncertain_swaps
+            or found.has_gap_since
+            or len(found.spools) > 1
+            or any(one.joined_during for one in found.spools)
+        ):
+            continue
+
+        named = replace(use, chosen_spool_id=line.spool_id)
+        chosen = certain_spools(named, stretch_of(attempt), (), rows.stock_for(attempt)).spools
+
+        if chosen and chosen[0].estimate_g is not None:
+            yield replace(use, estimate_g=chosen[0].estimate_g)
+
+
 def used_stretches(
     line: SettlementLine,
     entries: Sequence[LedgerEntry],
     ended_at: datetime | None,
     *,
     reservation_ended: bool = False,
+    spool: SpoolInPrint | None = None,
 ) -> list[UsedStretch]:
     """What came off, and the part that nobody knows."""
-    stretches = [
-        UsedStretch(
-            grams=-entry.grams,
-            began_at=entry.began_at,
-            ended_at=entry.occurred_at,
-            is_estimate=Provenance(entry.provenance) not in CONFIRMED_AMOUNTS,
-            waste_missing=line.waste_missing,
-            channel=line.channel,
-            follows_weighing=is_after_split(entry, line),
-        )
-        for entry in entries
-    ]
+    began_at = start_of_line(line, spool)
+    stretches = [entry_stretch(entry, line, spool) for entry in entries]
 
     if line.grams is None:
         # With a known part after the weighing, only the part before it is unknown.
@@ -138,7 +202,7 @@ def used_stretches(
         stretches.append(
             UsedStretch(
                 None,
-                line.began_at,
+                began_at,
                 unknown_until,
                 channel=line.channel,
                 reservation_ended=reservation_ended,
@@ -147,8 +211,28 @@ def used_stretches(
 
     # 0 g is an answer too.
     return stretches or [
-        UsedStretch(line.grams, line.began_at, ended_at, channel=line.channel),
+        UsedStretch(line.grams, began_at, ended_at, channel=line.channel),
     ]
+
+
+def start_of_line(line: SettlementLine, spool: SpoolInPrint | None) -> datetime | None:
+    """An owner-given split fixes the time of its parts."""
+    return line.began_at if spool is None or line.split_at is not None else spool.began_at
+
+
+def entry_stretch(
+    entry: LedgerEntry, line: SettlementLine, spool: SpoolInPrint | None
+) -> UsedStretch:
+    """One ledger entry, where the slot facts and any owner-given split place it."""
+    return UsedStretch(
+        grams=abs(entry.grams),
+        began_at=entry.began_at if line.split_at is not None else start_of_line(line, spool),
+        ended_at=entry.occurred_at,
+        is_estimate=Provenance(entry.provenance) not in CONFIRMED_AMOUNTS,
+        waste_missing=line.waste_missing,
+        channel=line.channel,
+        follows_weighing=is_after_split(entry, line),
+    )
 
 
 def is_after_split(entry: LedgerEntry, line: SettlementLine) -> bool:

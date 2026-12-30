@@ -1,5 +1,6 @@
 """Readings: a weight on the scale, or an amount the owner states."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -11,7 +12,8 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, UndoRule
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import ConflictError, InvalidInputError, Issue, NotFoundError
+from filamentry.core.quick_contracts import QuickWrite, warning_issue
 from filamentry.spools import history, history_text
 from filamentry.spools.administration import (
     EntryKind,
@@ -20,7 +22,9 @@ from filamentry.spools.administration import (
     WeighedWhen,
 )
 from filamentry.spools.books import SpoolBook, load_book
+from filamentry.spools.free_filament_types import AmountCertainty
 from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.history_format import spool_item
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
 from filamentry.spools.measuring import suggest_usage
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, Tare, WeighIn
@@ -29,6 +33,7 @@ from filamentry.spools.stock import (
     current_tares,
     lock_spool,
     mark_stock_changed,
+    refuse_other_kind,
     refuse_retired,
 )
 from filamentry.spools.tares import add_tare
@@ -48,12 +53,78 @@ def record_reading(
     refuse_retired(spool)
     before = load_book(session, spool_id)
     tare_before = current_tares(session, [spool_id]).get(spool_id)
-    reading = save_reading(session, spool, new)
+    with session.begin_nested():
+        reading, result = save_with_warning(session, before, new)
+        event_id = _record_event(session, actor, before, new, reading, result, tare_before)
+
+    return replace(result, event_id=event_id)
+
+
+def save_with_warning(
+    session: Session, before: SpoolBook, new: NewReading
+) -> tuple[WeighIn, ReadingResult]:
+    """Used by both a standalone weighing and an edit of a spool with its amount."""
+    revision = before.spool.stock_revision
+    reading = save_reading(session, before.spool, new)
     result = _result(session, before, reading)
+    if new.retain_uncounted:
+        _check_heavier(before, result, new, revision)
 
-    _record_event(session, actor, before, new, reading, result, tare_before)
+    return reading, result
 
-    return result
+
+def _check_heavier(
+    before: SpoolBook, result: ReadingResult, new: NewReading, revision: int
+) -> None:
+    """Allow five grams of scale drift, as on the detailed weighing form."""
+    if (
+        new.gross_g is None
+        or new.when in (WeighedWhen.BEFORE, WeighedWhen.AFTER_START)
+        or not result.is_latest
+        or result.delta_g is None
+        or result.delta_g <= 5
+        or before.free.certainty
+        not in (AmountCertainty.MEASURED, AmountCertainty.ESTIMATED, AmountCertainty.OLD_READING)
+    ):
+        return
+
+    issue = Issue(
+        code="heavier",
+        kind="warning",
+        field="gross_g",
+        message=f"This weighs {grams_text(result.delta_g)} more than expected.",
+    )
+    evidence = (
+        revision,
+        new.gross_g,
+        new.tare_g,
+        new.when,
+        new.during_attempt_id,
+        new.measured_at,
+        new.place_at,
+        result.previous_net_g,
+        result.net_g,
+    )
+    warning = warning_issue(
+        issue,
+        request=QuickWrite(override_tokens=list(new.override_tokens)),
+        scope=f"weigh:{before.spool.id}",
+        current_basis=str(evidence),
+    )
+    if warning:
+        raise ConflictError(issue.message, code=issue.code, issues=[warning])
+
+
+def reading_facts(session: Session, reading: WeighIn, tare_before: Tare | None) -> dict[str, Any]:
+    facts: dict[str, Any] = {
+        "weigh_in_id": str(reading.id),
+        "measured_at": reading.measured_at.isoformat(),
+    }
+    if reading.tare is not None and (tare_before is None or reading.tare.id != tare_before.id):
+        facts["tare_id"] = str(reading.tare.id)
+        facts["weighings_that_waited"] = _others_with(session, reading)
+
+    return facts
 
 
 def _record_event(
@@ -64,14 +135,13 @@ def _record_event(
     reading: WeighIn,
     result: ReadingResult,
     tare_before: Tare | None,
-) -> None:
+) -> UUID:
     spool = before.spool
     during = _print_of(session, reading)
     changes = {"net_g": grams_change(result.previous_net_g, result.net_g)}
-    facts: dict[str, Any] = {
-        "weigh_in_id": str(reading.id),
-        "measured_at": reading.measured_at.isoformat(),
-    }
+    facts = reading_facts(session, reading, tare_before)
+    if new.retain_uncounted:
+        facts["weight_only"] = True
     ends_undo: dict[str, str] = {}
     corrected = None
 
@@ -97,11 +167,9 @@ def _record_event(
     if reading.tare is not None and (tare_before is None or reading.tare.id != tare_before.id):
         previous_tare_g = None if tare_before is None else tare_before.tare_g
         changes["tare_g"] = grams_change(previous_tare_g, reading.tare.tare_g)
-        facts["tare_id"] = str(reading.tare.id)
-        facts["weighings_that_waited"] = _others_with(session, reading)
         ends_undo |= history.changed(history.empty_weight(spool.id))
 
-    activity.record(
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -115,7 +183,9 @@ def _record_event(
             changes=changes,
             facts=facts,
             corrects_event_id=corrected.id if corrected else None,
-            undo=_undo_rule(spool, reading.id, result, saved_with_print=new.saved_with_print),
+            undo=_undo_rule(
+                spool, reading.id, result, independent=new.saved_with_print or new.retain_uncounted
+            ),
             ends_undo=ends_undo,
         ),
     )
@@ -129,13 +199,13 @@ def _others_with(session: Session, reading: WeighIn) -> list[str]:
 
 
 def _undo_rule(
-    spool: Spool, reading_id: UUID, result: ReadingResult, *, saved_with_print: bool
+    spool: Spool, reading_id: UUID, result: ReadingResult, *, independent: bool
 ) -> UndoRule:
     # A weighing that was saved with a print ("Yes") can still be undone after a newer weighing: the
     # history is worked out again and the newest one counts (D4). Only a correction of this weighing
     # stands in the way: that has to be undone first (D9, "Corrected later"), and it can't be any
     # more once a newer weighing counts.
-    if saved_with_print:
+    if independent:
         return history.while_unchanged(history.exists(spool.id), history.correction_of(reading_id))
 
     if result.is_latest:
@@ -167,7 +237,14 @@ def save_reading(
     measured_at = past_instant(new.measured_at, utc_now())
 
     if (new.gross_g is None) == (new.rough_net_g is None):
-        raise InvalidInputError("Give the weight on the scale or an estimate of what is left.")
+        message = (
+            "Enter the weight on the scale."
+            if new.gross_g is None
+            else "Give the weight on the scale or an estimate of what is left."
+        )
+        raise InvalidInputError(
+            message, issues=[Issue(code="weight", field="gross_g", message=message)]
+        )
 
     if new.corrects_amount and new.rough_net_g is None:
         raise InvalidInputError(
@@ -182,12 +259,31 @@ def save_reading(
         corrects_amount=new.corrects_amount,
         note=checked_note(new.note),
         during_attempt_id=new.during_attempt_id,
-        relation=new.when,
+        relation=new.when if new.during_attempt_id is not None else None,
         not_counted=(NotCountedReason.ORDER_UNKNOWN if new.when is WeighedWhen.NOT_SURE else None),
     )
 
+    if (
+        new.retain_uncounted
+        and new.when is None
+        and new.gross_g is not None
+        and (
+            new.during_attempt_id is not None
+            or any(
+                one.ended_by is None and (one.began_at is None or one.began_at <= reading.place_at)
+                for one in load_book(session, spool.id).facts.prints
+            )
+        )
+    ):
+        reading.not_counted = NotCountedReason.ORDER_UNKNOWN
+
     if reading.not_counted is None:
-        _refuse_reading_during_settled_print(session, spool, reading)
+        try:
+            _refuse_reading_during_settled_print(session, spool, reading)
+        except ConflictError:
+            if not new.retain_uncounted:
+                raise
+            reading.not_counted = NotCountedReason.ORDER_UNKNOWN
 
     if new.rough_net_g is not None:
         if new.tare_g is not None:
@@ -199,7 +295,7 @@ def save_reading(
         reading.gross_g = not_negative_grams(new.gross_g, "weight on the scale")
         reading.tare = _tare_for(session, spool, new, tare_copied_from)
 
-        if reading.net_g is not None and reading.net_g < 0:
+        if reading.below_tare and not new.retain_uncounted:
             assert reading.tare is not None  # noqa: S101 - without it there is no net weight
             raise InvalidInputError(
                 f"That is less than the empty spool, {grams_text(reading.tare.tare_g)}. Check the"
@@ -243,16 +339,19 @@ def _place_in_history(
 
     place_at = new.place_at or measured_at
 
-    if new.when is None:
-        return place_at
-
     if new.during_attempt_id is None:
+        if new.when is None or (new.retain_uncounted and new.when is WeighedWhen.NOT_SURE):
+            return place_at
         raise InvalidInputError("Say which print was using the spool.")
 
     attempt = session.get(AttemptUsage, new.during_attempt_id, populate_existing=True)
 
     if attempt is None:
         raise ConflictError("Nothing is known about this print.", code="print_unknown")
+
+    refuse_other_kind(spool, simulated=attempt.simulated)
+    if new.when is None:
+        return place_at
 
     stretch = stretch_of(attempt)
     # The print can have ended, or have been confirmed, before this was saved. The scale was read
@@ -322,3 +421,88 @@ def _result(session: Session, before: SpoolBook, reading: WeighIn) -> ReadingRes
         suggestion=suggestion,
         not_counted=reading.why_not_counted,
     )
+
+
+def place_reading(
+    session: Session,
+    actor: Actor,
+    weigh_in_id: UUID,
+    when: WeighedWhen,
+    *,
+    attempt_id: UUID | None = None,
+    override_tokens: tuple[str, ...] = (),
+) -> ReadingResult:
+    """Resolve uncertain timing at the original scale time, without changing any print."""
+    reading = session.get(WeighIn, weigh_in_id)
+    if reading is None:
+        raise NotFoundError("This weighing does not exist.", code="weigh_in_not_found")
+
+    spool = lock_spool(session, reading.spool_id)
+    session.refresh(reading)
+    if reading.why_not_counted is not NotCountedReason.ORDER_UNKNOWN:
+        raise ConflictError(
+            "This reading has changed. Check its timing again.", code="question_changed"
+        )
+    if when is WeighedWhen.NOT_SURE:
+        raise InvalidInputError("Choose when the weighing was taken.", code="timing_unknown")
+
+    before = load_book(session, spool.id)
+    revision = spool.stock_revision
+    print_id = attempt_id or reading.during_attempt_id
+    if reading.during_attempt_id and print_id != reading.during_attempt_id:
+        raise ConflictError("This weighing belongs to another print.", code="question_changed")
+    new = NewReading(
+        gross_g=reading.gross_g,
+        measured_at=reading.measured_at,
+        when=when,
+        during_attempt_id=print_id,
+        place_at=reading.place_at if spool.simulated else None,
+        override_tokens=override_tokens,
+    )
+    old = _timing(reading)
+    with session.begin_nested():
+        reading.place_at = _place_in_history(session, spool, new, reading.measured_at)
+        reading.relation = when
+        reading.during_attempt_id = print_id
+        reading.not_counted = None
+        _refuse_reading_during_settled_print(session, spool, reading)
+        mark_stock_changed(session, [spool.id])
+        result = _result(session, before, reading)
+        _check_heavier(before, result, new, revision)
+        item = spool_item(spool)
+        corrected = history.correction_of(weigh_in_id)
+        ends = history.changed(corrected)
+        if result.is_latest:
+            ends[history.anchor(spool.id)] = history.NEWER_AMOUNT
+        event_id = activity.record(
+            session,
+            ActivityEvent(
+                actor=actor,
+                action="spool.weighed",
+                target_type="spool",
+                target_id=spool.id,
+                target_label=spool.label,
+                sentence=t"Placed the weighing of {item} in time",
+                items=(item,),
+                changes={"net_g": grams_change(result.previous_net_g, result.net_g)},
+                facts={
+                    "weigh_in_id": str(reading.id),
+                    "placed_reading_id": str(reading.id),
+                    "timing_before": old,
+                    "timing_after": _timing(reading),
+                },
+                undo=history.while_unchanged(history.exists(spool.id), corrected),
+                ends_undo=ends,
+            ),
+        )
+
+    return replace(result, event_id=event_id)
+
+
+def _timing(reading: WeighIn) -> dict[str, str | None]:
+    return {
+        "place_at": reading.place_at.isoformat(),
+        "attempt_id": str(reading.during_attempt_id) if reading.during_attempt_id else None,
+        "relation": reading.relation,
+        "not_counted": reading.not_counted,
+    }

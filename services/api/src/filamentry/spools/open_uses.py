@@ -80,7 +80,8 @@ def _joined_later(
         for use, of_use in rows.filaments_of(attempt)
         if use.slot_kind is not None and use.chosen_spool_id is None
         for spool in of_use.spools
-        if spool.joined_during and spool.spool_id not in named
+        if (spool.joined_during or spool.spool_id in of_use.unanswered_swaps)
+        and spool.spool_id not in named
     ]
 
 
@@ -135,7 +136,7 @@ def _for_unknown_spools(
     by now (D4, "Slots").
     """
     named = {line.spool_id for line in lines if line.spool_id is not None}
-    filaments = rows.filaments_of(attempt)
+    filaments = rows.filaments_of(attempt, for_unknown_spools=True)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     unknown = open_gaps(rows, attempt)
 

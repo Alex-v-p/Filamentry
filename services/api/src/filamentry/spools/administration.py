@@ -3,7 +3,7 @@
 Part of the module's contract like ``contracts.py``: other modules may import both.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -27,8 +27,8 @@ class SpoolDescription:
     correction: the cost of every print from the spool follows.
     """
 
-    label: str
-    material: str
+    label: str | None = None
+    material: str | None = None
     colour_name: str | None = None
     colour_hex: str | None = None  # "#1a2b3c"
     brand: str | None = None
@@ -61,8 +61,8 @@ class NewReading:
     ``when`` goes with ``during_attempt_id``, the print it is about. ``place_at`` is only for a
     sample spool: the place in its history on the clock of the recording, while ``measured_at``
     stays the real time. ``corrects_amount``: "The number was wrong", with an optional ``note``.
-    ``saved_with_print``: the owner answered "Yes, use for this print", so the caller confirms that
-    print with it in the same transaction, and undoing one undoes both.
+    The earlier combined flow uses saved_with_print. With retain_uncounted, an uncertain
+    weighing stands on its own and a heavier credible weighing asks for consent.
     """
 
     gross_g: Decimal | None = None
@@ -75,6 +75,8 @@ class NewReading:
     corrects_amount: bool = False
     note: str | None = None
     saved_with_print: bool = False
+    retain_uncounted: bool = False
+    override_tokens: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ class NewSpool:
     guess until the owner confirms it.
     """
 
-    description: SpoolDescription
+    description: SpoolDescription = field(default_factory=SpoolDescription)
     reading: NewReading | None = None
     tare_g: Decimal | None = None
     tare_copied_from: str | None = None
@@ -210,6 +212,7 @@ class ReadingResult:
     over_reserved_g: Decimal
     suggestion: UsageSuggestion | None
     not_counted: NotCountedReason | None = None
+    event_id: UUID | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -218,7 +221,7 @@ class RestatedReading:
     measured_at: datetime
     gross_g: Decimal
     previous_net_g: Decimal | None  # None: it had no empty weight, so it didn't count
-    net_g: Decimal
+    net_g: Decimal | None
 
 
 @dataclass(frozen=True)

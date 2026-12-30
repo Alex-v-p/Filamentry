@@ -105,7 +105,10 @@ def test_a_correction_is_no_adjustment(client: TestClient, black_b: dict[str, An
     refused = client.post(f"{url}/adjustments", headers=_key(), json=change)
 
     assert refused.status_code == 422
-    assert client.get(url).json() == black_b
+    # Quick writes return the Undo event in addition to the complete read view.
+    expected = black_b.copy()
+    assert expected.pop("event_id")
+    assert client.get(url).json() == expected
 
 
 def test_a_disposal_shows_up_in_the_balance_and_the_ledger(
