@@ -15795,106 +15795,6 @@
         "title": "FolderTreeOut",
         "type": "object"
       },
-      "ForecastRow": {
-        "properties": {
-          "duration_s": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
-          },
-          "estimate_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Estimate G"
-          },
-          "item_id": {
-            "format": "uuid",
-            "title": "Item Id",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "reserved_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reserved G"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "starts_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Starts At"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "item_id",
-          "run_id",
-          "state",
-          "reasons",
-          "duration_s",
-          "starts_at",
-          "estimate_g",
-          "reserved_g"
-        ],
-        "title": "ForecastRow",
-        "type": "object"
-      },
       "FormLine": {
         "description": "One spool of the print. ``spool`` None: \"Unknown spool\".",
         "properties": {
@@ -36561,7 +36461,7 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/ForecastRow"
+              "$ref": "#/components/schemas/QueueRun"
             },
             "title": "Rows",
             "type": "array"
@@ -36579,6 +36479,118 @@
           "waiting"
         ],
         "title": "QueueForecast",
+        "type": "object"
+      },
+      "QueueRun": {
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "estimate_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate G"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "run_id",
+          "state",
+          "reasons",
+          "duration_s",
+          "starts_at",
+          "estimate_g",
+          "reserved_g"
+        ],
+        "title": "QueueRun",
         "type": "object"
       },
       "ReadingRequest": {

@@ -13072,28 +13072,6 @@ export interface components {
             /** Has Location */
             has_location: boolean;
         };
-        /** ForecastRow */
-        ForecastRow: {
-            /** Duration S */
-            duration_s: number | null;
-            /** Estimate G */
-            estimate_g: string | null;
-            /**
-             * Item Id
-             * Format: uuid
-             */
-            item_id: string;
-            /** Reasons */
-            reasons: string[];
-            /** Reserved G */
-            reserved_g: string | null;
-            /** Run Id */
-            run_id: string | null;
-            /** Starts At */
-            starts_at: string | null;
-            /** State */
-            state: string;
-        };
         /**
          * FormLine
          * @description One spool of the print. ``spool`` None: "Unknown spool".
@@ -19723,9 +19701,33 @@ export interface components {
             /** Ready */
             ready: number;
             /** Rows */
-            rows: components["schemas"]["ForecastRow"][];
+            rows: components["schemas"]["QueueRun"][];
             /** Waiting */
             waiting: number;
+        };
+        /** QueueRun */
+        QueueRun: {
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Estimate G */
+            estimate_g: string | null;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Reasons */
+            reasons: string[];
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** State */
+            state: string;
         };
         /** Reading[float] */
         Reading_float_: {
