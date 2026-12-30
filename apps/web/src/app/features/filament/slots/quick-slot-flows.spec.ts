@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ApplicationRef } from '@angular/core';
+import { ApplicationRef, inputBinding } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -8,7 +8,9 @@ import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
 import { PhoneForm, Surfaces } from '../../../shared/ui/surface';
+import type { FilamentSlots, SlotOut } from '../data/filament-types';
 import { spoolRef } from '../weigh/weigh-testing';
+import { SlotCard } from './slot-card';
 import { openSlotDrawer } from './slot-drawer';
 import { openSlotReviews } from './slot-reviews';
 
@@ -28,13 +30,17 @@ describe('quick slot placement', () => {
     TestBed.inject(ApplicationRef).tick();
   }
 
-  function slotBoard(occupied: boolean, basis = 'shown-board') {
-    const place = (channel: number | null, spool = null as typeof black | null) => ({
+  function slotBoard(occupied: boolean, basis = 'shown-board'): FilamentSlots {
+    const place = (channel: number | null, spool: SlotOut['spool'] = null): SlotOut => ({
       slot_kind: channel === null ? 'external' : 'feeder',
       channel,
       content: spool ? 'spool' : 'empty',
       since: null,
       since_unknown: false,
+      amount: null,
+      colour_note: null,
+      in_use: false,
+      is_before_running_print: false,
       spool,
     });
     return {
@@ -44,25 +50,33 @@ describe('quick slot placement', () => {
       basis,
       slots: [place(1, occupied ? black : null), place(2)],
       holder: place(null),
+      active_channel: null,
+      active_is_fresh: false,
+      active_seen_at: null,
+      has_unreported_slots: false,
     };
   }
 
-  async function open(slot: number | 'holder' = 2, occupied = false): Promise<void> {
-    taps++;
-    openSlotDrawer(TestBed.inject(Surfaces), { slot });
+  async function answerDrawer(board: FilamentSlots, offered = black): Promise<void> {
     await render();
     http
       .match(slotsUrl)
       .filter((request) => !request.cancelled)
-      .forEach((request) => request.flush(slotBoard(occupied)));
+      .forEach((request) => request.flush(board));
     await render();
     http
       .match('/api/v1/filament')
       .filter((request) => !request.cancelled)
       .forEach((request) =>
-        request.flush({ items: [{ spool: black, amount: { net_g: null, certainty: 'unknown' } }] }),
+        request.flush({ items: [{ spool: offered, amount: { net_g: null, certainty: 'unknown' } }] }),
       );
     await render();
+  }
+
+  async function open(slot: number | 'holder' = 2, occupied = false): Promise<void> {
+    taps++;
+    openSlotDrawer(TestBed.inject(Surfaces), { slot });
+    await answerDrawer(slotBoard(occupied));
   }
 
   async function tap(label: string): Promise<void> {
@@ -152,17 +166,35 @@ describe('quick slot placement', () => {
   });
 
   it('records an earlier swap, opens review on request and moves in five taps and one entry', async () => {
-    const old = spoolRef({ id: 'black-b', label: 'Black B' });
+    const replacement = spoolRef({ id: 'black-b', label: 'Black B' });
     const clip = {
       attempt_id: 'clip',
       name: 'Test clip',
-      from_spool: old,
+      from_spool: black,
       grams: '24',
       settlement_number: 1,
       channel: 2,
     };
 
-    await open();
+    const board = slotBoard(false);
+    const place: SlotOut = { ...board.slots[1], content: 'spool', spool: black };
+    board.slots[1] = place;
+    const card = TestBed.createComponent(SlotCard, {
+      bindings: [
+        inputBinding('place', () => place),
+        inputBinding('printerId', () => board.printer_id),
+        inputBinding('activeIsFresh', () => false),
+      ],
+    });
+    card.componentInstance.changeRequested.subscribe(() => openSlotDrawer(surfaces, { slot: 2 }));
+    card.detectChanges();
+    const title = (card.nativeElement as HTMLElement).querySelector<HTMLElement>('p.b')!;
+    expect(title.textContent.trim()).toBe('Slot 2');
+    expect(surfaces.current).toBeNull();
+    taps++;
+    title.click();
+    await answerDrawer(board, replacement);
+
     await tap('Earlier');
     const drawer = surfaces.current!;
     const time = drawer.element.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
@@ -179,6 +211,7 @@ describe('quick slot placement', () => {
 
     const slot = http.expectOne({ method: 'PUT', url: slotsUrl });
     expect(slot.request.body.since).toBe('2026-01-15T17:00:00.000Z');
+    expect(slot.request.body.spool_id).toBe(replacement.id);
     expect(taps).toBe(3);
     slot.flush({
       changed: true,
@@ -186,7 +219,7 @@ describe('quick slot placement', () => {
       since: slot.request.body.since,
       left: null,
       confirmed_prints: [clip],
-      grams_can_move_to: black,
+      grams_can_move_to: replacement,
       reopened_prints: [],
     });
     await render();
@@ -198,16 +231,16 @@ describe('quick slot placement', () => {
       {
         ...clip,
         review_id: 'review',
-        from_spool_id: old.id,
-        to_spool_id: black.id,
-        to_spool: black,
+        from_spool_id: black.id,
+        to_spool_id: replacement.id,
+        to_spool: replacement,
         provenance: 'slicer',
       },
     ]);
     await render();
     expect(surfaces.current!.element.textContent).toContain('≈24 g');
 
-    await tap('Move to Black A');
+    await tap('Move to Black B');
     const answer = http.expectOne(`${reviewsUrl}/review/answer`);
     expect(answer.request.body).toEqual({
       attempt_id: 'clip',
