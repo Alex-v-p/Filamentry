@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { settle as settleSave } from '../../../shared/ui/surface/surface-testing';
 import { ModelStore } from '../data/model-store';
 import { modelsRoutes } from '../models.routes';
 import { ModelFrame } from './model-frame';
@@ -142,8 +143,38 @@ describe('the model page', () => {
       way.textContent!.trim(),
     );
 
-    expect(ways.filter((way) => /^(Plan a print|Print again)$/.test(way))).toHaveLength(1);
+    // Quick rules 1 and 2 allow an intention before the first file.
+    expect(ways.filter((way) => way === 'Print next')).toHaveLength(1);
+    expect(ways).toContain('Add to queue');
+    expect(ways).toContain('Log a print');
     expect(ways.filter((way) => way === 'Add a revision')).toHaveLength(1);
+  });
+
+  it('moves a model to the front in one tap, even before a file exists', async () => {
+    const view = await open('/m1');
+    await answer(PAGE, page);
+    await answer(DETAIL, detail);
+    const next = [...view.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Print next',
+    )!;
+    next.click();
+    next.click();
+    await settle();
+    const queued = http.expectOne('/api/v1/planner/queue');
+    expect(queued.request.body).toMatchObject({ model_id: 'm1', priority: 'next', mode: 'reuse' });
+    queued.flush({
+      item_id: 'q',
+      project_id: null,
+      run_ids: [],
+      missing_part_ids: ['p'],
+      state: 'waiting',
+      reasons: ['Needs a file.'],
+      version: 1,
+    });
+    await settleSave();
+    harness.detectChanges();
+    http.expectNone('/api/v1/planner/queue');
+    expect(text()).toContain('Needs a file.');
   });
 
   it('keeps the page when only the prints fail to load', async () => {

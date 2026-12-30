@@ -1,13 +1,19 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { CheckGroupField, type Choice } from '../../../shared/ui/forms';
+import {
+  CheckGroupField,
+  type Choice,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 
 /** Which plates wait for the fit check of this one (board K26.14). Saves nothing. */
 @Component({
   selector: 'app-fit-check-picker',
-  imports: [CheckGroupField],
+  imports: [SubmitFeedbackDirective, SubmitSummary, CheckGroupField],
   template: `
-    <form class="col g12" novalidate (submit)="done($event)">
+    <form class="col g12" [appSubmitFeedback]="feedback">
       @if (plates().length > 0) {
         <app-check-group-field
           label="These wait for this fit check"
@@ -17,6 +23,8 @@ import { CheckGroupField, type Choice } from '../../../shared/ui/forms';
       } @else {
         <p class="m">No other plate can wait for this one.</p>
       }
+
+      <app-submit-summary [feedback]="feedback" />
 
       <div class="row g8 wrap">
         <button type="submit" class="btn pri">Done</button>
@@ -46,8 +54,11 @@ export class FitCheckPicker {
     () => [...this.ticked()].sort().join() !== [...this.waiting()].sort().join(),
   );
 
-  protected done(event: Event): void {
-    event.preventDefault();
+  protected readonly feedback = new SubmitFeedback({
+    submit: () => this.done(),
+  });
+
+  private done(): void {
     this.chosen.emit([...this.ticked()]);
   }
 }

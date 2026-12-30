@@ -36,111 +36,131 @@
       }
     </div>
 
-    <app-load-state
-      [resource]="list"
-      failedTitle="Your models didn’t load"
-      safeText="Nothing is added."
-      what="Loading your models"
-    >
-      <ng-template appLoadContent let-found>
-        @if (found.items.length === 0) {
-          @if (search() || filter() !== 'all') {
-            <app-empty-state heading="No models match" text="Try another search.">
-              <button type="button" class="btn" (click)="find(''); choose('all')">
-                Clear search
-              </button>
-            </app-empty-state>
+    <div class="col g16" [appSubmitFeedback]="feedback">
+      <app-load-state
+        [resource]="list"
+        failedTitle="Your models didn’t load"
+        safeText="Nothing is added."
+        what="Loading your models"
+      >
+        <ng-template appLoadContent let-found>
+          @if (found.items.length === 0) {
+            @if (search() || filter() !== 'all') {
+              <app-empty-state heading="No models match" text="Try another search.">
+                <button type="button" class="btn" (click)="find(''); choose('all')">
+                  Clear search
+                </button>
+              </app-empty-state>
+            } @else {
+              <app-empty-state heading="No models yet" text="Add a model to your library first.">
+                <a class="btn" routerLink="/">Open the library</a>
+              </app-empty-state>
+            }
           } @else {
-            <app-empty-state heading="No models yet" text="Add a model to your library first.">
-              <a class="btn" routerLink="/">Open the library</a>
-            </app-empty-state>
-          }
-        } @else {
-          <ul class="col g12">
-            @for (model of found.items; track model.model_id) {
-              <li class="panel col g8 p-4">
-                <label class="check">
-                  <input
-                    type="checkbox"
-                    [checked]="ticked().has(model.model_id)"
-                    [disabled]="!model.can_be_added"
-                    (change)="toggle(model, $any($event.target).checked)"
-                  />
+            <ul class="col g12" appSubmitField="models" submitTarget="input[type=checkbox]">
+              @for (model of found.items; track model.model_id) {
+                <li class="panel col g8 p-4">
+                  <label class="check min-h-11">
+                    <input
+                      type="checkbox"
+                      [checked]="ticked().has(model.model_id)"
+                      (change)="toggle(model, $any($event.target).checked)"
+                    />
 
-                  <span class="col g4">
-                    <span class="row g8 wrap">
-                      <b class="wrap-anywhere">{{ model.name }}</b>
+                    <span class="col g4">
+                      <span class="row g8 wrap">
+                        <b class="wrap-anywhere">{{ model.name }}</b>
 
-                      <app-demo-mark [demo]="model.is_demo" />
+                        <app-demo-mark [demo]="model.is_demo" />
+                      </span>
+
+                      @if (model.can_be_added) {
+                        <span class="s m">{{ facts(model) }}</span>
+
+                        <span class="s m">{{ fitsText(model) }}</span>
+                      } @else {
+                        <span class="s m">{{ whyNot(model) }}</span>
+                      }
+
+                      @if (model.is_in_plan) {
+                        <span class="s m">Already in your queue</span>
+                      }
                     </span>
+                  </label>
 
-                    @if (model.can_be_added) {
-                      <span class="s m">{{ facts(model) }}</span>
-
-                      <span class="s m">{{ fitsText(model) }}</span>
-                    } @else {
-                      <span class="s m">{{ whyNot(model) }}</span>
-                    }
-
-                    @if (model.is_in_plan) {
-                      <span class="s m">Already in this plan</span>
-                    }
-                  </span>
-                </label>
-
-                @if (ticked().get(model.model_id); as choice) {
-                  @if (model.has_several_parts) {
-                    <p class="s m">You choose its parts next.</p>
-                  } @else {
-                    <app-stepper-field
-                      [label]="'Copies of ' + model.name"
-                      [value]="choice.copies"
-                      (valueChange)="setCopies(model, $event)"
-                      [least]="1"
-                      [most]="99"
+                  @if (!ticked().has(model.model_id)) {
+                    <app-queue-actions
+                      [request]="{ model_id: model.model_id }"
+                      [plates]="model.is_in_plan ? null : model.plates"
+                      [multipart]="model.has_several_parts"
                     />
                   }
-                }
-              </li>
-            }
-          </ul>
+                </li>
+              }
+            </ul>
 
-          <app-show-more
-            class="mt-4"
-            noun="models"
-            [shown]="found.items.length"
-            [total]="found.total"
-            [busy]="list.busy()"
-            (more)="showMore()"
-          />
-        }
-      </ng-template>
-    </app-load-state>
+            <app-show-more
+              class="mt-4"
+              noun="models"
+              [shown]="found.items.length"
+              [total]="found.total"
+              [busy]="list.busy()"
+              (more)="showMore()"
+            />
+          }
+        </ng-template>
+      </app-load-state>
 
-    @if (problem(); as said) {
-      <app-note kind="bad" [heading]="said.heading" [body]="said.body" role="alert" />
-    }
-
-    @if (nothingChosen()) {
-      <app-error-text>Choose a model.</app-error-text>
-    }
-
-    <div class="row g8 wrap">
-      <a class="btn" [routerLink]="planLink">Cancel</a>
-
-      @if (unanswered()) {
-        <button type="button" class="btn pri" (click)="checkAgain()">Check again</button>
-      } @else {
-        <button
-          appButton
-          kind="primary"
-          [saving]="saving()"
-          [unavailable]="connection.isOffline()"
-          (click)="next()"
-        >
-          {{ mainText() }}
-        </button>
+      @if (problem(); as said) {
+        <app-note kind="bad" [heading]="said.heading" [body]="said.body" role="alert" />
       }
+
+      @for (choice of selection(); track choice.model.model_id) {
+        @let model = choice.model;
+        <div class="panel col g8 p-4">
+          @if (addedIds().has(model.model_id)) {
+            <b class="wrap-anywhere">{{ model.name }}</b>
+          } @else {
+            <app-stepper-field
+              submitTarget="input"
+              [appSubmitField]="model.model_id"
+              [label]="'Sets of ' + model.name"
+              [value]="choice.copies"
+              [disabled]="isSaving() || batch.feedback.busy() || batch.feedback.waiting()"
+              (valueChange)="batch.feedback.corrected('sets'); setCopies(model, $event)"
+              [least]="1"
+            />
+          }
+          <app-queue-actions
+            #batch
+            placement="batch"
+            [request]="{ model_id: model.model_id, sets: choice.copies ?? 1 }"
+            [multipart]="model.has_several_parts"
+            (changed)="received(model.model_id, $event)"
+          />
+        </div>
+      }
+
+      <app-submit-summary [feedback]="feedback" />
+
+      <div class="row g8 wrap">
+        <a class="btn" [routerLink]="planLink">Cancel</a>
+
+        @if (unanswered()) {
+          <button type="button" class="btn pri" (click)="checkAgain()">Check again</button>
+        } @else if (allSaved()) {
+          <a class="btn pri min-h-11" [routerLink]="queueLink">View queue</a>
+        } @else {
+          <button appButton kind="primary" [saving]="isSaving()" (click)="submit(false)">
+            {{ addText() }}
+          </button>
+          @if (count() && !addedIds().size) {
+            <button appButton class="min-h-11" [saving]="saving()" (click)="submit(true)">
+              {{ several().length ? 'Parts, copies and colours' : 'Add with details' }}
+            </button>
+          }
+        }
+      </div>
     </div>
   </div>
 }

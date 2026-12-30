@@ -10,7 +10,14 @@ import { randomId } from '../../../core/api/random-id';
 import { formatDate } from '../../../core/format/instant';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
-import { RadioField, StepperField } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  StepperField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { Toasts } from '../../../shared/ui/toast';
 import { ModelStore } from '../data/model-store';
 import { type BuildRequest, whenEnded } from './build-requests';
@@ -31,42 +38,56 @@ type FailedBody = components['schemas']['PiecesFailed'];
 
 @Component({
   selector: 'app-failed-piece',
-  imports: [Button, Note, RadioField, StepperField],
+  imports: [
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    Button,
+    Note,
+    RadioField,
+    StepperField,
+  ],
   host: { class: 'col g12' },
   template: `
-    <h3 class="t3" tabindex="-1">This one doesn’t work: {{ partName() }}</h3>
+    <div class="col g12" [appSubmitFeedback]="feedback">
+      <h3 class="t3" tabindex="-1">This one doesn’t work: {{ partName() }}</h3>
 
-    @if (prints().length > 1) {
-      <app-radio-field
-        label="Which print"
-        [choices]="choices()"
-        [value]="print().attemptId + print().revisionId"
-        (valueChange)="choose($event)"
-      />
-    }
+      @if (prints().length > 1) {
+        <app-radio-field
+          label="Which print"
+          [choices]="choices()"
+          [value]="print().attemptId + print().revisionId"
+          (valueChange)="choose($event)"
+        />
+      }
 
-    @if (print().good > 1) {
-      <app-stepper-field
-        label="How many don’t work"
-        [value]="count()"
-        (valueChange)="count.set($event)"
-        [least]="1"
-        [most]="print().good"
-      />
-    }
+      @if (print().good > 1) {
+        <app-stepper-field
+          appSubmitField="count"
+          submitTarget="input"
+          label="How many don’t work"
+          [value]="count()"
+          (valueChange)="count.set($event)"
+          [least]="1"
+          [most]="print().good"
+        />
+      }
 
-    <p class="s m">The grams of that print stay as they are.</p>
+      <p class="s m">The grams of that print stay as they are.</p>
 
-    @if (request().problem(); as problem) {
-      <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
-    }
+      @if (request().problem(); as problem) {
+        <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
+      }
 
-    <div class="row g8 wrap">
-      <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
+      <app-submit-summary [feedback]="feedback" />
 
-      <button appButton kind="primary" [saving]="request().busy()" (click)="mark()">
-        Mark as failed
-      </button>
+      <div class="row g8 wrap">
+        <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
+
+        <button appButton kind="primary" [saving]="request().busy()" (click)="feedback.submit()">
+          Mark as failed
+        </button>
+      </div>
     </div>
   `,
 })
@@ -131,7 +152,18 @@ export class FailedPiece {
     this.count.set(1);
   }
 
-  protected async mark(): Promise<void> {
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const value = this.count();
+      const limit = this.print().good;
+      return value === null || !Number.isInteger(value) || value < 1 || value > limit
+        ? [{ field: 'count', message: `Enter a whole number from 1 to ${limit}.` }]
+        : [];
+    },
+    submit: () => this.mark(),
+  });
+
+  private async mark(): Promise<void> {
     if (this.request().isUnanswered) {
       await this.request().checkAgain();
       return;

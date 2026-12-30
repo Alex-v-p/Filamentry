@@ -9,10 +9,17 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { ErrorText, RadioField, StepperField } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  StepperField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { Note } from '../../../shared/ui/feedback';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
-import { answersFor, askedPieces, openQuestions } from '../../planner/add-models/older-pieces';
+import { answersFor, askedPieces } from '../../planner/add-models/older-pieces';
 import { plannerLinks } from '../../planner/data/planner-links';
 import { type BuildRequest, whenEnded } from './build-requests';
 
@@ -22,51 +29,62 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
 
 @Component({
   selector: 'app-another-build',
-  imports: [Button, CalculateRun, ErrorText, Note, RadioField, StepperField],
+  imports: [
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    Button,
+    CalculateRun,
+    Note,
+    RadioField,
+    StepperField,
+  ],
   host: { class: 'col g12' },
   template: `
-    <h3 class="t3" tabindex="-1">Build another one</h3>
+    <div class="col g12" [appSubmitFeedback]="feedback">
+      <h3 class="t3" tabindex="-1">Build another one</h3>
 
-    @if (isAdded()) {
-      <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
+      @if (isAdded()) {
+        <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
 
-      <app-calculate-run autoStart="first_plan" />
+        <app-calculate-run autoStart="first_plan" />
 
-      <button type="button" class="btn self-start" (click)="closed.emit()">Close</button>
-    } @else {
-      @for (question of asked(); track question.key) {
-        <app-radio-field
-          [label]="question.text"
-          [choices]="question.choices"
-          [value]="chosen()[question.key] ?? null"
-          (valueChange)="answer(question.key, $event)"
+        <button type="button" class="btn self-start" (click)="closed.emit()">Close</button>
+      } @else {
+        @for (question of asked(); track question.key) {
+          <app-radio-field
+            [label]="question.text"
+            [choices]="question.choices"
+            [value]="chosen()[question.key] ?? null"
+            (valueChange)="answer(question.key, $event)"
+          />
+        }
+
+        <app-stepper-field
+          appSubmitField="sets"
+          submitTarget="input"
+          label="How many sets"
+          [value]="sets()"
+          (valueChange)="sets.set($event)"
+          [least]="1"
+          [most]="99"
         />
+
+        @if (request().problem(); as problem) {
+          <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
+        }
+
+        <app-submit-summary [feedback]="feedback" />
+
+        <div class="row g8 wrap">
+          <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
+
+          <button appButton kind="primary" [saving]="request().busy()" (click)="feedback.submit()">
+            Plan it
+          </button>
+        </div>
       }
-
-      <app-stepper-field
-        label="How many sets"
-        [value]="sets()"
-        (valueChange)="sets.set($event)"
-        [least]="1"
-        [most]="99"
-      />
-
-      @if (tried() && open().length > 0) {
-        <app-error-text>Choose an answer.</app-error-text>
-      }
-
-      @if (request().problem(); as problem) {
-        <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
-      }
-
-      <div class="row g8 wrap">
-        <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
-
-        <button appButton kind="primary" [saving]="request().busy()" (click)="add()">
-          Plan it
-        </button>
-      </div>
-    }
+    </div>
   `,
 })
 export class AnotherBuild {
@@ -87,8 +105,6 @@ export class AnotherBuild {
   protected readonly sets = signal<number | null>(1);
 
   protected readonly chosen = signal<Record<string, boolean>>({});
-
-  protected readonly tried = signal(false);
 
   protected readonly isAdded = signal(false);
 
@@ -119,8 +135,6 @@ export class AnotherBuild {
 
   protected readonly asked = computed(() => askedPieces(this.pieces.data()?.questions ?? []));
 
-  protected readonly open = computed(() => openQuestions(this.asked(), this.chosen()));
-
   constructor() {
     whenEnded(
       () => this.request(),
@@ -149,7 +163,18 @@ export class AnotherBuild {
     }
   }
 
-  protected async add(): Promise<void> {
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const value = this.sets();
+      const limit = 99;
+      return value === null || !Number.isInteger(value) || value < 1 || value > limit
+        ? [{ field: 'sets', message: `Enter a whole number from 1 to ${limit}.` }]
+        : [];
+    },
+    submit: () => this.add(),
+  });
+
+  private async add(): Promise<void> {
     const sets = this.sets();
 
     if (this.request().isUnanswered) {
@@ -157,12 +182,7 @@ export class AnotherBuild {
       return;
     }
 
-    if (sets === null || sets < 1 || sets > 99 || this.pieces.busy()) {
-      return;
-    }
-
-    if (this.open().length > 0) {
-      this.tried.set(true);
+    if (sets === null || sets < 1 || sets > 99) {
       return;
     }
 

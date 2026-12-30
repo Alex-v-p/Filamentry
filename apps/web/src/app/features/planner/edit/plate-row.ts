@@ -9,7 +9,14 @@ import { formatGrams } from '../../../core/format/grams';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { FilamentDot } from '../../../shared/ui/filament';
-import { CheckGroupField, SegmentedField } from '../../../shared/ui/forms';
+import {
+  CheckGroupField,
+  SegmentedField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { type MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
@@ -40,6 +47,9 @@ type Open = 'copies' | 'filament' | 'fit' | 'overnight' | 'after' | null;
     OvernightPicker,
     RouterLink,
     SegmentedField,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
   ],
   host: { class: 'panel col g12 p-4' },
   templateUrl: './plate-row.html',
@@ -95,9 +105,13 @@ export class PlateRow {
   /** What the control shows: the click at once, the stored value again after a refusal. */
   protected readonly neededShown = linkedSignal<string>(() => this.storedNeeded());
 
-  protected readonly grams = (value: string | null) => formatGrams(value) ?? 'Unknown';
+  protected readonly grams = (value: string | null) =>
+    value === null ? 'Unknown' : `≈${formatGrams(value)}`;
 
-  protected readonly time = computed(() => formatDuration(this.plate().duration_s) ?? 'Unknown');
+  protected readonly time = computed(() => {
+    const duration = this.plate().duration_s;
+    return duration === null ? 'Unknown' : `≈${formatDuration(duration)}`;
+  });
 
   protected readonly filamentRule = signal<FilamentRule>({ kind: 'any' });
 
@@ -139,9 +153,42 @@ export class PlateRow {
     this.open.set(null);
   }
 
+  private readonly delta = signal(1);
+  protected readonly copiesFeedback = new SubmitFeedback({
+    validate: () => {
+      const row = this.plate();
+      const wanted = row.copies + this.delta();
+      if (this.connection.isOffline()) {
+        return [{ message: 'Connect to change copies.' }];
+      }
+      if (wanted < row.fewest_copies && row.fewest_copies > 0) {
+        return [{ field: 'copies', message: 'Keep the copies that have started.' }];
+      }
+      if (wanted < 1 || wanted > 99) {
+        const message =
+          wanted < 1 ? 'Keep at least one copy.' : 'One plate can have up to 99 copies.';
+        return [{ field: 'copies', message }];
+      }
+      return [];
+    },
+    submit: () => this.setCopies(this.plate().copies + this.delta()),
+  });
+
+  protected adjust(delta: number): void {
+    this.delta.set(delta);
+    void this.copiesFeedback.submit();
+  }
+
   protected setCopies(copies: number): void {
     this.close();
-    this.draft.change({ ...this.ids(), kind: 'copies', copies }, `the copies of ${this.name()}`);
+    const previous = this.plate().copies;
+    if (copies === previous) {
+      return;
+    }
+    this.draft.change({ ...this.ids(), kind: 'copies', copies }, `the copies of ${this.name()}`, {
+      done: `${this.name()} · ${copies} ${copies === 1 ? 'copy' : 'copies'}`,
+      undo: { ...this.ids(), kind: 'copies', copies: previous },
+    });
   }
 
   protected setNeeded(value: string | null): void {

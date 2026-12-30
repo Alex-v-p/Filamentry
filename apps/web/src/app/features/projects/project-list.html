@@ -1,6 +1,6 @@
 <ul class="panel col px-5">
   @for (item of items(); track item.project_id) {
-    <li class="row g12 border-line py-4 not-first:border-t">
+    <li class="row wrap g12 border-line py-4 not-first:border-t">
       <span class="min-w-0 grow [overflow-wrap:anywhere]">
         <span class="row g8 wrap">
           @if (item.model_name) {
@@ -34,13 +34,21 @@
       <button
         #more
         type="button"
-        class="btn sm quiet icon flex-none"
+        class="btn quiet icon min-h-11 min-w-11 flex-none"
         aria-haspopup="menu"
         [attr.aria-label]="'Options for ' + (item.model_name ?? 'Unknown model')"
         (click)="menu.open(item, more)"
       >
         <app-icon name="more" />
       </button>
+      @if (item.state === 'open' && byProject().get(item.project_id); as wish) {
+        <app-queue-actions
+          class="w-full"
+          placement="project"
+          [entry]="wish"
+          [request]="{ model_id: item.model_id }"
+        />
+      }
     </li>
   }
 </ul>

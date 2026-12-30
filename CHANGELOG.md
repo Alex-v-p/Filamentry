@@ -4,6 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Print next and Add to queue keep your place even when a file or estimate is missing.
+- Change sets, skip a build, resume it or undo a queue change in What to print.
+- Print next reuses matching work. Undo keeps later copies and reservations safe.
+- Queue changes carry through to draft quantities. Plate previews count the selected alternatives.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

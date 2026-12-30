@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -192,3 +192,24 @@ class RunRow(IdMixin, CreatedMixin, Base):
     # What the owner chose with "Add to plan", as ``PlannedSpool`` in JSON. It is a wish for this
     # print, not a must rule; nothing is reserved.
     chosen_spools: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
+class QueueRow(IdMixin, TimestampMixin, VersionMixin, Base):
+    """One intention. When it has a project, that project uses the very same UUID."""
+
+    __tablename__ = "planner_queue"
+    __table_args__ = (CheckConstraint("sets >= 1", name="positive_sets"),)
+
+    model_id: Mapped[UUID] = mapped_column(index=True)
+    part_id: Mapped[UUID | None]
+    revision_id: Mapped[UUID | None]
+    plate_id: Mapped[UUID | None]
+    # The requested total can exceed the executable quantity on the project.
+    sets: Mapped[int] = mapped_column(BigInteger)
+    promoted_at: Mapped[datetime | None]
+    skipped: Mapped[bool] = mapped_column(default=False)
+    removed: Mapped[bool] = mapped_column(default=False)
+    # Included part -> pinned revision. Null waits for the first revision.
+    revisions: Mapped[dict[str, str | None]] = mapped_column(JSONB, default=dict)
+    missing: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    reason: Mapped[str | None]

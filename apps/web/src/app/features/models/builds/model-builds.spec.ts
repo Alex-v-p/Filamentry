@@ -373,6 +373,25 @@ describe('ModelBuilds', () => {
     expect(sent.request.body.changes[0].plate_id).toBe('05');
   });
 
+  it('explains a full plate draft at the count and action without dropping a copy', async () => {
+    await open([project]);
+    await partAction('Drive rail', 'Print more of this part');
+    await reply(EDIT, edit);
+    await press('Add to the next plan');
+    await reply(DRAFT, {
+      changes: [
+        {
+          is_used: true,
+          change: { kind: 'print_again', project_id: 'build', plate_id: '01', times: 99 },
+        },
+      ],
+    });
+    const panel = document.querySelector('app-print-more')!;
+    expect(panel.querySelector('.err-t')?.textContent).toContain('99 copies');
+    expect(panel.querySelector('app-submit-summary button')?.textContent).toContain('99 copies');
+    http.expectNone((req) => req.url === DRAFT && req.method === 'PATCH');
+  });
+
   it('opens the same panel again with its form, and closes it after adding', async () => {
     await open([project]);
     await partAction('Drive rail', 'Print more of this part');

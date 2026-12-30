@@ -19171,6 +19171,77 @@
         "title": "InboxWhen",
         "type": "string"
       },
+      "Issue": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "kind": {
+            "default": "error",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Id"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "type": "object"
+      },
       "ItemAdded": {
         "properties": {
           "project_id": {
@@ -25466,7 +25537,7 @@
         "type": "object"
       },
       "NewProject": {
-        "description": "One ticked model. A model with one part has no ``parts``.\n\n``printed_before`` answers the questions about older pieces. While one is open the request is\nrefused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than\nthe page showed. Both name the questions, and nothing is made.",
+        "description": "One ticked model. A model with one part has no ``parts``.\n\nSend an empty list to leave earlier pieces free. Omitting ``printed_before`` retains the\nolder client's question round. A stale allocation still returns ``pieces_taken``.",
         "properties": {
           "is_another_one": {
             "default": false,
@@ -36575,6 +36646,264 @@
           "id"
         ],
         "title": "QuestionSubject",
+        "type": "object"
+      },
+      "QueueCreate": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "mode": {
+            "default": "reuse",
+            "enum": [
+              "reuse",
+              "another_set"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "priority": {
+            "default": "normal",
+            "enum": [
+              "next",
+              "normal"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "sets": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Sets",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "title": "QueueCreate",
+        "type": "object"
+      },
+      "QueueItem": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "missing_part_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing Part Ids",
+            "type": "array"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "project_id",
+          "run_ids",
+          "missing_part_ids",
+          "state",
+          "reasons",
+          "version"
+        ],
+        "title": "QueueItem",
+        "type": "object"
+      },
+      "QueuePatch": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "operation": {
+            "enum": [
+              "next",
+              "increment",
+              "decrement",
+              "skip",
+              "resume",
+              "remove",
+              "reuse_pieces"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "piece_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piece Ids"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "operation"
+        ],
+        "title": "QueuePatch",
         "type": "object"
       },
       "ReadingRequest": {
@@ -48653,6 +48982,32 @@
           "facts"
         ],
         "title": "UndoPreview",
+        "type": "object"
+      },
+      "UndoRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "printer",
+              "planner",
+              "filament",
+              "activity",
+              "batch"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "UndoRef",
         "type": "object"
       },
       "UndoSeveral": {
@@ -74659,7 +75014,7 @@
     },
     "/api/v1/planner/models/{model_id}/printed-before": {
       "get": {
-        "description": "What has to be answered before this model can be added. ``part``: the ticked ones.",
+        "description": "Earlier pieces for a queued model, or a proposed build with the given part choices.",
         "operationId": "planner_get_older_pieces",
         "parameters": [
           {
@@ -75897,7 +76252,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueItem"
+                  },
+                  "title": "Response Planner List Queue",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -75934,11 +76295,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueCreate"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QueueItem"
+                }
               }
             },
             "description": "Successful Response"
@@ -76016,11 +76389,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueuePatch"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QueueItem"
+                }
               }
             },
             "description": "Successful Response"

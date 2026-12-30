@@ -1,6 +1,6 @@
 """Adding the chosen models: new projects, or more copies in open ones. Nothing is reserved."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import cached_property
 from uuid import UUID
 
@@ -311,7 +311,7 @@ class _Adding:
             draft_rows.raise_sets(self._session, project.id, self._new.sets)
 
         if len(self._parts) > 1:
-            _add_first_checks(self._session, project.id, on_plate, kinds)
+            add_first_checks(self._session, project.id, on_plate, kinds)
 
     def _copies_of(
         self,
@@ -405,11 +405,11 @@ def new_part(project_id: UUID, part: PartInfo, choice: PartChoice | None) -> Pro
     return row
 
 
-def _add_first_checks(
+def add_first_checks(
     session: Session,
     project_id: UUID,
     on_plate: dict[UUID, set[UUID]],
-    kinds: dict[UUID, str],
+    kinds: Mapping[UUID, str],
 ) -> None:
     """Plates with only test prints get a fit check before everything else in their project (D5).
     The owner's own order stays: a plate that has any link is left as it is."""

@@ -253,7 +253,9 @@ describe('the drawer of Print again', () => {
     await settle();
 
     expect(document.body.textContent).toContain('No answer about saving the figures');
-    expect(button('Add to plan').getAttribute('aria-disabled')).toBe('true');
+    // Quick rule 4 explains the pending save on tap without sending either write again.
+    await press('Add to plan');
+    expect(document.body.textContent).toContain('Check whether the figures were saved.');
 
     await reopen(ref);
 
@@ -396,15 +398,23 @@ describe('the drawer of Print again', () => {
     const footer = add.closest('[data-surface-buttons]')!;
     const reason = footer.querySelector('#print-add-reason');
 
-    expect(add.getAttribute('aria-disabled')).toBe('true');
-    expect(add.getAttribute('aria-describedby')).toBe('print-add-reason');
-    expect(reason?.textContent).toContain('Add a print time to continue.');
     const quietCopy = [...document.querySelectorAll('fieldset p.s.m')].map((p) =>
       p.textContent?.trim(),
     );
 
     expect(quietCopy).toContain('Print time unknown');
 
+    // Quick rule 4. A missing time is explained on submission and opens the hours field.
+    expect(add.disabled).toBe(false);
+    expect(add.hasAttribute('aria-disabled')).toBe(false);
+    expect(add.getAttribute('aria-describedby')).toBe('print-add-reason');
+    add.click();
+    await settle();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Hours, Plate 1');
+    http.expectNone(`${URL}/plan-item`);
+    expect(button('Add to queue')).toBeTruthy();
+    expect(add.getAttribute('aria-describedby')).toBe('print-add-reason');
+    expect(reason?.textContent).toContain('Add a print time to continue.');
     const shortcut = [...footer.querySelectorAll('button')].find(
       (control) => control.textContent?.trim() === 'Add print time',
     )!;

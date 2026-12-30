@@ -5850,7 +5850,7 @@ export interface paths {
         };
         /**
          * Get Older Pieces
-         * @description What has to be answered before this model can be added. ``part``: the ticked ones.
+         * @description Earlier pieces for a queued model, or a proposed build with the given part choices.
          */
         get: operations["planner_get_older_pieces"];
         put?: never;
@@ -14066,6 +14066,27 @@ export interface components {
          * @enum {string}
          */
         InboxWhen: "today" | "7d" | "30d" | "all";
+        /** Issue */
+        Issue: {
+            /** Action */
+            action?: string | null;
+            /** Code */
+            code: string;
+            /** Field */
+            field?: string | null;
+            /**
+             * Kind
+             * @default error
+             * @enum {string}
+             */
+            kind: "error" | "warning";
+            /** Message */
+            message: string;
+            /** Row Id */
+            row_id?: string | null;
+            /** Token */
+            token?: string | null;
+        };
         /** ItemAdded */
         ItemAdded: {
             /**
@@ -16127,9 +16148,8 @@ export interface components {
          * NewProject
          * @description One ticked model. A model with one part has no ``parts``.
          *
-         *     ``printed_before`` answers the questions about older pieces. While one is open the request is
-         *     refused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than
-         *     the page showed. Both name the questions, and nothing is made.
+         *     Send an empty list to leave earlier pieces free. Omitting ``printed_before`` retains the
+         *     older client's question round. A stale allocation still returns ``pieces_taken``.
          */
         NewProject: {
             /**
@@ -19696,6 +19716,93 @@ export interface components {
              */
             id: string;
             kind: components["schemas"]["SubjectKind"];
+        };
+        /** QueueCreate */
+        QueueCreate: {
+            /** Basis */
+            basis?: string | null;
+            /**
+             * Mode
+             * @default reuse
+             * @enum {string}
+             */
+            mode: "reuse" | "another_set";
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Part Id */
+            part_id?: string | null;
+            /** Plate Id */
+            plate_id?: string | null;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "next" | "normal";
+            /** Revision Id */
+            revision_id?: string | null;
+            /**
+             * Sets
+             * @default 1
+             */
+            sets: number;
+            /** Version */
+            version?: number | null;
+        };
+        /** QueueItem */
+        QueueItem: {
+            /** Event Id */
+            event_id?: string | null;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Missing Part Ids */
+            missing_part_ids: string[];
+            /** Project Id */
+            project_id: string | null;
+            /** Reasons */
+            reasons: string[];
+            /** Run Ids */
+            run_ids: string[];
+            /** State */
+            state: string;
+            undo?: components["schemas"]["UndoRef"] | null;
+            /** Version */
+            version: number;
+        };
+        /** QueuePatch */
+        QueuePatch: {
+            /** Basis */
+            basis?: string | null;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "next" | "increment" | "decrement" | "skip" | "resume" | "remove" | "reuse_pieces";
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Piece Ids */
+            piece_ids?: string[] | null;
+            /** Version */
+            version: number;
         };
         /** Reading[float] */
         Reading_float_: {
@@ -23714,6 +23821,19 @@ export interface components {
             facts: {
                 [key: string]: unknown;
             };
+        };
+        /** UndoRef */
+        UndoRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "printer" | "planner" | "filament" | "activity" | "batch";
         };
         /**
          * UndoSeveral
@@ -37019,7 +37139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueItem"][];
                 };
             };
             /** @description Any failure */
@@ -37042,7 +37162,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueCreate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -37050,7 +37174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueItem"];
                 };
             };
             /** @description Any failure */
@@ -37075,7 +37199,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueuePatch"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -37083,7 +37211,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueItem"];
                 };
             };
             /** @description Any failure */

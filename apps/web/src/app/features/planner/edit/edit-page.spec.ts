@@ -3,6 +3,8 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { Clock } from '../../../core/format/clock';
+import { FORM_SURFACES } from '../../../shared/ui/forms/pickers/form-surfaces';
+import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, button, press, setUpOrganise } from '../../library/select/organise-testing';
 import { EditPage } from './edit-page';
@@ -67,7 +69,7 @@ describe('EditPage', () => {
 
   beforeEach(async () => {
     sessionStorage.clear();
-    http = await setUpOrganise();
+    http = await setUpOrganise([{ provide: FORM_SURFACES, useExisting: Surfaces }]);
     fixture = TestBed.createComponent(EditPage);
     document.querySelector('main')!.append(fixture.nativeElement);
     await answer(http, EDIT, VIEW);
@@ -75,7 +77,7 @@ describe('EditPage', () => {
 
   afterEach(cleanUpPage);
 
-  it('says what is missing, and has nothing to discard or calculate yet', () => {
+  it('says what is missing, and has nothing to discard or calculate yet', async () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
     expect(text).toContain('1 plate');
@@ -83,7 +85,66 @@ describe('EditPage', () => {
     expect(button('Last print done by: no deadline')).toBeTruthy();
     expect(text).toContain('Nothing changed yet');
     expect(button('Discard changes').getAttribute('aria-disabled')).toBe('true');
-    expect(button('See the new plan').getAttribute('aria-disabled')).toBe('true');
+    // Quick rule 4 keeps the main action active and explains the missing change.
+    await press('See the new plan');
+    expect(fixture.nativeElement.textContent).toContain('Change a plate or add a model');
+    http.expectNone((request) => request.method === 'POST');
+  });
+
+  it('moves, skips and changes copies inline in one tap each', async () => {
+    const queue = '/api/v1/planner/queue';
+    const item = {
+      item_id: 'p1',
+      project_id: 'p1',
+      run_ids: ['r1'],
+      missing_part_ids: [],
+      reasons: [],
+      state: 'queued',
+      version: 1,
+    };
+    await answer(http, queue, [item]);
+    for (const [label, operation] of [
+      ['Next', 'next'],
+      ['+', 'increment'],
+      ['−', 'decrement'],
+      ['Skip for now', 'skip'],
+      ['Resume', 'resume'],
+    ]) {
+      await press(label);
+      const change = http.expectOne(queue + '/p1');
+      expect(change.request.method).toBe('PATCH');
+      expect(change.request.body).toEqual({ version: item.version, operation });
+      item.version++;
+      item.state = operation === 'skip' ? 'skipped' : 'queued';
+      change.flush({ ...item });
+      await settle();
+      http.match(queue).forEach((request) => request.flush([{ ...item }]));
+      http.match(EDIT).forEach((request) => request.flush(VIEW));
+      await settle();
+    }
+  });
+
+  it('shows missing deadline fields at the fields and at Set deadline', async () => {
+    await press('Last print done by: no deadline');
+    await press('Set deadline');
+    const picker = document.querySelector('app-deadline-picker')!;
+    const fields = [...picker.querySelectorAll('.err-t')].map((e) => e.textContent?.trim());
+    const reasons = [...picker.querySelectorAll('app-submit-summary button')].map((e) =>
+      e.textContent?.trim(),
+    );
+    expect(fields).toEqual(['Enter a day.', 'Enter a time.']);
+    expect(reasons).toEqual(fields);
+    http.expectNone(DRAFT);
+  });
+
+  it('adds one copy of this plate in one tap and keeps the lower bound visible', async () => {
+    await press('− copy');
+    expect(fixture.nativeElement.textContent).toContain('Keep at least one copy.');
+    http.expectNone(DRAFT);
+    await press('+ copy');
+    expect(http.expectOne(DRAFT).request.body.changes).toEqual([
+      { kind: 'copies', project_id: 'p1', plate_id: 'a', copies: 2 },
+    ]);
   });
 
   it('stores a choice in the draft at once', async () => {

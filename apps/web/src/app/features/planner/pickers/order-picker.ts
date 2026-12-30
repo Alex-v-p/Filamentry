@@ -1,6 +1,12 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 
-import { RadioField, type Choice } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  type Choice,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 
 export interface Place {
   place: number;
@@ -14,10 +20,12 @@ const NOT_PINNED = 0;
 /** The place to pin a plate to (board K26.18). Saves nothing. */
 @Component({
   selector: 'app-order-picker',
-  imports: [RadioField],
+  imports: [SubmitFeedbackDirective, SubmitSummary, RadioField],
   template: `
-    <form class="col g12" novalidate (submit)="done($event)">
+    <form class="col g12" [appSubmitFeedback]="feedback">
       <app-radio-field label="Place in the plan" [choices]="choices()" [(value)]="pick" />
+
+      <app-submit-summary [feedback]="feedback" />
 
       <div class="row g8 wrap">
         <button type="submit" class="btn pri">{{ doneText() }}</button>
@@ -54,9 +62,11 @@ export class OrderPicker {
   /** For the host's closing question. */
   readonly isChanged = computed(() => this.pick() !== (this.value() ?? NOT_PINNED));
 
-  protected done(event: Event): void {
-    event.preventDefault();
+  protected readonly feedback = new SubmitFeedback({
+    submit: () => this.done(),
+  });
 
+  private done(): void {
     const pick = this.pick();
 
     this.chosen.emit(pick === NOT_PINNED ? null : pick);

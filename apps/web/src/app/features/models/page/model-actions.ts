@@ -134,7 +134,18 @@ export class ModelActions {
   }
 
   async logPrint(model: ModelHead, origin: HTMLElement): Promise<void> {
-    await this.results.open({ use: 'log', about: { modelId: model.id } }, origin);
-    this.reload();
+    const page = this.store.data();
+    const revisionId = this.store.revisionId() && !page?.rev_missing ? page?.shown : null;
+    const outcome = await this.results.open(
+      {
+        use: 'log',
+        outsidePlan: true,
+        about: { modelId: model.id, ...(revisionId ? { revisionId } : {}) },
+      },
+      origin,
+    );
+    if (outcome.kind !== 'cancelled' && outcome.kind !== 'later') {
+      this.reload();
+    }
   }
 }

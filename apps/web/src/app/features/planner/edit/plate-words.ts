@@ -33,8 +33,8 @@ export function estimateProblem(plate: EditPlate): string | null {
 /** `"149.82 g, 6 h 12 min, without plate 2"`. An unknown total is never 0. */
 export function totalsText(totals: EditTotals): string {
   const prints = totals.plates === 1 ? '1 print' : `${totals.plates} prints`;
-  const grams = formatGrams(totals.grams) ?? 'Unknown';
-  const time = formatDuration(totals.duration_s) ?? 'Unknown';
+  const grams = totals.grams === null ? 'Unknown' : `≈${formatGrams(totals.grams)}`;
+  const time = totals.duration_s === null ? 'Unknown' : `≈${formatDuration(totals.duration_s)}`;
   const without = totals.without.length;
   const left =
     without === 0

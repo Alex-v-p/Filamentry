@@ -44,6 +44,20 @@ def plates_for_parts(
     refs = library.revision_refs(
         session, sorted({one.revision_id for plate in plates for one in plate.contents})
     )
+    needs = [
+        PartNeed(str(part.part_id), pieces_wanted(part, sets), PartKind(part.kind))
+        for part in parts
+        if part.is_included
+    ]
+    return select_copies(needs, plates, {key: ref.part_id for key, ref in refs.items()})
+
+
+def select_copies(
+    needs: Sequence[PartNeed],
+    plates: Sequence[PlateRequirement],
+    part_ids: Mapping[UUID, UUID],
+) -> dict[UUID, int]:
+    """The picker can supply the same revision lookup in one batch across models."""
     # Plates that take equally long are chosen by their ID, so the lowest number goes first.
     in_order = sorted(plates, key=number_key)
     name_of = {plate.plate_id: f"{place:04}" for place, plate in enumerate(in_order)}
@@ -51,19 +65,14 @@ def plates_for_parts(
         PlateOffer(
             plate_id=name_of[plate.plate_id],
             contents=tuple(
-                PartCopies(str(refs[one.revision_id].part_id), one.copies)
+                PartCopies(str(part_ids[one.revision_id]), one.copies)
                 for one in plate.contents
-                if one.revision_id in refs
+                if one.revision_id in part_ids
             ),
             duration_s=plate.duration_s,
             contents_known=plate.contents_known,
         )
         for plate in in_order
-    ]
-    needs = [
-        PartNeed(str(part.part_id), pieces_wanted(part, sets), PartKind(part.kind))
-        for part in parts
-        if part.is_included
     ]
     chosen = {one.plate_id: one.runs for one in choose_plates(needs, offers).runs}
 
