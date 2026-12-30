@@ -56,13 +56,31 @@ def retain(
 
 
 def current_evidence(session: Session, review: SlotReview) -> tuple[int, Provenance | None]:
-    """The recorded evidence, or its restoration by Undo of this review's move."""
+    """The current version of the same usage line, including a proven restoration."""
     try:
         usage = spools.attempt_usage(session, review.attempt_id)
     except NotFoundError:
         return review.settlement_number, None
 
     number = review.settlement_number
+    line = next(
+        (
+            line
+            for line in usage.lines
+            if line.spool_id == review.from_spool_id
+            and line.channel == review.channel
+            and line.grams == review.grams
+        ),
+        None,
+    )
+    if line is None:
+        return number, None
+
+    if line.settlement_number <= number:
+        # A slot change or its Undo can add or close another line. The ledger keeps
+        # the original settlement number on this line while its evidence is unchanged.
+        return usage.settlement_number, line.provenance
+
     moved = event(session, review.move_event_id)
 
     if moved is not None and moved.result is ActivityResult.UNDONE:
@@ -75,23 +93,9 @@ def current_evidence(session: Session, review: SlotReview) -> tuple[int, Provena
             limit=1,
         )
         if latest and latest[0].id == moved.undo.by_event_id:
-            number = usage.settlement_number
+            return usage.settlement_number, line.provenance
 
-    if usage.settlement_number != number:
-        return number, None
-
-    line = next(
-        (
-            line
-            for line in usage.lines
-            if line.spool_id == review.from_spool_id
-            and line.channel == review.channel
-            and line.grams == review.grams
-        ),
-        None,
-    )
-
-    return number, None if line is None else line.provenance
+    return number, None
 
 
 def event(session: Session, event_id: UUID | None) -> ActivityEntry | None:

@@ -188,7 +188,9 @@ describe('quick slot placement', () => {
         inputBinding('activeIsFresh', () => false),
       ],
     });
-    card.componentInstance.changeRequested.subscribe(() => openSlotDrawer(surfaces, { slot: 2 }));
+    card.componentInstance.changeRequested.subscribe(() =>
+      openSlotDrawer(TestBed.inject(Surfaces), { slot: 2 }),
+    );
     card.detectChanges();
     const title = (card.nativeElement as HTMLElement).querySelector<HTMLElement>('p.b')!;
     expect(title.textContent.trim()).toBe('Slot 2');

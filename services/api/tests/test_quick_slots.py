@@ -288,7 +288,19 @@ def test_latest_review_replaces_its_duplicate_and_undo_recovers_the_earlier_one(
     for saved in (repeated, later_start):
         undone = client.post(f"{URL}/undo/{saved['event_id']}", json={}, headers=key())
         assert undone.status_code == 200, undone.text
-    assert reviews(client) == [first]
+
+    with session_factory() as session:
+        usage = spools.attempt_usage(session, UUID(str(first["attempt_id"])))
+        version = usage.settlement_number
+
+    old_version = first["settlement_number"]
+    assert isinstance(old_version, int)
+    assert version > old_version
+    assert reviews(client) == [{**first, "settlement_number": version}]
+
+    stale = client.post(older_url, json=answer_body(first, "move"), headers=key())
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "slot_review_changed"
 
 
 def test_moving_unknown_usage_transfers_the_hold_without_booking_grams(
