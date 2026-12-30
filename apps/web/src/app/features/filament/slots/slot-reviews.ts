@@ -77,7 +77,9 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
               @if (review.provenance === null) {
                 <p>The print’s usage changed. Open the print to see what’s recorded now.</p>
               } @else {
-                <p>{{ amount(review) }} on {{ review.from_spool?.label ?? 'its original spool' }}.</p>
+                <p>
+                  {{ amount(review) }} on {{ review.from_spool?.label ?? 'its original spool' }}.
+                </p>
                 @if (review.to_spool; as spool) {
                   <p>{{ spool.label }} may have been used.</p>
                 }
@@ -125,9 +127,7 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
                 >
                   Open print
                 </button>
-                @if (
-                  review.from_spool && review.to_spool && review.provenance !== null
-                ) {
+                @if (review.from_spool && review.to_spool && review.provenance !== null) {
                   <button
                     appButton
                     type="button"

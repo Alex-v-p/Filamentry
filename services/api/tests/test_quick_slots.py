@@ -305,10 +305,17 @@ def test_moving_unknown_usage_transfers_the_hold_without_booking_grams(
         attempt_id = attempt.id
         printer_id = scene.slots_id
 
-    save_swap(client, {
-        "printer_id": str(printer_id), "slot_kind": "feeder", "channel": 1,
-        "content": "spool", "spool_id": str(new), "since": at("18:00").isoformat(),
-    })
+    save_swap(
+        client,
+        {
+            "printer_id": str(printer_id),
+            "slot_kind": "feeder",
+            "channel": 1,
+            "content": "spool",
+            "spool_id": str(new),
+            "since": at("18:00").isoformat(),
+        },
+    )
     [review] = reviews(client)
     assert review["grams"] is None
     assert review["provenance"] == "manual"

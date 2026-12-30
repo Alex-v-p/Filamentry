@@ -68,7 +68,9 @@ describe('quick slot placement', () => {
       .match('/api/v1/filament')
       .filter((request) => !request.cancelled)
       .forEach((request) =>
-        request.flush({ items: [{ spool: offered, amount: { net_g: null, certainty: 'unknown' } }] }),
+        request.flush({
+          items: [{ spool: offered, amount: { net_g: null, certainty: 'unknown' } }],
+        }),
       );
     await render();
   }
@@ -254,19 +256,31 @@ describe('quick slot placement', () => {
   it('refreshes a refused slot choice and keeps the entered time for the next tap', async () => {
     await open();
     await tap('Earlier');
-    const time = surfaces.current!.element.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    const time = surfaces.current!.element.querySelector<HTMLInputElement>(
+      'input[inputmode="numeric"]',
+    )!;
     time.value = '1800';
     time.dispatchEvent(new Event('input'));
     await render();
     await tap('put in earlier');
     const first = http.expectOne({ method: 'PUT', url: slotsUrl });
-    first.flush({
-      code: 'slot_changed',
-      detail: 'A slot changed. Choose again.',
-      context: {
-        issues: [{ code: 'slot_changed', field: 'content', kind: 'error', message: 'A slot changed. Choose again.' }],
+    first.flush(
+      {
+        code: 'slot_changed',
+        detail: 'A slot changed. Choose again.',
+        context: {
+          issues: [
+            {
+              code: 'slot_changed',
+              field: 'content',
+              kind: 'error',
+              message: 'A slot changed. Choose again.',
+            },
+          ],
+        },
       },
-    }, { status: 409, statusText: 'Conflict' });
+      { status: 409, statusText: 'Conflict' },
+    );
     await render();
     expect(surfaces.current!.element.textContent).toContain('A slot changed. Choose again.');
     const refreshed = http.expectOne({ method: 'GET', url: slotsUrl });
@@ -277,36 +291,55 @@ describe('quick slot placement', () => {
     expect(time.value).toBe('1800');
     await tap('Move Black A here and empty slot 1');
     expect(http.expectOne({ method: 'PUT', url: slotsUrl }).request.body).toMatchObject({
-      basis: 'fresh-board', since: '2026-01-15T17:00:00.000Z', spool_id: black.id, move: true,
+      basis: 'fresh-board',
+      since: '2026-01-15T17:00:00.000Z',
+      spool_id: black.id,
+      move: true,
     });
   });
 
-  it.each([true, false])('shows an honest review when the evidence is current: %s', async (current) => {
-    const other = spoolRef({ id: 'black-b', label: 'Black B' });
-    openSlotReviews(TestBed.inject(Surfaces));
-    await render();
-    http.expectOne(reviewsUrl).flush([{
-      review_id: 'review', attempt_id: 'clip', name: 'Test clip', settlement_number: 1,
-      from_spool_id: black.id, from_spool: black, to_spool_id: other.id, to_spool: other,
-      channel: 2, provenance: current ? 'manual' : null, grams: current ? null : '24',
-    }]);
-    await render();
-    const pane = surfaces.current!.element;
-    expect(pane.textContent).toContain('Open print');
-    expect(pane.textContent).not.toContain('24 g');
-    if (current) {
-      expect(pane.textContent).toContain('Grams unknown');
-      expect(pane.textContent).toContain('More');
-      await tap('Move it to Black B');
-      expect(http.expectOne(`${reviewsUrl}/review/answer`).request.body).toEqual({
-        attempt_id: 'clip', settlement_number: 1, decision: 'move', override_tokens: [],
-      });
-    } else {
-      expect(pane.textContent).toContain('The print’s usage changed.');
-      expect(pane.textContent).not.toContain('Move');
-      expect(pane.textContent).not.toContain('More');
-    }
-  });
+  it.each([true, false])(
+    'shows an honest review when the evidence is current: %s',
+    async (current) => {
+      const other = spoolRef({ id: 'black-b', label: 'Black B' });
+      openSlotReviews(TestBed.inject(Surfaces));
+      await render();
+      http.expectOne(reviewsUrl).flush([
+        {
+          review_id: 'review',
+          attempt_id: 'clip',
+          name: 'Test clip',
+          settlement_number: 1,
+          from_spool_id: black.id,
+          from_spool: black,
+          to_spool_id: other.id,
+          to_spool: other,
+          channel: 2,
+          provenance: current ? 'manual' : null,
+          grams: current ? null : '24',
+        },
+      ]);
+      await render();
+      const pane = surfaces.current!.element;
+      expect(pane.textContent).toContain('Open print');
+      expect(pane.textContent).not.toContain('24 g');
+      if (current) {
+        expect(pane.textContent).toContain('Grams unknown');
+        expect(pane.textContent).toContain('More');
+        await tap('Move it to Black B');
+        expect(http.expectOne(`${reviewsUrl}/review/answer`).request.body).toEqual({
+          attempt_id: 'clip',
+          settlement_number: 1,
+          decision: 'move',
+          override_tokens: [],
+        });
+      } else {
+        expect(pane.textContent).toContain('The print’s usage changed.');
+        expect(pane.textContent).not.toContain('Move');
+        expect(pane.textContent).not.toContain('More');
+      }
+    },
+  );
 
   it('keeps the choice after a colour warning and sends consent on a fresh key', async () => {
     await open();
