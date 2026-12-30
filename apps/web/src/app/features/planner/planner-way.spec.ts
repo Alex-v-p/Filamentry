@@ -35,6 +35,16 @@ const PLATE = {
 
 const SPOOL = { spool_id: 'black', label: 'Black C', code: 'B-06', colour_hex: '#111111' };
 
+const QUEUED = {
+  item_id: 'box',
+  project_id: 'box',
+  run_ids: ['run-1'],
+  missing_part_ids: [],
+  state: 'queued',
+  reasons: [],
+  version: 1,
+};
+
 const TOTALS = {
   plates_planned: 1,
   plates_total: 1,
@@ -173,6 +183,18 @@ class PretendServer {
 
         // As with an accepted plan of another project: the page goes to the planner.
         return { project_ids: ['box'], has_accepted_plan: true };
+      case 'POST /queue':
+        expect(request.request.body).toEqual({
+          model_id: 'guard',
+          sets: 1,
+          mode: 'reuse',
+          priority: 'normal',
+        });
+        this.isAdded = true;
+        this.showQueue = true;
+        return QUEUED;
+      case 'GET /queue':
+        return this.showQueue ? [QUEUED] : [];
       case 'GET /queue/forecast':
         return this.showQueue
           ? {
@@ -257,6 +279,7 @@ class PretendServer {
           duration_s: 7200,
         };
       case 'POST /runs/run-1/record':
+        expect(request.request.body.action).toBe('started');
         this.hasStarted = true;
 
         return { id: 'attempt-1', undo_id: 'event-2' };
@@ -476,7 +499,25 @@ describe('The way from a model to a started print', () => {
     expect(text()).toContain('Guard');
   });
 
-  it('adds, calculates, accepts, and writes down the start', async () => {
+  it('adds a checked model once and opens the queue without making a schedule', async () => {
+    await TestBed.inject(Router).navigateByUrl('/planner');
+    await answerAll();
+    await choose('Choose models');
+    document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    await settle();
+    expect(server.changes).toEqual([]);
+
+    await choose('Add 1 model');
+    expect(text()).toContain('In your queue');
+    await choose('View queue');
+
+    expect(address()).toBe('/planner/edit');
+    expect(text()).toContain('Fan guard');
+    expect(text()).toContain('Guard');
+    expect(server.changes).toEqual([`POST ${PLANNER}/queue`]);
+  });
+
+  it('adds with details, calculates, accepts, and writes down the start', async () => {
     await TestBed.inject(Router).navigateByUrl('/planner');
     await answerAll();
     await choose('Choose models');
@@ -485,7 +526,7 @@ describe('The way from a model to a started print', () => {
 
     document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
     await settle();
-    await choose('Add 1 model');
+    await choose('Add with details');
 
     expect(address()).toBe('/planner');
     expect(text()).toContain('Fan guard');

@@ -52,9 +52,6 @@ describe('AddModelsPage', () => {
     sessionStorage.clear();
     http = await setUpOrganise();
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    fixture = TestBed.createComponent(AddModelsPage);
-    document.querySelector('main')!.append(fixture.nativeElement);
-    await settle();
   });
 
   afterEach(cleanUpPage);
@@ -62,6 +59,8 @@ describe('AddModelsPage', () => {
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
   async function showList(items: ReturnType<typeof model>[]): Promise<void> {
+    fixture = TestBed.createComponent(AddModelsPage);
+    document.querySelector('main')!.append(fixture.nativeElement);
     await answer(http, LIST, {
       items,
       total: items.length,
@@ -90,12 +89,13 @@ describe('AddModelsPage', () => {
     )!;
     const taps: string[] = [];
     choose.addEventListener('click', () => taps.push('Choose models'));
+    expect(choose.getAttribute('href')).toBe('/planner/add');
     choose.click();
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledOnce();
     start.destroy();
-    fixture.nativeElement.addEventListener('click', () => taps.push('Add'));
 
     await showList([{ ...model('nas', 'Enclosure', true), plates: 12 }]);
+    fixture.nativeElement.addEventListener('click', () => taps.push('Add'));
     await press('Add 12 plates');
     expect(taps).toEqual(['Choose models', 'Add']);
     const add = http.expectOne(QUEUE);

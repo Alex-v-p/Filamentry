@@ -18,6 +18,7 @@ import {
   setUpResultForm,
   settle,
   type,
+  typeIn,
 } from './result-form-testing';
 
 setUpResultForm();
@@ -157,12 +158,12 @@ it('opens an older print at its piece count and saves only the answered part', a
   );
   const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
   expect(document.activeElement).toBe(field);
-  field.value = '3';
-  field.dispatchEvent(new Event('input'));
-  await settle();
+  await typeIn(field, '3');
   await answerPreviews();
   await press('Save change');
-  const body = saves()[0].request.body;
+  const writes = saves();
+  expect(writes).toHaveLength(1);
+  const body = writes[0].request.body;
   expect(body).toMatchObject({
     patch: true,
     corrects: 1,

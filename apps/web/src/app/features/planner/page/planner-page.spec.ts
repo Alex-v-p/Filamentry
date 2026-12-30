@@ -303,6 +303,7 @@ describe('PlannerPage', () => {
     expect(text()).toContain('NAS enclosure and Split sleeve. Nothing is reserved.');
     expect(text()).toContain('2 prints, 1 not started');
     expect(links()).toEqual([
+      '/planner/add',
       '/planner/edit',
       '/models/model-NAS%20enclosure',
       '/models/model-Split%20sleeve',

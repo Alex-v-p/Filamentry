@@ -194,6 +194,13 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
 
   const weight = () => document.querySelector<HTMLInputElement>('#weigh-weight')!;
 
+  async function openSlotPicker(): Promise<void> {
+    await go('/filament/slots/2');
+    expect(top().querySelector('input[aria-label="Find a spool or code"]')).not.toBeNull();
+    await press('More');
+    expect(top().querySelector('app-spool-picker button')).not.toBeNull();
+  }
+
   /** "Add a spool called Zebra" from the picker of the open drawer, then the whole form. */
   async function addFromPicker(): Promise<void> {
     await openAddFromPicker();
@@ -343,7 +350,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   });
 
   it('keeps the slot drawer under "Add a spool" and saves the new spool in it', async () => {
-    await go('/filament/slots/2');
+    await openSlotPicker();
 
     await addFromPicker();
     await press('Save change');
@@ -378,7 +385,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
     await go('/filament/weigh?spool=1');
     const lookUp = await addWithoutAnswer();
 
-    await go('/filament/slots/2');
+    await openSlotPicker();
     await openAddFromPicker();
     rows = [...rows, row('3', 'Black C')];
     lookUp.flush({ state: 'done', result: { id: '3', label: 'Black C', code: 'B-03' } });
@@ -439,14 +446,14 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
   });
 
   it('reads the list again after a slot was changed', async () => {
-    await go('/filament/slots/2');
+    await openSlotPicker();
     top().querySelector<HTMLElement>('app-spool-picker button')!.click();
     await settle();
     await press('Slot is empty');
     await press('Save change');
     const readsBefore = listReads;
 
-    await save(`${LIST}/slots`, {
+    const change = await save(`${LIST}/slots`, {
       changed: true,
       confirmed_prints: [],
       event_id: 'event-1',
@@ -456,6 +463,7 @@ describe('the Filament pages joined', { timeout: 20_000 }, () => {
       slot: { slot_kind: 'feeder', channel: 2 },
     });
 
+    expect(change.request.body).toMatchObject({ channel: 2, content: 'empty' });
     expect(listReads).toBeGreaterThan(readsBefore);
   });
 

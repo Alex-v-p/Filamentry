@@ -594,7 +594,9 @@ describe('LibraryPage', () => {
       'Add files',
       'Save a link',
       'Watch a folder',
+      'More',
     ]);
+    expect(start.querySelector('a[href="/add"]')?.textContent?.trim()).toBe('More');
     expect(start.compareDocumentPosition(page().querySelector('app-first-use')!)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
