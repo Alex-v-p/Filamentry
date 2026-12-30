@@ -191,22 +191,33 @@ def saved_form(session: Session, attempt: Attempt, *, editable: bool = False) ->
     lines = as_usage(attempt.usage_lines, editable=editable) if attempt.usage_confirmed else None
     if (
         lines
-        and any(not line.line_id for line in lines)
+        and any(
+            not line.line_id or (line.after_weigh_in_g is not None and not line.weigh_in_id)
+            for line in lines
+        )
         and not any(row.get("entries") for row in attempt.usage_lines)
     ):
         # Before the quick form, only the ledger knew the identity. Resolve against the
         # original allocation, while we still know the original spool.
         booked = list(spools.usage_lines(session, attempt.id, ResultPatch()))
-        for line in lines:
-            if line.line_id:
-                booked = [row for row in booked if row.line_id != line.line_id]
         identified = []
+        claimed = {line.line_id for line in lines if line.line_id}
         for line in lines:
-            if not line.line_id:
-                for i, row in enumerate(booked):
-                    if (row.spool_id, row.channel) == (line.spool_id, line.channel):
-                        line = replace(line, line_id=booked.pop(i).line_id)
-                        break
+            for i, row in enumerate(booked):
+                if (
+                    line.line_id == row.line_id
+                    if line.line_id
+                    else row.line_id not in claimed
+                    and (row.spool_id, row.channel) == (line.spool_id, line.channel)
+                ):
+                    line = replace(
+                        line,
+                        line_id=row.line_id,
+                        weigh_in_id=row.weigh_in_id,
+                        counted_at_log=row.counted_at_log,
+                    )
+                    booked.pop(i)
+                    break
             identified.append(line)
         lines = tuple(identified)
 
@@ -249,6 +260,8 @@ def as_usage(
             if line["after_weigh_in_g"] is None
             else Decimal(line["after_weigh_in_g"]),
             "part_after_unknown": line.get("part_after_unknown", False),
+            "weigh_in_id": UUID(line["weigh_in_id"]) if line.get("weigh_in_id") else None,
+            "counted_at_log": line.get("counted_at_log", False),
         }
         if editable:
             result.append(print_entries.entered({**values, "line_id": identity}))
@@ -270,6 +283,8 @@ def as_stored(lines: Sequence[UsageLine]) -> list[dict[str, Any]]:
             if line.after_weigh_in_g is None
             else format_decimal(line.after_weigh_in_g),
             "part_after_unknown": line.part_after_unknown,
+            **({"weigh_in_id": str(line.weigh_in_id)} if line.weigh_in_id else {}),
+            **({"counted_at_log": True} if line.counted_at_log else {}),
             **({"line_id": str(identity)} if (identity := getattr(line, "line_id", None)) else {}),
         }
         for line in lines

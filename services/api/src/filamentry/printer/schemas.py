@@ -194,6 +194,7 @@ class UsageLineView(BaseModel):
     after_weigh_in_g: Grams | None
     # "I don't know" what came off after the weighing during the print.
     part_after_unknown: bool = False
+    weigh_in_id: UUID | None = None
 
 
 class SuggestedLineView(BaseModel):
@@ -275,7 +276,8 @@ class UsageLineRequest(BaseModel):
     provenance: Provenance = Provenance.MANUAL
     # The answer about a weighing during the print: what came off after it, or "I don't know".
     after_weigh_in_g: Grams | None = None
-    part_after_unknown: bool = False
+    part_after_unknown: bool = Field(default_factory=bool)
+    weigh_in_id: UUID | None = None
 
 
 class ContentResultRequest(BaseModel):
@@ -331,11 +333,14 @@ class LogAttemptRequest(ResultFields):
             "contents" in self.model_fields_set and self.contents is None
         ):
             return None
-        if any(line.model_fields_set & {"add", "line_id"} for line in self.lines or ()):
+        if any(
+            line.model_fields_set & {"add", "line_id", "weigh_in_id"} for line in self.lines or ()
+        ):
             return None
         payload = self.model_dump(mode="json", exclude=new_fields)
         for line in payload["lines"] or ():
             line.pop("line_id")
+            line.pop("weigh_in_id")
             line.pop("add")
         if payload["contents"] is None:
             payload["contents"] = []

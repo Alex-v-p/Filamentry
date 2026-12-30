@@ -391,7 +391,13 @@ def _joined(
     if is_open and known_g != measured_g:
         return with_minimum(joined, known_g)
 
-    return replace(joined, grams=known_g, after_weigh_in_g=None, part_after_unknown=is_unclear)
+    return replace(
+        joined,
+        grams=known_g,
+        weigh_in_id=None,
+        after_weigh_in_g=None,
+        part_after_unknown=is_unclear,
+    )
 
 
 def _known_part(line: UsageLine) -> Decimal:

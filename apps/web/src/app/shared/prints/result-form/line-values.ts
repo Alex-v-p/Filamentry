@@ -141,7 +141,11 @@ export function lineState(
 ): LineState {
   const { server, saved } = source;
   const isOtherSpool = !isSpoolOf(server, answer);
-  const savedWeighed = isOtherSpool ? null : savedAnswer(saved);
+  const sameReading =
+    question?.weigh_in_id || saved?.weigh_in_id
+      ? question?.weigh_in_id === saved?.weigh_in_id
+      : true;
+  const savedWeighed = isOtherSpool || !sameReading ? null : savedAnswer(saved);
   const countedAfter =
     question?.counted_after && !timedAnswer && savedWeighed === null
       ? question.weighed_at
@@ -150,11 +154,12 @@ export function lineState(
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
 
   const answered =
-    question && answer.weighed?.weighedAt === question.weighed_at ? answer.weighed.answer : null;
+    question && answer.weighed?.weighedAt === weighingKey(question) ? answer.weighed.answer : null;
   // What was saved before this weighing, or about another one, answers nothing about it.
   const isOldAnswer =
     !!question &&
     savedWeighed !== null &&
+    !question.weigh_in_id &&
     (server.question?.weighed_at !== question.weighed_at ||
       !isSavedSince(source.savedAt, question.weighed_at));
   const earlierAnswer = answered ?? (isOldAnswer ? null : savedWeighed);
@@ -162,7 +167,7 @@ export function lineState(
     ? (timedAnswer ?? (question.seen_running && earlierAnswer !== 'unknown' ? 'no' : earlierAnswer))
     : null;
   const isAfterOnly = weighed === 'no';
-  const asksAfter = isAfterOnly ? question!.weighed_at : null;
+  const asksAfter = isAfterOnly ? weighingKey(question!) : null;
 
   // Old grams of the whole print count again once the answer asks for the whole print.
   const isAskedAgain = savedWeighed !== 'no' && (answered === 'yes' || answered === 'unknown');
@@ -180,7 +185,9 @@ export function lineState(
   const isFitting =
     !!answer.amount && isAboutThis(answer.amount, server, question, weighed, asksAfter);
   const isTyped = typed !== undefined && isFitting;
-  const leftOutTyped = !isFitting ? leftOutOf(answer.amount) : null;
+  const updatingWhole =
+    isAfterOnly && savedWeighed === 'no' && answer.amount?.after === null && typed !== undefined;
+  const leftOutTyped = !isFitting && !updatingWhole ? leftOutOf(answer.amount) : null;
   const leftOut = leftOutTyped ?? (isSavedLeftOut && !isTyped ? oldGrams(saved!) : null);
 
   // An estimate in place of what the owner typed or saved would look like the answer.
@@ -225,12 +232,11 @@ export function lineState(
         !parsePrintGrams(typed).problem &&
         !isOtherSpool &&
         (answer.amount.stay ?? null) === stayOf(server)),
-    retainedTotal:
-      isAfterOnly && !isUnknown
-        ? answer.amount?.after === null && typed !== undefined
-          ? parsePrintGrams(typed).value
-          : (answer.amount?.whole ?? saved?.grams ?? null)
-        : null,
+    retainedTotal: isAfterOnly
+      ? answer.amount?.after === null && typed !== undefined
+        ? parsePrintGrams(typed).value
+        : (answer.amount?.whole ?? saved?.grams ?? null)
+      : null,
     asksWeighing: !!question,
     question,
     isAfterOnly,
@@ -388,11 +394,11 @@ function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
   return toThousandths(saved.after_weigh_in_g) === 0n ? 'yes' : 'no';
 }
 
-/**
- * ASSUMPTION(saved-answer-weighing): a saved line doesn't say which weighing it answered, so any
- * weighing before the save counts as that one. With two of them, and the answered one undone, the
- * answer is taken for the other. Goes once the API sends the weighing's moment per saved line.
- */
+/** New questions use the ledger identity. Old servers exposed only a clock time. */
+export function weighingKey(question: WeighingQuestion): string {
+  return question.weigh_in_id ?? question.weighed_at;
+}
+
 function isSavedSince(savedAt: string | null, weighedAt: string): boolean {
   return savedAt !== null && Date.parse(savedAt) >= Date.parse(weighedAt);
 }
@@ -415,7 +421,7 @@ function isAboutThis(
   }
 
   // A question that came in after the typing has to be answered first.
-  return !question || weighed !== null || amount.asked === question.weighed_at;
+  return !question || weighed !== null || amount.asked === weighingKey(question);
 }
 
 /** The typed grams that stay readable under the field. */
@@ -459,23 +465,23 @@ function oldGrams(saved: UsageLineView): LeftOut | null {
 /** The line as it is saved. `source` is null for a line that the owner added. */
 export function usageLine(state: LineState, source: LineSource | null): UsageLineRequest {
   const typed = state.isUnknown ? null : parsePrintGrams(state.grams).value;
-  const line: UsageLineRequest = {
+  const line = {
     spool_id: state.spool?.spool_id ?? null,
     channel: state.channel,
     grams: typed,
     provenance: provenanceOf(state, source),
-    after_weigh_in_g: null,
-    part_after_unknown: false,
-  };
+  } as UsageLineRequest;
 
   if (!source) Object.assign(line, { add: true });
   if (state.lineId) {
     line.line_id = state.lineId;
   }
 
-  if (state.asksWeighing && state.weighed === null) {
-    line.part_after_unknown = true;
-  } else if (state.weighed === 'yes') {
+  if (state.weighed === null) return line;
+  if (state.question?.weigh_in_id) line.weigh_in_id = state.question.weigh_in_id;
+  line.part_after_unknown = false;
+  line.after_weigh_in_g = null;
+  if (state.weighed === 'yes') {
     line.after_weigh_in_g = '0';
   } else if (state.weighed === 'unknown') {
     line.part_after_unknown = true;

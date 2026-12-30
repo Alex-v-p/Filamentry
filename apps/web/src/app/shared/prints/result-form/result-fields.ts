@@ -31,7 +31,7 @@ import { shownMoment } from './print-times';
 import { PrintedField } from './printed-field';
 import type { ResultController } from './result-controller';
 import { ResultQuestion } from './result-question';
-import { formLineKeys, stayOf } from './line-values';
+import { formLineKeys, stayOf, weighingKey } from './line-values';
 import { chooseSpool } from './spool-choice';
 import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
 import { leftOutSentence, swapNote, wasteNote } from './words';
@@ -231,14 +231,14 @@ export class ResultFields implements FormChecks {
     const line = this.answerOf(entry);
     const prior = line?.amount;
     const alternate = line?.otherAmount;
-    const after = answer === 'no' ? state.question.weighed_at : null;
+    const after = answer === 'no' ? weighingKey(state.question) : null;
     // Keep independent entries for the whole and the part. A measured whole can
     // fill an empty field while the typed part stays available if No is restored.
     const restore = alternate && alternate.after === after;
     const measured =
       answer === 'yes' && state.question.first_part_g !== null && prior?.after != null;
     this.changeLine(entry, {
-      weighed: { answer, weighedAt: state.question.weighed_at },
+      weighed: { answer, weighedAt: weighingKey(state.question) },
       ...(restore || measured
         ? { amount: restore ? alternate : undefined, otherAmount: prior }
         : {}),
@@ -247,7 +247,7 @@ export class ResultFields implements FormChecks {
 
   private changeAmount(entry: LineEntry, change: { grams?: string; isUnknown: boolean }): void {
     const { state, source } = entry;
-    const asked = state.question?.weighed_at ?? null;
+    const asked = state.question ? weighingKey(state.question) : null;
     const after = state.isAfterOnly ? asked : null;
     const stay = source ? stayOf(source.server) : null;
     const before = this.answerOf(entry)?.amount;
@@ -270,7 +270,13 @@ export class ResultFields implements FormChecks {
 
     // What was typed about something else doesn't come back with "Don't know yet" either.
     const kept = before?.after === after ? before : undefined;
-    const amount = { ...kept, ...change, after, unknownAfter: undefined };
+    const amount = {
+      ...kept,
+      ...change,
+      after,
+      whole: state.retainedTotal,
+      unknownAfter: undefined,
+    };
 
     this.changeLine(entry, { amount: { ...amount, stay } });
   }

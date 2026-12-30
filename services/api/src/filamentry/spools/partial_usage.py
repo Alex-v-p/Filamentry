@@ -34,6 +34,8 @@ def as_usage(line: SettlementLine) -> UsageLine:
         provenance=Provenance(line.provenance),
         after_weigh_in_g=line.after_weigh_in_g,
         part_after_unknown=line.part_after_unknown,
+        weigh_in_id=line.weigh_in_id,
+        counted_at_log=line.counted_at_log,
         waste_missing=line.waste_missing,
         estimate_g=line.estimate_g,
         estimate_was_current=line.estimate_was_current,
@@ -75,6 +77,7 @@ def _booked(session: Session, attempt_id: UUID) -> list[UsageLine]:
     origins = {line.booking for line in active}
     from_slots = slot_line_ids(origins)
     uncertain = uncertain_line_ids(origins)
+
     return [
         replace(
             as_usage(line),
@@ -94,6 +97,7 @@ def without_estimates(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
             line,
             grams=None,
             after_weigh_in_g=None,
+            weigh_in_id=None,
             part_after_unknown=False,
             provenance=Provenance.MANUAL,
             waste_missing=False,
@@ -150,7 +154,11 @@ def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> 
 def with_minimum(line: UsageLine, known_g: Decimal | None) -> UsageLine:
     """Keep the known part, without attaching it to a different scale reading."""
     return replace(
-        line, grams=None, after_weigh_in_g=known_g or None, part_after_unknown=bool(known_g)
+        line,
+        grams=None,
+        weigh_in_id=None,
+        after_weigh_in_g=known_g or None,
+        part_after_unknown=bool(known_g),
     )
 
 
@@ -159,7 +167,13 @@ def on_other_spool(line: UsageLine, spool_id: UUID | None, *, is_unclear: bool) 
     if line.grams is None:
         return with_minimum(replace(line, spool_id=spool_id), line.after_weigh_in_g)
 
-    return replace(line, spool_id=spool_id, after_weigh_in_g=None, part_after_unknown=is_unclear)
+    return replace(
+        line,
+        spool_id=spool_id,
+        weigh_in_id=None,
+        after_weigh_in_g=None,
+        part_after_unknown=is_unclear,
+    )
 
 
 def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
@@ -171,7 +185,11 @@ def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
     # Changing the spool is not a new log. An existing unsplit total is
     # still unsplit unless this edit supplies a new answer.
     placed = (
-        on_other_spool(base, spool, is_unclear=base.part_after_unknown) if changed_spool else base
+        on_other_spool(
+            base, spool, is_unclear=base.part_after_unknown or base.after_weigh_in_g is not None
+        )
+        if changed_spool
+        else base
     )
     after, unknown = placed.after_weigh_in_g, placed.part_after_unknown
     if placed.is_at_least and grams is not None:
@@ -179,13 +197,12 @@ def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
         after, unknown = None, False
     origin = base.provenance
 
-    if "after_weigh_in_g" in fields:
-        after = edit.after_weigh_in_g
-        unknown = False
-    if "part_after_unknown" in fields:
-        unknown = edit.part_after_unknown
-        if unknown and "after_weigh_in_g" not in fields:
-            after = None
+    # Omission (including the old client's null + false) isn't an answer.
+    weighing = placed.weigh_in_id
+    if edit.after_weigh_in_g is not None or edit.part_after_unknown:
+        after, unknown, weighing = edit.after_weigh_in_g, edit.part_after_unknown, edit.weigh_in_id
+        if unknown and grams is None and base.grams is not None:
+            grams = base.grams
     if "provenance" in fields:
         origin = edit.provenance
     elif grams != base.grams or (changed_spool and origin is Provenance.MEASURED):
@@ -205,6 +222,7 @@ def edit_line(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
         grams=grams,
         provenance=origin,
         waste_missing=base.waste_missing and origin not in CONFIRMED_AMOUNTS,
+        weigh_in_id=weighing,
         after_weigh_in_g=after,
         part_after_unknown=unknown,
     )

@@ -164,12 +164,14 @@ export class QueuePanel {
       const snapshot = [this.selectedFacts.data(), this.nextFacts.data()].find(
         (one) => one?.run === row.run_id && (one?.attempt ?? null) === (row.attempt_id ?? null),
       );
-      const spools = choices?.groups.flatMap((group) => {
+      const spools = choices?.groups.map((group) => {
         const picked =
           group.choices.find((s) => s.is_chosen) ?? group.choices.find((s) => s.is_planned);
-        return picked
-          ? [{ id: picked.spool.spool_id, label: picked.spool.label, channel: group.channel }]
-          : [];
+        return {
+          id: picked?.spool.spool_id ?? '',
+          label: picked?.spool.label ?? '',
+          channel: group.channel,
+        };
       });
       const fallback = displayedSpools(
         spools?.length

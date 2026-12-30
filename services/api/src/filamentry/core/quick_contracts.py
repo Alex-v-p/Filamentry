@@ -57,6 +57,7 @@ class UsageLine(BaseModel):
     channel: Annotated[int, Field(ge=1, le=64)] | None = None
     grams: Grams | None = None
     provenance: Provenance = Field(default_factory=lambda: Provenance.MANUAL)
+    weigh_in_id: UUID | None = None
     after_weigh_in_g: Grams | None = None
     part_after_unknown: bool = Field(default_factory=bool)
 

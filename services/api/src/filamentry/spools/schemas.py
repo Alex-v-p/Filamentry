@@ -383,6 +383,7 @@ class SettledUsageLineView(_FromService):
     channel: int | None
     grams: Grams | None
     provenance: Provenance
+    weigh_in_id: UUID | None = None
     after_weigh_in_g: Grams | None
     part_after_unknown: bool
     waste_missing: bool

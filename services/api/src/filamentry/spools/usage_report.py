@@ -259,6 +259,8 @@ def _described(line: SettlementLine, numbers: dict[UUID, int]) -> SettledUsageLi
         provenance=Provenance(line.provenance),
         after_weigh_in_g=line.after_weigh_in_g,
         part_after_unknown=line.part_after_unknown,
+        weigh_in_id=line.weigh_in_id,
+        counted_at_log=line.counted_at_log,
         waste_missing=line.waste_missing,
         estimate_g=line.estimate_g,
         estimate_was_current=line.estimate_was_current,

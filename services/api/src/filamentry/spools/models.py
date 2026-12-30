@@ -13,10 +13,11 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    select,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS
@@ -450,6 +451,38 @@ class SettlementLine(IdMixin, CreatedMixin, Base):
     estimate_was_current: Mapped[bool | None]
 
     booking: Mapped[SettlementRow] = relationship(foreign_keys=[settlement_id], viewonly=True)
+
+    @property
+    def weigh_in_id(self) -> UUID | None:
+        if self.booking and (self.part_after_unknown or self.after_weigh_in_g is not None):
+            for fact in self.booking.opened_lines or ():
+                if fact.get("answered_line_id") == str(self.id):
+                    return UUID(fact["weigh_in_id"])
+            # Before IDs, a numeric split recorded its exact ledger boundary.
+            # Only a single matching reading can identify it, even after Undo.
+            if self.split_at is not None and (session := object_session(self)):
+                ids = session.scalars(
+                    select(WeighIn.id).where(
+                        WeighIn.spool_id == self.spool_id,
+                        WeighIn.place_at == self.split_at,
+                        WeighIn.created_at <= self.created_at,
+                    )
+                ).all()
+                if len(ids) == 1:
+                    return ids[0]
+        return None
+
+    @property
+    def counted_at_log(self) -> bool:
+        # A debit ordered at logging is evidence, even on a pre-identity row.
+        return bool(
+            self.booking
+            and self.booking.started_at is None
+            and self.began_at is not None
+            and self.began_at == self.booking.effective_at
+            and self.after_weigh_in_g is None
+            and not self.part_after_unknown
+        )
 
     @property
     def line_id(self) -> UUID:

@@ -24,6 +24,7 @@ RUN uv sync --locked --no-dev --no-install-project
 FROM base AS development
 RUN uv sync --locked --no-install-project
 COPY docs/handover /app/docs/handover
+COPY apps/web/src/app/shared/prints/result-form/weighing-requests.json /app/apps/web/src/app/shared/prints/result-form/
 COPY services/api ./
 RUN uv sync --locked
 CMD ["uvicorn", "filamentry.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "src"]

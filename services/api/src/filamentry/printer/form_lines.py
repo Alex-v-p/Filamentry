@@ -403,6 +403,8 @@ def _loaded_for_plate(
     }
     lines = []
 
+    # Reserve before suggesting, independently of the order of the colours.
+    reserved_stock = set(planned.values())
     assigned: set[UUID] = set()
     recent: list[UUID] | None = None
     for estimate in estimates:
@@ -410,7 +412,10 @@ def _loaded_for_plate(
         fitting = [
             one
             for spool_id, one in stock.items()
-            if spool_id in loaded and is_same_filament(one, estimate.need)
+            if spool_id in loaded
+            and spool_id not in reserved_stock
+            and spool_id not in assigned
+            and is_same_filament(one, estimate.need)
         ]
 
         if reserved in stock:
@@ -418,7 +423,13 @@ def _loaded_for_plate(
         elif suggest and len(fitting) != 1:
             if recent is None:
                 recent = _last_used(session, attempt)
-            matches = [one for one in stock.values() if is_same_filament(one, estimate.need)]
+            matches = [
+                one
+                for one in stock.values()
+                if one.spool_id not in reserved_stock
+                and one.spool_id not in assigned
+                and is_same_filament(one, estimate.need)
+            ]
             previous = [one for one in matches if one.spool_id in recent]
             fitting = previous or matches
 
@@ -484,8 +495,10 @@ def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
 # --- For the page ---------------------------------------------------------------------------------
 
 
-def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]) -> list[FormLine]:
-    questions = questions_about(session, attempt, lines)
+def as_form_lines(
+    session: Session, attempt: Attempt, lines: Sequence[DraftLine], *, is_draft: bool = False
+) -> list[FormLine]:
+    questions = questions_about(session, attempt, lines, is_draft=is_draft)
 
     return [
         FormLine(
@@ -563,13 +576,13 @@ def _question_for(
 ) -> WeighingQuestion | None:
     question = questions.get(line.stock.spool_id) if line.stock else None
     saved = line.saved
-    if question and saved and (saved.after_weigh_in_g is not None or saved.part_after_unknown):
-        return question.model_copy(update={"counted_after": False})
+    if question and saved:
+        return question.model_copy(update={"counted_after": saved.counted_at_log})
     return question
 
 
 def questions_about(
-    session: Session, attempt: Attempt, lines: Sequence[DraftLine]
+    session: Session, attempt: Attempt, lines: Sequence[DraftLine], *, is_draft: bool = False
 ) -> dict[UUID, WeighingQuestion]:
     """Per spool that was weighed before the end of the print, or maybe."""
     usage = [
@@ -589,7 +602,8 @@ def questions_about(
             None,
         )
         found[spool_id] = WeighingQuestion(
-            counted_after=filament_use.counted_now(attempt),
+            counted_after=is_draft and filament_use.counted_now(attempt),
+            weigh_in_id=moment.weigh_in_id,
             weighed_at=moment.weighed_at,
             effective_weighed_at=moment.effective_weighed_at,
             net_g=None if weighing is None else weighing.left_g,
@@ -661,7 +675,7 @@ def quick_lines(
 ) -> tuple[UsageLine, ...]:
     """The same suggestions as the sheet. A reservation is never a consumption figure."""
     lines = draft_lines(session, attempt, is_draft=is_draft)
-    questions = questions_about(session, attempt, lines)
+    questions = questions_about(session, attempt, lines, is_draft=is_draft)
     selected: list[UsageLine] = []
 
     for line in lines:
@@ -682,6 +696,8 @@ def quick_lines(
                 line.channel,
                 grams,
                 source,
+                weigh_in_id=line.saved.weigh_in_id if line.saved else None,
+                counted_at_log=bool(line.saved and line.saved.counted_at_log),
                 after_weigh_in_g=line.saved.after_weigh_in_g if line.saved else None,
                 part_after_unknown=(
                     line.saved.part_after_unknown

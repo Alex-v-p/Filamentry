@@ -40,6 +40,8 @@ def describe_settlement(session: Session, attempt_id: UUID, changed: bool) -> Se
                 provenance=Provenance(line.provenance),
                 after_weigh_in_g=line.after_weigh_in_g,
                 part_after_unknown=line.part_after_unknown,
+                weigh_in_id=line.weigh_in_id,
+                counted_at_log=line.counted_at_log,
             )
             for line in lines
         ),

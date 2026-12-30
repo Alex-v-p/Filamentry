@@ -67,6 +67,7 @@ class _BookedBefore:
     the print.
     """
 
+    weigh_in_id: UUID | None
     split_at: datetime | None
     booked_at: datetime
     joined_at: datetime | None
@@ -88,6 +89,18 @@ class Placement:
     before: Mapping[_Confirmed, _BookedBefore]
     books_again: bool = False
     provisional_starts: frozenset[UUID] = frozenset()
+
+    def previously_logged(self, usage: UsageLine) -> bool:
+        """Restore the actual debit on Undo, including snapshots predating line facts."""
+        if not self.books_again:
+            return False
+        previous = self.before.get(_confirmed(usage))
+        return bool(
+            previous
+            and previous.started_at is None
+            and previous.joined_at is not None
+            and previous.joined_at == previous.ended_at
+        )
 
     def began_at(self, spool_id: UUID) -> datetime | None:
         """When this spool joined: the start of the print, or the swap."""
@@ -137,6 +150,7 @@ class Placement:
                 code="weigh_in_during_print",
                 context={
                     "spool_id": str(spool.id),
+                    "weigh_in_id": str(reading.id),
                     "weighed_at": reading.measured_at.isoformat(),
                     "effective_weighed_at": reading.place_at.isoformat(),
                 },
@@ -185,12 +199,30 @@ class Placement:
         """
         before = self.before.get(_confirmed(usage))
 
+        if usage.weigh_in_id is not None:
+            # The total can be edited independently of the saved portion.
+            # Look up that boundary by ID even if the total no longer matches.
+            before = next(
+                (
+                    record
+                    for key, record in self.before.items()
+                    if key[0] == spool.id
+                    and record.weigh_in_id == usage.weigh_in_id
+                    and record.split_at is not None
+                ),
+                None,
+            )
+
         if self.books_again and before is not None:
             return self._as_before(before, spool)
 
         began_at = self.began_at(spool.id)
         during = self._last_during(spool.id)
 
+        if usage.weigh_in_id and (not during or during.id != usage.weigh_in_id):
+            # An inherited split stays at the original boundary even if Undo has
+            # since exposed an earlier weighing. Never move it to that weighing.
+            return self._as_before(before, spool) if before else None
         if during is not None:
             if during.relation in (WeighedWhen.AFTER_START, WeighedWhen.AFTER_END):
                 # The part before the weighing has to begin before it.
@@ -237,6 +269,40 @@ class Placement:
             return None
 
         return _Split(began_by(self.began_at(spool.id), split_at), split_at)
+
+    def answer_for(self, usage: UsageLine, previous: SettlementLine | None) -> UUID | None:
+        """Bind an answer once. Rebooking or editing the total keeps its original boundary."""
+        if (
+            usage.spool_id is None
+            or usage.is_at_least
+            or (usage.after_weigh_in_g is None and not usage.part_after_unknown)
+        ):
+            return None
+
+        if self.books_again:
+            return usage.weigh_in_id
+
+        reading = self._last_during(usage.spool_id)
+        if usage.weigh_in_id is None:
+            # Older clients sent an answer without the ID. A move or an existing
+            # uncertain allocation is not a new answer about the current reading.
+            if previous and (previous.spool_id != usage.spool_id or previous.part_after_unknown):
+                return None
+            return reading.id if reading else None
+
+        if reading and usage.weigh_in_id == reading.id:
+            return reading.id
+        if (
+            previous
+            and previous.spool_id == usage.spool_id
+            and previous.weigh_in_id == usage.weigh_in_id
+            and previous.after_weigh_in_g == usage.after_weigh_in_g
+            and previous.part_after_unknown == usage.part_after_unknown
+        ):
+            return usage.weigh_in_id
+        raise ConflictError(
+            "The weighing changed. Check the print again.", code="weigh_in_not_during_print"
+        )
 
     def _last_during(self, spool_id: UUID) -> WeighIn | None:
         """The last weigh-in during the print, also when a later one was after its end."""
@@ -314,6 +380,7 @@ def load_placement(
         readings={spool_id: counted_readings(session, spool_id) for spool_id in spool_ids},
         before={
             _confirmed(line): _BookedBefore(
+                weigh_in_id=line.weigh_in_id,
                 split_at=line.split_at,
                 booked_at=line.created_at,
                 joined_at=line.began_at,

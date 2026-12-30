@@ -99,7 +99,7 @@ def _seen_now(session: Session, attempt: Attempt, form: WaitingForm) -> SeenThen
     return SeenThen(
         spools=tuple(sorted(spools_in_slots(session, attempt.id))),
         weighed={
-            str(spool_id): weighing.weighed_at.isoformat()
+            str(spool_id): str(weighing.weigh_in_id)
             for spool_id, weighing in weighed_during(session, attempt, form.lines or ()).items()
         },
     )
@@ -116,6 +116,7 @@ def spools_in_slots(session: Session, attempt_id: UUID) -> set[str]:
 
 @dataclass(frozen=True)
 class WeighingMoment:
+    weigh_in_id: UUID
     weighed_at: datetime
     effective_weighed_at: datetime
 
@@ -140,6 +141,7 @@ def weighed_during(
         except ConflictError as refusal:
             if refusal.code == "weigh_in_during_print":
                 found[spool_id] = WeighingMoment(
+                    weigh_in_id=UUID(refusal.context["weigh_in_id"]),
                     weighed_at=datetime.fromisoformat(refusal.context["weighed_at"]),
                     effective_weighed_at=datetime.fromisoformat(
                         refusal.context["effective_weighed_at"]

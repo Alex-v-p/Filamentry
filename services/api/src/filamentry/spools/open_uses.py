@@ -43,15 +43,22 @@ def open_uses(
     # Hand logs identify spools only by an owner's choice. This also applies to
     # already stored logs. Keep actual swaps on a named line independently.
     manual = any(use.known_when_named is not None for use in reported)
-    if manual and not (
-        any(line.spool_id for line in lines)
-        if attempt.is_settled
-        else any(use.chosen_spool_id for use in reported)
+    if (
+        manual
+        and not for_measurement
+        and not (
+            any(line.spool_id for line in lines)
+            if attempt.is_settled
+            else any(use.chosen_spool_id for use in reported)
+        )
     ):
         return []
 
     if attempt.is_settled:
-        return [*_joined_later(rows, attempt, lines), *_for_unknown_spools(rows, attempt, lines)]
+        return [
+            *_joined_later(rows, attempt, lines),
+            *_for_unknown_spools(rows, attempt, lines, for_measurement=for_measurement),
+        ]
 
     if attempt.uses is None:
         return []
@@ -61,12 +68,17 @@ def open_uses(
     found = rows.filaments_of(attempt)
     certain = [spool for _, of_use in found for spool in of_use.spools]
     known = {spool.spool_id for spool in certain}
-    holder_gap = manual and _named_holder_gap(rows, attempt)
+    holder_gap = manual and _named_slot_gap(rows, attempt, None)
     possible = [
         spool
         for use, of_use in found
         if of_use.has_gap
-        and (not manual or use.slot_kind is not None or (holder_gap and use.channel is None))
+        and (
+            for_measurement
+            or not manual
+            or use.slot_kind is not None
+            or (holder_gap and use.channel is None)
+        )
         for spool in possible_spools(
             use, stretch, slots, stock, besides=known, began_at=of_use.gap_began_at
         )
@@ -76,22 +88,20 @@ def open_uses(
     return [OpenUse(spool) for spool in (*certain, *possible) if spool.spool_id not in covered]
 
 
-def _named_holder_gap(rows: PrintRows, attempt: AttemptUsage) -> bool:
-    """An unnumbered line may answer for a real gap beside a named holder spool.
-
-    In particular, applying a weighing or restoring a confirmation can leave no
-    saved form. Check the physical holder, not just the missing channel.
-    """
+def _named_slot_gap(rows: PrintRows, attempt: AttemptUsage, channel: int | None) -> bool:
+    """An explicit unknown on the same slot as a named spool can answer a real gap."""
     named = {use.chosen_spool_id for use in uses_of(attempt) if use.chosen_spool_id}
     if not named:
         return False
-    holder = certain_spools(
-        PrintUse(slot_kind=SlotKind.EXTERNAL),
+    slot = certain_spools(
+        PrintUse(
+            slot_kind=SlotKind.EXTERNAL if channel is None else SlotKind.FEEDER, channel=channel
+        ),
         stretch_of(attempt),
         rows.slots_of(attempt),
         rows.stock_for(attempt),
     )
-    return holder.has_gap and any(spool.spool_id in named for spool in holder.spools)
+    return slot.has_gap and any(spool.spool_id in named for spool in slot.spools)
 
 
 def names_its_spool(attempt: AttemptUsage, use: PrintUse) -> bool:
@@ -164,7 +174,11 @@ def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[Filament]:
 
 
 def _for_unknown_spools(
-    rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
+    rows: PrintRows,
+    attempt: AttemptUsage,
+    lines: Sequence[SettlementLine],
+    *,
+    for_measurement: bool,
 ) -> list[OpenUse]:
     """Confirmed without knowing the spool, or its slot became unknown: each that it may be stays
     held.
@@ -186,8 +200,9 @@ def _for_unknown_spools(
         if line.spool_id is None and line.grams != 0:
             if (
                 manual
+                and not for_measurement
                 and line.id not in slot_lines
-                and not (line.channel is None and _named_holder_gap(rows, attempt))
+                and not _named_slot_gap(rows, attempt, line.channel)
                 and not any(
                     place["slot_kind"] is not None
                     and place["channel"] == line.channel

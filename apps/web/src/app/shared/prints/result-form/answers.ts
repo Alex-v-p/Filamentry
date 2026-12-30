@@ -28,7 +28,7 @@ export interface AmountAnswer {
   isUnknown: boolean;
 
   /**
-   * What the amount is about: null for the whole print, or the moment of the weighing when it is
+   * What the amount is about: null for the whole print, or the ID of the weighing when it is
    * only what came off after that. It never counts for the other one.
    */
   after: string | null;
@@ -54,7 +54,7 @@ export interface LineAnswer {
   /** Null is "Unknown spool". */
   spool?: SpoolRef | null;
 
-  /** It says nothing about another weighing than the one of `weighedAt`. */
+  /** `weighedAt` identifies one weighing, including when two readings share a time. */
   weighed?: { answer: WeighedAnswer; weighedAt: string };
 
   /** Where it was given, to find the line again when the server gives other lines. */

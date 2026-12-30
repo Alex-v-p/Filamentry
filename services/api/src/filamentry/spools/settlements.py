@@ -205,6 +205,7 @@ def _fingerprint(settlement: Settlement) -> dict[str, object]:
             line.provenance.value,
             None if line.after_weigh_in_g is None else format_decimal(line.after_weigh_in_g),
             str(line.part_after_unknown),
+            *([str(line.weigh_in_id)] if line.weigh_in_id else []),
         ]
         for line in settlement.lines
     ]
@@ -278,7 +279,6 @@ def settle_now(
         spools,
         books_again=settlement.books_again,
         allow_unsplit=settlement.quick is not None,
-        count_at_log=settlement.count_at_log,
         replaced=replaced,
     )
 
@@ -332,6 +332,7 @@ def _changed_lines(
                     or (usage.line_id is None and line.line_id not in claimed)
                 )
                 and as_usage(line) == usage
+                and (usage.weigh_in_id is None or line.weigh_in_id == usage.weigh_in_id)
             ),
             None,
         )
@@ -470,7 +471,6 @@ def _add_lines(
     *,
     books_again: bool,
     allow_unsplit: bool,
-    count_at_log: bool,
     replaced: Sequence[SettlementLine],
 ) -> None:
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
@@ -492,6 +492,8 @@ def _add_lines(
         estimate_g, was_current = started_with.get(
             usage.channel, (usage.estimate_g, usage.estimate_was_current)
         )
+        previous = originals.get(usage.line_id) if usage.line_id else None
+        weighing = placement.answer_for(usage, previous)
         original = _renumbered(usage, originals)
         if original is not None:
             # Only the slot label changed. Recreate exactly the original stretches, even
@@ -506,8 +508,8 @@ def _add_lines(
                 ),
             )
         elif (
-            spool_id is not None
-            and count_at_log
+            (usage.counted_at_log or placement.previously_logged(usage))
+            and attempt.started_at is None
             and usage.grams is not None
             and not usage.part_after_unknown
             and usage.after_weigh_in_g is None
@@ -516,7 +518,9 @@ def _add_lines(
             # so an earlier swap can still bring a second spool into this print.
             logged = attempt.effective_at
             assert logged is not None  # noqa: S101 - set before booking
-            entries = (PlacedUsage(usage.grams, logged, logged),) if usage.grams else ()
+            entries = (
+                (PlacedUsage(usage.grams, logged, logged),) if spool_id and usage.grams else ()
+            )
             placed = PlacedLine(logged, None, entries)
         elif spool_id is not None:
             if (
@@ -546,6 +550,11 @@ def _add_lines(
         session.add(line)
         session.flush()
 
+        if weighing is not None:
+            numbered.opened_lines = [
+                *numbered.opened_lines,
+                {"answered_line_id": str(line.id), "weigh_in_id": str(weighing)},
+            ]
         if usage.line_id is not None:
             numbered.opened_lines = [
                 *numbered.opened_lines,

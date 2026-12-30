@@ -239,3 +239,20 @@ it('does not silently assign a new spool on a one-tap start shown as unknown', a
   expect(taps).toEqual(['Started']);
   expect(page.textContent).toContain('Started with Unknown spool.');
 });
+
+it('keeps both unassigned colours when Started precedes the draft', async () => {
+  const { http, tap, taps, preview } = await library(true, false);
+  await tap('Started');
+  http
+    .expectOne(DRAFT_FORM)
+    .flush({ ...draft, lines: [1, 2].map((channel) => ({ ...draft.lines[0], channel })) });
+  await settle();
+  await preview(log + '/preview');
+  const save = http.expectOne(record);
+  expect(save.request.body.lines).toMatchObject(
+    [1, 2].map((channel) => ({ spool_id: null, channel, grams: null })),
+  );
+  save.flush(started);
+  await settle();
+  expect(taps).toEqual(['Started']);
+});

@@ -348,6 +348,21 @@ def _confirm(
             note_replaced(session, attempt, places.replaced(form.lines))
             note_named(session, attempt, places.named_first(form.lines))
 
+    if places.is_draft and form.lines and filament_use.counted_now(attempt):
+        # This is the one moment that can create a logging-time debit. Keep
+        # its placement with that line through a delayed booking or a correction.
+        form = replace(
+            form,
+            lines=tuple(
+                replace(line, counted_at_log=True)
+                if line.grams is not None
+                and line.after_weigh_in_g is None
+                and not line.part_after_unknown
+                else line
+                for line in form.lines
+            ),
+        )
+
     if form.name is not None:
         from filamentry.core.text import visible_text
 
@@ -778,7 +793,6 @@ def _settle(
             attempt_id=attempt.id,
             planned_run_id=attempt.planned_run_id,
             times=filament_use.times_of(attempt),
-            count_at_log=filament_use.counted_now(attempt),
             lines=start_estimates.with_estimates(session, attempt, lines),
             request_key=f"{attempt.id}:{request_key}",
             corrects=form.corrects,

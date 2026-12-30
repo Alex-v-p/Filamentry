@@ -205,6 +205,8 @@ class UsageLine:
     from_slot_uncertainty: bool = field(default=False, compare=False)
     # The first booking's ID. Corrections keep it while appending new accounting rows.
     line_id: UUID | None = field(default=None, compare=False)
+    weigh_in_id: UUID | None = field(default=None, compare=False)
+    counted_at_log: bool = field(default=False, compare=False)
     # A moved holder line has no feeder number, but its source is known.
     from_holder: bool = field(default=False, compare=False)
 
@@ -333,8 +335,6 @@ class Settlement:
     quick: ResultPatch | None = None
     preview_tokens: list[str] | None = None
     usage_only: bool = False
-    # Order unanswered debits at logging without changing physical slot history.
-    count_at_log: bool = False
 
 
 class LineEffect(StrEnum):
@@ -360,6 +360,8 @@ class SettledLine:
     after_weigh_in_g: Decimal | None
     part_after_unknown: bool = False
     line_id: UUID | None = field(default=None, compare=False)
+    weigh_in_id: UUID | None = field(default=None, compare=False)
+    counted_at_log: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -549,6 +551,8 @@ class SettledUsageLine:
     estimate_g: Decimal | None = None
     estimate_was_current: bool | None = None
     line_id: UUID | None = field(default=None, compare=False)
+    weigh_in_id: UUID | None = field(default=None, compare=False)
+    counted_at_log: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)

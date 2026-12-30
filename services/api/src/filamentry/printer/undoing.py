@@ -106,6 +106,12 @@ def _preview(session: Session, step_id: UUID) -> UndoEffect:
         if now.listed_g != was.listed_g or (now.free_g != was.free_g and now.net_g == was.net_g):
             free = "unknown" if now.free_g is None else amount(now.free_g)
             words.append(f"{label} will have {amount(now.listed_g)} reserved. {free} free.")
+        if now.short_g and (now.short_g, now.short_is_at_least) != (
+            was.short_g,
+            was.short_is_at_least,
+        ):
+            minimum = "at least " if now.short_is_at_least else ""
+            words.append(f"{label} will be {minimum}{amount(now.short_g)} short.")
     return UndoEffect(None, {}, {"detail": " ".join(words)})
 
 
@@ -366,7 +372,6 @@ def _book_as_before(
                 attempt_id=attempt.id,
                 planned_run_id=attempt.planned_run_id,
                 times=filament_use.times_of(attempt),
-                count_at_log=filament_use.counted_now(attempt),
                 lines=start_estimates.with_estimates(session, attempt, lines),
                 request_key=f"{attempt.id}:booked-again:{undo_id}",
                 simulated=attempt.simulated,

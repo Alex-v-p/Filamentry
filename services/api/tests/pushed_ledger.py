@@ -14,7 +14,11 @@ def store_pushed_ledger(session: Session) -> None:
         # Installing fixture JSON isn't an edit. In particular it must not
         # advance the attempt version returned on an idempotent replay.
         lines = [
-            {key: value for key, value in line.items() if key != "line_id"}
+            {
+                key: value
+                for key, value in line.items()
+                if key not in {"line_id", "weigh_in_id", "counted_at_log"}
+            }
             for line in attempt.usage_lines
         ]
         session.execute(

@@ -229,6 +229,7 @@ export function questionInRefusal(
 ): { spoolId: string; question: WeighingQuestion } | null {
   const {
     spool_id: spoolId,
+    weigh_in_id: weighInId,
     weighed_at: weighedAt,
     effective_weighed_at: effectiveWeighedAt,
   } = problem.context;
@@ -247,6 +248,8 @@ export function questionInRefusal(
     ({ spool, question }) =>
       spool?.spool_id === spoolId &&
       !!question &&
+      (typeof weighInId !== 'string' ||
+        ('weigh_in_id' in question && question.weigh_in_id === weighInId)) &&
       Date.parse(question.weighed_at) === Date.parse(weighedAt) &&
       Date.parse(question.effective_weighed_at) === moment,
   );
@@ -260,7 +263,7 @@ export function questionInRefusal(
   return {
     spoolId,
     question: {
-      // As the facts write it: answers are kept by this text.
+      weigh_in_id: typeof weighInId === 'string' ? weighInId : null,
       weighed_at: weighedAt.replace('+00:00', 'Z'),
       effective_weighed_at: effectiveWeighedAt.replace('+00:00', 'Z'),
       net_g: null,

@@ -522,16 +522,16 @@ def test_two_blank_colours_keep_their_ids_through_a_manual_start(workshop: Works
     assert workshop.net("Black A") == 183
 
 
-@pytest.mark.parametrize("timed", [True, False])
-def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, timed: bool) -> None:
+@pytest.mark.parametrize(("timed", "unknown"), [(True, False), (False, True), (False, False)])
+def test_legacy_form_moves_one_debit_instead_of_copying_it(
+    workshop: Workshop, timed: bool, unknown: bool
+) -> None:
     from filamentry.printer.models import Attempt
 
-    # Existing untimed usage was stored with an unanswered split before this release.
+    split = {"part_after_unknown": True} if unknown else {}
     times = {"started_at": "18:01", "ended_at": "18:40"} if timed else {}
-    saved = workshop.log(
-        lines=[workshop.line("Black A", "24", part_after_unknown=not timed)], **times
-    )
-    _legacy_balance(workshop, timed, saved["id"])
+    saved = workshop.log(lines=[workshop.line("Black A", "24", **split)], **times)
+    _legacy_balance(workshop, not unknown, saved["id"])
     before = workshop.free("Black A")
     other = workshop.free("Black C")
     with workshop.factory.begin() as session:
@@ -539,7 +539,7 @@ def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, t
         record = session.get_one(Attempt, UUID(saved["id"]))
         [original] = record.usage_lines
         assert "line_id" not in original
-    _legacy_balance(workshop, timed, saved["id"])
+    _legacy_balance(workshop, not unknown, saved["id"])
     assert workshop.free("Black A") == before
     assert workshop.free("Black C") == other
     facts = workshop.form(saved["id"])
@@ -553,13 +553,13 @@ def test_legacy_form_moves_one_debit_instead_of_copying_it(workshop: Workshop, t
     # A correction is not a new log. Keep the existing unsplit hold on the
     # replacement spool unless the owner actually answers the weighing.
     assert workshop.net("Black A") == 183
-    if timed:
+    if not unknown:
         assert workshop.net("Black C") == 152
         assert not any(h.print_id == UUID(saved["id"]) for h in workshop.free("Black C").holds)
     else:
         _unsplit(workshop, "Black C", 176, saved["id"])
     assert workshop.undo(result["undo_id"]).is_success
-    _legacy_balance(workshop, timed, saved["id"])
+    _legacy_balance(workshop, not unknown, saved["id"])
     assert workshop.free("Black A") == before
     assert workshop.free("Black C") == other
 
@@ -663,26 +663,28 @@ def test_two_deliberate_channels_survive_start_and_done_without_a_form(workshop:
     assert workshop.is_held_whole("Black A")
 
 
-@pytest.mark.parametrize("timed", [True, False])
+@pytest.mark.parametrize(("timed", "unknown"), [(True, False), (False, True), (False, False)])
 def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
     workshop: Workshop,
     timed: bool,
+    unknown: bool,
 ) -> None:
     from filamentry.core.idempotency import IdempotencyRecord, fingerprint
     from filamentry.printer.schemas import LogAttemptRequest
     from tests.test_printer_results_support import ATTEMPTS, key
 
+    split = {"part_after_unknown": True} if unknown else {}
     headers = key()
     body = {
         "name": "Clip",
         "result": "good",
-        "lines": [workshop.line("Black A", "24", part_after_unknown=not timed)],
+        "lines": [workshop.line("Black A", "24", **split)],
     }
     if timed:
         body.update(started_at=at("18:01").isoformat(), ended_at=at("18:40").isoformat())
     first = workshop.client.post(ATTEMPTS, json=body, headers=headers)
     assert first.status_code == 201
-    _legacy_balance(workshop, timed, first.json()["id"])
+    _legacy_balance(workshop, not unknown, first.json()["id"])
     before = workshop.free("Black A")
     with workshop.factory.begin() as session:
         store_pushed_ledger(session)
@@ -692,30 +694,34 @@ def test_lost_legacy_log_reply_survives_upgrade_but_changed_inputs_conflict(
         original = LogAttemptRequest.model_validate(body).before_quick()
         assert original is not None
         record.fingerprint = fingerprint(original)
-    _legacy_balance(workshop, timed, first.json()["id"])
+    _legacy_balance(workshop, not unknown, first.json()["id"])
     assert workshop.free("Black A") == before
     # The pushed version had no public line ID. Serializing the old shape
     # isn't an owner edit, so keep the original version as well.
     expected = first.json()
     [line] = expected["usage_lines"]
     line["line_id"] = None
+    # The pushed version also predates the weighing ID. Its explicitly unknown
+    # split must remain unknown, with no fabricated link to a current weighing.
+    assert bool(line["weigh_in_id"]) == unknown
+    line["weigh_in_id"] = None
     replay = workshop.client.post(ATTEMPTS, json=body, headers=headers)
     assert replay.status_code == 201 and replay.json() == expected
     for change in (
         {"outside_plan": True},
-        {"lines": [workshop.line("Black A", "25", part_after_unknown=not timed)]},
+        {"lines": [workshop.line("Black A", "25", **split)]},
     ):
         assert (
             workshop.client.post(ATTEMPTS, json={**body, **change}, headers=headers).status_code
             == 409
         )
     assert workshop.free("Black A") == before
-    _legacy_balance(workshop, timed, first.json()["id"])
+    _legacy_balance(workshop, not unknown, first.json()["id"])
 
 
-def _legacy_balance(workshop: Workshop, timed: bool, attempt_id: str) -> None:
+def _legacy_balance(workshop: Workshop, deducted: bool, attempt_id: str) -> None:
     assert workshop.net("Black C") == 176
-    if timed:
+    if deducted:
         free = workshop.free("Black A")
         assert free.net_g == 159
         assert not any(h.print_id == UUID(attempt_id) for h in free.holds)

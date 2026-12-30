@@ -260,6 +260,7 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
                 line,
                 grams=None,
                 after_weigh_in_g=None,
+                weigh_in_id=None,
                 part_after_unknown=False,
                 provenance=Provenance.MANUAL,
                 waste_missing=False,

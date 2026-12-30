@@ -337,11 +337,15 @@ def test_assigning_one_line_does_not_hold_spools_for_another(workshop: Workshop)
                 )
 
 
-def test_same_colour_needs_keep_one_physical_choice_and_two_estimates(phone: Workshop) -> None:
+@pytest.mark.parametrize("reserved", [False, True])
+def test_same_colour_needs_keep_one_physical_choice_and_two_estimates(
+    phone: Workshop, reserved: bool
+) -> None:
     from tests.test_printer_results_support import key
 
     phone.model("Clip")
-    phone.swap(1, None, "12:00")
+    if not reserved:
+        phone.swap(1, None, "12:00")
     plate = phone.client.post(
         "/api/v1/imports/plates",
         json={
@@ -358,13 +362,24 @@ def test_same_colour_needs_keep_one_physical_choice_and_two_estimates(phone: Wor
     )
     assert plate.status_code == 201, plate.text
     plate_id = plate.json()["plate_id"]
-    response = phone.client.post(
-        ATTEMPTS + "/draft-form", json={"plate_id": plate_id, "result": "good"}
-    )
+    draft = {"plate_id": plate_id, "result": "good"}
+    if reserved:
+        from uuid import UUID
+
+        from tests.test_quick_scenes import queue
+        from tests.test_spools_support import hold, reserve
+
+        [run] = queue(phone)["run_ids"]
+        with phone.factory.begin() as session:
+            reserve(session, hold(phone.spools["Black A"], UUID(run), 8, "5.9", channel=2))
+        draft["planned_run_id"] = run
+    response = phone.client.post(ATTEMPTS + "/draft-form", json=draft)
     assert response.is_success, response.text
     lines = response.json()["lines"]
     keys = [(line["spool"]["spool_id"], line["channel"]) for line in lines if line["spool"]]
     assert len(keys) == len(set(keys)) == 1
+    assert lines[1 if reserved else 0]["spool"]["spool_id"] == str(phone.spools["Black A"])
+    assert lines[0 if reserved else 1]["spool"] is None
     assert [Decimal(line["estimate_g"]) for line in lines] == [Decimal("2.1"), Decimal("5.9")]
     saved = phone.log(
         plate_id=plate_id,
@@ -379,7 +394,7 @@ def test_same_colour_needs_keep_one_physical_choice_and_two_estimates(phone: Wor
         ],
     )
     assert len(saved["usage_lines"]) == 2
-    assert phone.net("Black A") == Decimal("97.9")
+    assert phone.net("Black A") == Decimal("94.1" if reserved else "97.9")
 
 
 def test_activity_previews_the_real_print_undo_without_booking_it(phone: Workshop) -> None:
@@ -420,3 +435,47 @@ def test_an_anonymous_line_is_not_evidence_for_a_swap_in_another_slot(workshop: 
     workshop.read_usage_again(UUID(saved["id"]))
     assert workshop.free("Black C") == before
     assert workshop.net("Black A") == 174
+
+
+def test_anonymous_grams_can_share_a_measured_difference(phone: Workshop) -> None:
+    from sqlalchemy import select
+
+    from filamentry.spools import service as spools
+    from filamentry.spools.models import WeighIn
+    from tests.test_spools_support import add_spool
+
+    with phone.factory.begin() as session:
+        b = phone.spools["Black B"] = add_spool(session, "Black B", 100)
+    phone.log(
+        started_at="10:00",
+        ended_at="11:00",
+        lines=[phone.line("Black A", "9"), phone.line(None, "4", channel=None)],
+    )
+    assert phone.free("Black B").free_g == 100
+    phone.log(
+        started_at="12:00", ended_at="13:00", lines=[phone.line("Black B", None, channel=None)]
+    )
+    phone.weigh("Black B", 76, "14:00")
+    with phone.factory() as session:
+        reading = session.scalars(
+            select(WeighIn).where(WeighIn.spool_id == b).order_by(WeighIn.place_at.desc())
+        ).first()
+        assert reading and spools.measured_use(session, reading.id) is None
+
+
+def test_print_undo_previews_shortage_against_unchanged_reservation(phone: Workshop) -> None:
+    from uuid import uuid4
+
+    from tests.test_spools_support import hold, reserve
+
+    saved = phone.log(lines=[phone.line("Black A", "20")])
+    corrected = phone.confirm(saved["id"], patch=True, lines=[phone.line("Black A", "5")])
+    with phone.factory.begin() as session:
+        reserve(session, hold(phone.spools["Black A"], uuid4(), 90, 80))
+    assert balance(phone) == (Decimal(95), Decimal(90), Decimal(5))
+    before = phone.everything()
+    response = phone.client.get("/api/v1/activity/" + corrected["event_id"] + "/undo")
+    assert response.is_success, response.text
+    detail = response.json()["facts"]["detail"]
+    assert "Black A goes back to 80 g" in detail and "10 g short" in detail
+    assert phone.everything() == before

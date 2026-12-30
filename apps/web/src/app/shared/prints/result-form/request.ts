@@ -154,14 +154,33 @@ export function logRequest(
     if (request.planned_run_id && seen && (seen.ids?.length || seen.spools?.length === 0)) {
       // An actionable card can also explicitly show “Spool unknown”. A
       // suggestion returned after the tap is not the spool the owner saw.
-      const ids = seen.ids?.length ? seen.ids : [''];
-      request.lines = ids.map((id, index) => ({
+      const shown = (seen.ids ?? []).map((id, index) => ({
         spool_id: id || null,
         channel: seen.channels?.[index] ?? null,
-        grams: null,
-        provenance: 'manual',
-        part_after_unknown: false,
       }));
+      // A late draft can fill in missing colours, never replace choices seen
+      // at the tap. One unknown position still describes one physical line.
+      const remaining = [...context.facts.lines];
+      for (const row of shown) {
+        const index = remaining.findIndex((line) => line.channel === row.channel);
+        if (index >= 0) remaining.splice(index, 1);
+      }
+      while (shown.length < context.facts.lines.length) {
+        const line = remaining.shift();
+        shown.push({
+          spool_id: null,
+          channel: context.facts.lines.length > 1 ? (line?.channel ?? null) : null,
+        });
+      }
+      if (!shown.length) shown.push({ spool_id: null, channel: null });
+      request.lines = shown.map(
+        (row) =>
+          ({
+            ...row,
+            grams: null,
+            provenance: 'manual',
+          }) as UsageLineRequest,
+      );
     }
   } else {
     request.result = state.result === 'running' ? null : (state.result ?? 'unknown');

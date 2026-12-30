@@ -353,10 +353,12 @@ it('round trips thousandths without grouping, including comma entry and saved ze
 it('keeps the total open around a weighing without demanding a timing decision', () => {
   const asked = source({ question: weighed });
   const state = lineState(asked, {}, 'failed');
-  expect(usageLine(state, asked)).toMatchObject({
+  // Final phone rule, “not answered: the field is absent from the request”.
+  expect(usageLine(state, asked)).toStrictEqual({
+    spool_id: 'spool-a',
+    channel: 1,
     grams: null,
-    part_after_unknown: true,
-    after_weigh_in_g: null,
+    provenance: 'manual',
   });
 });
 

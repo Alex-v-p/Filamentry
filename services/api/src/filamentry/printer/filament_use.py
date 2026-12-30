@@ -331,6 +331,8 @@ def stored_line(line: SettledLine | SettledUsageLine | UsageLine) -> dict[str, A
                 line.provenance,
                 line.after_weigh_in_g,
                 line.part_after_unknown,
+                weigh_in_id=line.weigh_in_id,
+                counted_at_log=line.counted_at_log,
                 **line_identity(getattr(line, "line_id", None)),
             )
         ]

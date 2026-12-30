@@ -38,7 +38,9 @@ _SAID = {
 
 def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> ResultFormFacts:
     """``is_draft``: a print that is being logged, of which nothing stays."""
-    lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=is_draft))
+    lines = as_form_lines(
+        session, attempt, draft_lines(session, attempt, is_draft=is_draft), is_draft=is_draft
+    )
     saved = _saved(saved_form(session, attempt, editable=True)) if is_counted(attempt) else None
     proposal = _saved(waiting_form(attempt, editable=True))
     # A manual start saves the selected channels. It is not a proposed verdict.
@@ -76,7 +78,9 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
 def draft_basis(session: Session, attempt: Attempt, lines: list[FormLine] | None = None) -> str:
     """Compare the proposed allocation and pieces, never an ephemeral ID or the clock."""
     if lines is None:
-        lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=True))
+        lines = as_form_lines(
+            session, attempt, draft_lines(session, attempt, is_draft=True), is_draft=True
+        )
 
     facts = {
         "subject": [

@@ -475,9 +475,12 @@ it('Log + Save as good counts the suggested amount after weighing in two taps', 
     r.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
   );
   await settle();
-  expect(http.expectOne(LOG).request.body.lines[0]).toMatchObject({
+  // Final phone rule, “not answered: the field is absent from the request”.
+  expect(http.expectOne(LOG).request.body.lines[0]).toStrictEqual({
+    spool_id: 'black-a',
+    channel: 1,
     grams: '4.00',
-    part_after_unknown: false,
+    provenance: 'slicer',
   });
 });
 
@@ -560,4 +563,32 @@ it('allows a typed whole total when an entered end time selects No in two taps',
     part_after_unknown: true,
     after_weigh_in_g: null,
   });
+});
+
+it('keeps the whole 12.7 g through Change, No, unknown split and Save change in four taps', async () => {
+  const saved = loggedWithAnswer.saved!;
+  await open(
+    { use: 'change', printId: 'print' },
+    {
+      ...loggedWithAnswer,
+      end: { ...loggedWithAnswer.end, earliest_at: null, is_seen: false },
+      saved: {
+        ...saved,
+        lines: [
+          { ...saved.lines[0], grams: '12.7', after_weigh_in_g: null, part_after_unknown: true },
+        ],
+      },
+    },
+    { ...byHand, started_at: null, ended_after: null },
+  );
+  radios()[1].click();
+  await settle();
+  expect(gramsField().value).toBe('');
+  await press('Clear earlier amount');
+  await answerPreviews();
+  await press('Save change');
+  await answerPreviews();
+  const [change] = saves();
+  expect(Number(change.request.body.lines[0].grams)).toBe(12.7);
+  expect(change.request.body.lines[0].part_after_unknown).toBe(true);
 });
