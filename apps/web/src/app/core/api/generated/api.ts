@@ -8520,6 +8520,13 @@ export interface components {
         AlertState: "open" | "back" | "closed";
         /** AlertSummary */
         AlertSummary: {
+            /** Actionable Count */
+            actionable_count: number;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Failures While Muted */
             failures_while_muted: number;
             /** New Count */
@@ -8607,6 +8614,8 @@ export interface components {
         AllSeenResult: {
             /** Changed */
             changed: number;
+            /** Event Id */
+            event_id?: string | null;
         };
         /**
          * AmountCertainty

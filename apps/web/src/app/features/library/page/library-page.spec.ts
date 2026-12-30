@@ -577,21 +577,39 @@ describe('LibraryPage', () => {
     );
   });
 
-  it('leads an empty library to the pages for adding', async () => {
-    const { page, list, contents } = await open('/');
+  it('keeps one-tap shortcuts above an empty library with stock', async () => {
+    const { answer, page, list, contents } = await open('/');
 
     await list([]);
     await contents(0, 0);
-    await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
+    await answer('/api/v1/filament/weigh/next', { spool: { id: 'black-a' } });
+    const start = page().querySelector('app-library-start')!;
+    const shortcuts = [...start.querySelectorAll('a, button')].map((one) =>
+      one.textContent?.trim(),
+    );
 
-    const ways = [...page().querySelectorAll('app-first-use li a')];
-
-    expect(ways.map((way) => way.getAttribute('href'))).toEqual([
-      '/add',
-      '/add/link',
-      '/folders/new',
+    expect(shortcuts).toEqual([
+      'Log a print',
+      'Weigh',
+      'Add files',
+      'Save a link',
+      'Watch a folder',
     ]);
+    expect(start.compareDocumentPosition(page().querySelector('app-first-use')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
+
+  it.each(['/?q=clip', '/?tag=brackets', '/favourites'])(
+    'bypasses the start section and its reads at %s',
+    async (url) => {
+      const { page, http } = await open(url);
+
+      expect(page().querySelector('app-library-start')).toBeNull();
+      http.expectNone('/api/v1/printer/page');
+      http.expectNone('/api/v1/planner/queue/forecast');
+    },
+  );
 
   /** The address after a step, once the page asks for its list. */
   const back = () => TestBed.inject(Location).back();

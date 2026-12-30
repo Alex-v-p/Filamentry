@@ -20,6 +20,7 @@ from filamentry.alerts.contracts import (
     AlertCategory,
     AlertKind,
     PrinterSource,
+    Severity,
 )
 from filamentry.alerts.models import Incident
 from filamentry.alerts.owner_state import state_of
@@ -127,7 +128,29 @@ def needs_the_owner() -> ColumnElement[bool]:
     )
 
 
-def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnElement[bool]]:
+def actionable(session: Session) -> ColumnElement[bool]:
+    """The same incidents count on the bell and show under To check."""
+    conditions = [
+        needs_the_owner(),
+        Incident.resolved_at.is_(None),
+        Incident.severity != Severity.INFO,
+        not_muted(session),
+    ]
+    source = sources.printer_source(session)
+
+    if source is not PrinterSource.OFF:
+        conditions.append(Incident.simulated.is_(source is PrinterSource.DEMO))
+
+    return and_(*conditions)
+
+
+def actionable_count(session: Session) -> int:
+    return session.scalar(select(func.count(Incident.id)).where(actionable(session))) or 0
+
+
+def _conditions(
+    session: Session, wanted: InboxFilter, clocks: sources.Clocks
+) -> list[ColumnElement[bool]]:
     """Every filter except the kinds, which the counts per kind must not narrow by."""
     conditions: list[ColumnElement[bool]] = []
 
@@ -150,7 +173,7 @@ def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnEleme
         conditions.append(Incident.handled_at.is_(None))
 
     if wanted.to_look_at:
-        conditions.append(needs_the_owner())
+        conditions.append(actionable(session))
 
     for word in wanted.text.split():
         conditions.append(
@@ -175,7 +198,7 @@ def list_incidents(
 ) -> tuple[list[Incident], int]:
     """Newest first, each by its own clock. A muted kind shows only when the owner asks for it."""
     clocks = sources.clocks(session)
-    conditions = _conditions(wanted, clocks)
+    conditions = _conditions(session, wanted, clocks)
 
     if wanted.kinds:
         conditions.append(Incident.category.in_(mutes.muted_categories(set(wanted.kinds))))
@@ -198,7 +221,7 @@ def kind_counts(session: Session, wanted: InboxFilter) -> dict[AlertKind, int]:
     """How many alerts each kind would give with the other filters as they are."""
     rows = session.execute(
         select(Incident.category, func.count(Incident.id))
-        .where(*_conditions(wanted, sources.clocks(session)))
+        .where(*_conditions(session, wanted, sources.clocks(session)))
         .group_by(Incident.category)
     )
     counts = dict.fromkeys(AlertKind, 0)
@@ -210,7 +233,7 @@ def kind_counts(session: Session, wanted: InboxFilter) -> dict[AlertKind, int]:
 
 
 def _counts_on_the_bell(session: Session) -> ColumnElement[bool]:
-    """New, and not of the demo while the owner's own printer is the source."""
+    """Unread history leaves demo alerts out while the owner's printer is the source."""
     is_new = Incident.handled_at.is_(None)
 
     if sources.printer_source(session) is PrinterSource.CC2:
@@ -220,7 +243,7 @@ def _counts_on_the_bell(session: Session) -> ColumnElement[bool]:
 
 
 def new_count(session: Session) -> int:
-    """The number on the bell."""
+    """Unread history count retained for existing clients."""
     return (
         session.scalar(
             select(func.count(Incident.id)).where(_counts_on_the_bell(session), not_muted(session))
@@ -287,6 +310,14 @@ def set_seen(
 
 
 def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
+    """Mark the snapshot as seen and return how many alerts changed."""
+    changed, _ = mark_all_seen_with_event(session, actor, as_of=as_of)
+    return changed
+
+
+def mark_all_seen_with_event(
+    session: Session, actor: Actor, *, as_of: datetime
+) -> tuple[int, UUID | None]:
     """Only what was already new when the owner's page was read; muted kinds are left alone."""
     # A page cannot have held what had not happened yet.
     as_of = min(as_of, utc_now())
@@ -308,10 +339,9 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
 
     session.flush()
 
-    if changed:
-        history.all_seen(session, actor, changed, before)
+    event_id = history.all_seen(session, actor, changed, before) if changed else None
 
-    return len(changed)
+    return len(changed), event_id
 
 
 @dataclass(frozen=True)

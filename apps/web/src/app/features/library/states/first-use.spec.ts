@@ -1,57 +1,30 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { libraryLinks } from '../data/library-links';
+import { DemoData } from '../../settings/demo/demo-data';
 import { FirstUse } from './first-use';
 
-describe('the library before the first model', () => {
-  // Only the links that these tests change: others are worked out and can't be set.
-  const { addModel, saveLink, watchFolder } = libraryLinks;
-  const links = { addModel, saveLink, watchFolder };
-
-  beforeEach(() => {
-    Object.assign(libraryLinks, { addModel: null, saveLink: null, watchFolder: null });
-  });
-
-  afterEach(() => {
-    Object.assign(libraryLinks, links);
-  });
-
-  async function open(): Promise<HTMLElement> {
+describe('the empty Library', () => {
+  it('shows an empty state while the quick actions live above it', async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: DemoData,
+          useValue: { demo: signal(null), read: async () => null, isBusy: signal(false) },
+        },
+      ],
     });
-
     const fixture = TestBed.createComponent(FirstUse);
-
     await fixture.whenStable();
 
-    return fixture.nativeElement;
-  }
-
-  it('offers nothing to press while no page to start on exists', async () => {
-    const page = await open();
-
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('No models yet');
     expect(page.querySelectorAll('a, button')).toHaveLength(0);
-  });
-
-  it('shows a way to start as soon as its page exists', async () => {
-    libraryLinks.addModel = '/add';
-
-    const page = await open();
-    const ways = [...page.querySelectorAll('a')].map((link) => link.getAttribute('href'));
-
-    expect(ways).toEqual(['/add']);
-  });
-
-  it('leads to the pages for files, a link and a folder', async () => {
-    Object.assign(libraryLinks, links);
-
-    const page = await open();
-    const ways = [...page.querySelectorAll('a')].map((link) => link.getAttribute('href'));
-
-    expect(ways).toEqual(['/add', '/add/link', '/folders/new']);
   });
 });

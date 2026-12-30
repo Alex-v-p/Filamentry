@@ -19,9 +19,11 @@ import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { urlFilters } from '../../../core/data/url-filters';
 import { localDay } from '../../../core/format/instant';
+import { AlertSnapshotMarks } from '../../../core/shell/alert-snapshot-marks';
 import { Connection } from '../../../core/shell/connection';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import { ALERT_COUNT } from '../../../core/shell/shell-sources';
+import { Button } from '../../../shared/ui/button/button';
 import {
   EmptyState,
   LoadContent,
@@ -63,6 +65,7 @@ const REFRESH_MS = 30_000;
   selector: 'app-inbox-page',
   imports: [
     AlertRow,
+    Button,
     EmptyState,
     Icon,
     LargeAlert,
@@ -83,24 +86,25 @@ const REFRESH_MS = 30_000;
         <h1 class="t1" tabindex="-1" [class.sr]="isPhone()">Alerts</h1>
 
         @if (list()?.to_look_at_count; as count) {
-          <p class="m">
-            {{ count }} to look at. Each problem is listed once, even when it’s seen again.
-          </p>
+          <p class="m">{{ count }} to check</p>
         }
       </div>
 
-      @if (isNormal()) {
+      @if (isNormal() && list()) {
         <span class="row g8 wrap">
-          @if (list()?.new_count === 0) {
-            <span class="s m" id="all-seen">You have seen them all.</span>
+          @if (offline() || list()?.new_count === 0) {
+            <span class="s m" id="inbox-seen-reason">
+              {{ offline() ? 'Needs a connection' : 'You have seen them all.' }}
+            </span>
           }
 
           <button
-            type="button"
-            class="btn"
-            [attr.aria-disabled]="offline() || list()?.new_count === 0 || null"
-            [attr.aria-describedby]="list()?.new_count === 0 ? 'all-seen' : null"
-            (click)="markAllSeen($event)"
+            appButton
+            class="min-h-11"
+            [saving]="marks.saving()"
+            [unavailable]="offline() || list()?.new_count === 0"
+            reasonId="inbox-seen-reason"
+            (click)="markAllSeen($any($event.currentTarget))"
           >
             Mark all as seen
           </button>
@@ -138,7 +142,7 @@ const REFRESH_MS = 30_000;
           </button>
 
           <button type="button" [attr.aria-pressed]="view().look" (click)="look(true)">
-            To look at {{ list()?.to_look_at_count }}
+            To check {{ list()?.to_look_at_count }}
           </button>
         </div>
 
@@ -308,6 +312,8 @@ export class InboxPage {
   private readonly api = inject(ApiClient);
 
   private readonly actions = inject(AlertActions);
+
+  protected readonly marks = inject(AlertSnapshotMarks);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -575,11 +581,11 @@ export class InboxPage {
     });
   }
 
-  protected markAllSeen(event: Event): void {
-    const onScreen = this.list()?.items.filter((row) => row.is_new) ?? [];
+  protected markAllSeen(origin: HTMLElement): void {
+    const asOf = this.list()?.as_of;
 
-    if (!this.offline()) {
-      this.actions.mark(onScreen, true, event.currentTarget as HTMLElement);
+    if (asOf) {
+      this.marks.mark(asOf, origin, () => this.inbox.reload());
     }
   }
 

@@ -4,6 +4,12 @@
   }
 
   <div class="min-w-0 flex-1" [class.pb-[120px]]="selection.selecting()">
+    @if (isWholeLibrary() && !address.questionRunId()) {
+      <app-library-start />
+
+      <app-import-progress [isWholeLibrary]="true" />
+    }
+
     @if (viewport.isPhone() && !isFirstUse()) {
       <app-shell-search-field class="mb-3" />
     }
@@ -78,11 +84,7 @@
 
       <app-lost-filters />
 
-      @if (showsStrip()) {
-        <app-phone-printer-bar class="mb-4" />
-      }
-
-      @if (showsImports()) {
+      @if (showsImports() && (!isWholeLibrary() || address.questionRunId())) {
         <app-import-progress [isWholeLibrary]="isWholeLibrary()" />
       }
 

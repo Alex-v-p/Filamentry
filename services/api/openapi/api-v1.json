@@ -2658,6 +2658,15 @@
       },
       "AlertSummary": {
         "properties": {
+          "actionable_count": {
+            "title": "Actionable Count",
+            "type": "integer"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
           "failures_while_muted": {
             "title": "Failures While Muted",
             "type": "integer"
@@ -2669,7 +2678,9 @@
         },
         "required": [
           "new_count",
-          "failures_while_muted"
+          "failures_while_muted",
+          "actionable_count",
+          "as_of"
         ],
         "title": "AlertSummary",
         "type": "object"
@@ -2862,6 +2873,18 @@
           "changed": {
             "title": "Changed",
             "type": "integer"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
           }
         },
         "required": [

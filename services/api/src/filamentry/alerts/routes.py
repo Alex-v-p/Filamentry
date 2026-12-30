@@ -80,8 +80,13 @@ def list_alerts(
 
 @router.get("/summary", response_model=AlertSummary)
 def get_alert_summary(session: SessionDep) -> AlertSummary:
+    grouping.wait_for_uncommitted_alerts(session)
+    as_of = utc_now()
+
     return AlertSummary(
         new_count=inbox.new_count(session),
+        actionable_count=inbox.actionable_count(session),
+        as_of=as_of,
         failures_while_muted=inbox.failures_while_muted(session),
     )
 
@@ -124,19 +129,21 @@ def set_alert_kind(
     return _choice_page(session)
 
 
-@router.post("/seen", response_model=AllSeenResult)
+@router.post("/seen", response_model=AllSeenResult, response_model_exclude_none=True)
 def mark_all_alerts_seen(
     session: SessionDep, actor: OwnerDep, request: AllSeenRequest, key: IdempotencyKey
 ) -> AllSeenResult:
+    def operation() -> AllSeenResult:
+        changed, event_id = inbox.mark_all_seen_with_event(session, actor, as_of=request.as_of)
+        return AllSeenResult(changed=changed, event_id=event_id)
+
     return run_once(
         session,
         scope="alerts.all_seen",
         key=key,
         request=request,
         result_type=AllSeenResult,
-        operation=lambda: AllSeenResult(
-            changed=inbox.mark_all_seen(session, actor, as_of=request.as_of)
-        ),
+        operation=operation,
     )
 
 

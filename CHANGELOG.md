@@ -8,6 +8,10 @@ First version in progress. The library, filament, the live printer page, activit
 - Change sets, skip a build, resume it or undo a queue change in What to print.
 - Print next reuses matching work. Undo keeps later copies and reservations safe.
 - Queue changes carry through to draft quantities. Plate previews count the selected alternatives.
+- The Library shows printer status, the next plate, and shortcuts for prints, spools and files.
+- The alerts bell counts items to check. A question mark shows when the count fails to load.
+- Mark all as seen covers the displayed snapshot across pages and offers Undo. Alerts waiting to be shown stay unread.
+- Library keeps the running print actions visible when a printer alert comes in.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

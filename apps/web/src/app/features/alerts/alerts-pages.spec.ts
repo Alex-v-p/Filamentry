@@ -11,6 +11,7 @@ import { Clock } from '../../core/format/clock';
 import { forgetKeptSaves } from '../../core/saves/save-testing';
 import { PRINTER_STATUS_SOURCE } from '../../core/shell/shell-sources';
 import { alertsRoutes } from './alerts.routes';
+import { AlertActions } from './data/alert-actions';
 import type { InboxDetail, InboxPage, InboxRow, Watched } from './data/alert-types';
 
 const INBOX = '/api/v1/inbox';
@@ -88,7 +89,7 @@ const review = (changes: Partial<InboxDetail> = {}) =>
     ...changes,
   }) as InboxDetail;
 
-const MARKS = '/api/v1/alerts/marks';
+const SEEN = '/api/v1/alerts/seen';
 const ANSWER = '/api/v1/alerts/strands/answer';
 
 function recordingClocks() {
@@ -154,7 +155,7 @@ describe('the Alerts pages', () => {
     return { answer, page, button, harness, http };
   }
 
-  it('shows the groups of the normal view and marks all with their periods', async () => {
+  it('shows the groups of the normal view and marks all as of the page snapshot', async () => {
     const { answer, page, button } = await open('/alerts');
     const open_ = row({
       id: 'finish',
@@ -175,19 +176,9 @@ describe('the Alerts pages', () => {
 
     button('Mark all as seen')!.click();
 
-    const sent = await answer('/api/v1/alerts/marks', {
-      changed: 2,
-      left_alone: [],
-      event_id: 'event',
-    });
+    const sent = await answer(SEEN, { changed: 2 });
 
-    expect(sent.body).toEqual({
-      items: [
-        { id: 'finish', periods: 2 },
-        { id: 'camera', periods: 2 },
-      ],
-      seen: true,
-    });
+    expect(sent.body).toEqual({ as_of: '2026-01-15T17:31:00Z' });
   });
 
   it('asks what the address says', async () => {
@@ -257,33 +248,77 @@ describe('the Alerts pages', () => {
     expect(page().querySelector('time')?.textContent).toBe('Thu 15 Jan 2026, 18:16');
   });
 
-  it('marks only the alerts that are on screen as seen', async () => {
+  it('marks all 27 alerts in one tap from a 24-row page and keeps focus', async () => {
     const { answer, button, http } = await open('/alerts');
+    const page = inbox(
+      Array.from({ length: 24 }, (_, index) => row({ id: `alert-${index}` })),
+      { new_count: 27 },
+    );
 
-    await answer(INBOX, inbox([row()], { new_count: 3 }));
+    await answer(INBOX, page);
     await answer(WATCHED, watched);
-    button('Mark all as seen')!.click();
+    const mark = button('Mark all as seen')!;
+    mark.focus();
+    mark.click();
 
-    const sent = await answer(MARKS, { changed: 1, left_alone: [], event_id: 'event' });
+    const sent = await answer(SEEN, { changed: 27 });
 
-    expect(sent.body).toEqual({ items: [{ id: 'camera', periods: 2 }], seen: true });
-    // Nothing was read to widen what is marked.
+    expect(sent.body).toEqual({ as_of: page.as_of });
+    expect(document.activeElement).toBe(mark);
     expect(http.match((one) => one.url === INBOX && one.params.get('limit') === '200')).toEqual([]);
   });
 
-  it('undoes a marking by its entry in the history', async () => {
-    const { answer, button } = await open('/alerts');
+  it('marks the old cutoff until the waiting alert is revealed', async () => {
+    const { answer, button, harness } = await open('/alerts');
+    const old = inbox([row()]);
+    const arrival = row({ id: 'later', group: 'also' });
+    const newCutoff = '2026-01-15T17:32:00Z';
+    const previousScroll = window.scrollY;
+    Object.defineProperty(window, 'scrollY', { value: 120, configurable: true });
+
+    try {
+      await answer(INBOX, old);
+      await answer(WATCHED, watched);
+      TestBed.inject(AlertActions).changed();
+      harness.detectChanges();
+
+      await answer(INBOX, inbox([arrival, row()], { as_of: newCutoff }));
+      expect(button('1 new alert')).toBeDefined();
+
+      button('Mark all as seen')!.click();
+      const firstMark = await answer(SEEN, { changed: 1 });
+      expect(firstMark.body).toEqual({ as_of: old.as_of });
+
+      await answer(INBOX, inbox([arrival, row({ is_new: false })], { as_of: newCutoff }));
+      button('1 new alert')!.click();
+      harness.detectChanges();
+
+      button('Mark all as seen')!.click();
+      const secondMark = await answer(SEEN, { changed: 1 });
+      expect(secondMark.body).toEqual({ as_of: newCutoff });
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: previousScroll, configurable: true });
+    }
+  });
+
+  it('undoes a snapshot mark from its toast', async () => {
+    const { answer, button, harness } = await open('/alerts');
 
     await answer(INBOX, inbox([row()]));
     await answer(WATCHED, watched);
     button('Mark all as seen')!.click();
-    await answer(MARKS, { changed: 1, left_alone: [], event_id: 'entry' });
-    await vi.waitFor(() => expect(anyButton('Undo')).toBeDefined());
+    await answer(SEEN, { changed: 1, event_id: 'seen-snapshot' });
+
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(anyButton('Undo')).toBeDefined();
+    });
     anyButton('Undo')!.click();
 
-    const sent = await answer('/api/v1/activity/entry/undo', { event_id: 'undone' });
-
-    expect(sent.method).toBe('POST');
+    const undone = await answer('/api/v1/activity/seen-snapshot/undo', {
+      event_id: 'undo-snapshot',
+    });
+    expect(undone.method).toBe('POST');
   });
 
   it('shows the buttons again without taking the old answer back, and offers Undo', async () => {

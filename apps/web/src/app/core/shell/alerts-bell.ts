@@ -4,9 +4,9 @@ import { RouterLink } from '@angular/router';
 import { Icon } from '../../shared/ui/icon/icon';
 import { PhoneForm } from '../../shared/ui/surface/phone-form';
 import { Tooltip } from '../../shared/ui/surface/tooltip';
-import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
+import { ALERT_COUNT, ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
 
-/** The bell with the number of alerts that are not handled yet (board P15.8). */
+/** The bell with alerts that need attention. */
 @Component({
   selector: 'app-alerts-bell',
   imports: [Icon, RouterLink, Tooltip],
@@ -14,7 +14,7 @@ import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
     @if (popover) {
       <button
         type="button"
-        class="btn quiet icon relative"
+        class="btn quiet icon relative min-h-11 min-w-11"
         aria-haspopup="dialog"
         [appTooltip]="tooltip()"
         [attr.aria-label]="label()"
@@ -28,7 +28,7 @@ import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
       </button>
     } @else {
       <a
-        class="btn quiet icon relative"
+        class="btn quiet icon relative min-h-11 min-w-11"
         routerLink="/alerts"
         [appTooltip]="tooltip()"
         [attr.aria-label]="label()"
@@ -44,7 +44,7 @@ import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
   host: { class: 'inline-flex' },
 })
 export class AlertsBell {
-  /** `null` while no number was ever received: then "?". */
+  /** `null` while the actionable count is still unknown. */
   readonly count = input.required<number | null>();
 
   readonly mutedFailures = input(0);
@@ -59,7 +59,11 @@ export class AlertsBell {
     'absolute top-1 right-1 h-[18px] min-w-[18px] rounded-full bg-ink px-[3px] ' +
     'text-center text-xs leading-[18px] text-ground';
 
-  protected readonly badge = computed(() => alertBadge(this.count()));
+  private readonly alertCount = inject(ALERT_COUNT);
+
+  protected readonly badge = computed(() =>
+    alertBadge(this.count(), this.alertCount.failed?.() === false),
+  );
 
   protected readonly tooltip = computed(() => alertsTooltip(this.count(), this.mutedFailures()));
 
@@ -83,9 +87,9 @@ export class AlertsBell {
   }
 }
 
-export function alertBadge(count: number | null): string | null {
+export function alertBadge(count: number | null, loading = false): string | null {
   if (count === null) {
-    return '?';
+    return loading ? null : '?';
   }
 
   if (count === 0) {
@@ -103,13 +107,12 @@ export function alertsLabel(count: number | null, mutedFailures: number): string
   const muted = mutedFailuresText(mutedFailures);
 
   if (count === 0) {
-    return muted ? `Alerts, ${muted}` : 'Alerts, none new';
+    return muted ? `Alerts, ${muted}` : 'Alerts, none to check';
   }
 
-  return muted ? `Alerts, ${count} new, ${muted}` : `Alerts, ${count} new`;
+  return muted ? `Alerts, ${count} to check, ${muted}` : `Alerts, ${count} to check`;
 }
 
-/** An unknown number needs saying: a "?" alone explains nothing. */
 export function alertsTooltip(count: number | null, mutedFailures: number): string {
   if (count === null) {
     return alertsLabel(count, mutedFailures);

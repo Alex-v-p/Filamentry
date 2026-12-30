@@ -91,7 +91,8 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
     muted = mutes.muted_kinds(session)
     period = _period(wanted, clocks)
     matching = true() if wanted.matching is None else Incident.id.in_(wanted.matching)
-    to_look_at = inbox.needs_the_owner() if wanted.to_look_at else true()
+    actionable = inbox.actionable(session)
+    to_look_at = actionable if wanted.to_look_at else true()
 
     # A muted kind shows only when the owner asks for it.
     not_muted = Incident.category.not_in(mutes.muted_categories(muted))
@@ -101,6 +102,7 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
         else not_muted
     )
     conditions = [period, matching, of_kinds, to_look_at]
+    # The full inbox keeps its history order. To check narrows those rows before grouping.
     large_id = _large_one(session, conditions, clocks) if wanted.is_grouped else None
     order = inbox.smallest_age_first(clocks)
 
@@ -127,7 +129,7 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
         total=_count(session, *conditions),
         kind_counts=_kind_counts(session, period, matching, to_look_at),
         muted_kinds=frozenset(muted),
-        to_look_at_count=_count(session, period, matching, of_kinds, inbox.needs_the_owner()),
+        to_look_at_count=_count(session, period, matching, of_kinds, actionable),
         all_count=_count(session, period, matching, of_kinds),
         new_count=inbox.new_count(session),
         failures_while_muted=inbox.failures_while_muted(session),
@@ -195,7 +197,7 @@ def _records(
     stretches = telling.stretches_of(session, incidents)
     kept = pictures.pictures_of(session, ids)
     to_look_at = set(
-        session.scalars(select(Incident.id).where(Incident.id.in_(ids), inbox.needs_the_owner()))
+        session.scalars(select(Incident.id).where(Incident.id.in_(ids), inbox.actionable(session)))
     )
     real_clock_printers = set(
         session.scalars(select(PrinterLook.printer_id).where(PrinterLook.recorded_at.is_(None)))
