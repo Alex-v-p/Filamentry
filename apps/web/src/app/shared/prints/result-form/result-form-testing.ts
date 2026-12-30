@@ -236,6 +236,11 @@ export async function typeIn(field: HTMLInputElement, value: string): Promise<vo
 }
 
 export function button(label: string): HTMLButtonElement {
+  // F3 still addresses the original name. Detailed tests use the current primary action.
+  if (label === 'Confirm print' || label === 'Primary action') {
+    return element.querySelectorAll<HTMLButtonElement>('[data-result-save]')[0];
+  }
+
   return [...element.querySelectorAll('button')].find((one) =>
     one.textContent?.trim().startsWith(label),
   )!;

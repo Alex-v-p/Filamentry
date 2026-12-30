@@ -1,6 +1,6 @@
 /**
  * The spool list of a line (J15.6): the spools of the print's kind, "I don't know which spool" at
- * the end, and a spool that is on a line already unavailable.
+ * the end, and repeated spools allowed on distinct channels.
  *
  * Built here on the shared pick list: D4's spool field has neither of the last two yet.
  */
@@ -29,9 +29,6 @@ export interface SpoolChoiceOptions {
   retry: () => void;
 
   isDemoPrint: boolean;
-
-  /** Spools that are on a line of this print. */
-  taken: readonly string[];
 
   chosen: string | null;
 }
@@ -79,10 +76,6 @@ function listState(options: SpoolChoiceOptions): PickListState<string> {
     value: row.spool.id,
     text: `${row.spool.label} ${row.spool.code ?? ''}`.trim(),
     detail: detailOf(row),
-    unavailable:
-      options.taken.includes(row.spool.id) && row.spool.id !== options.chosen
-        ? 'Already on this print.'
-        : undefined,
     picture: { kind: 'dot', colour: row.spool.colour_hex },
   }));
   const unknown: PickOption<string> = {
@@ -101,7 +94,7 @@ function listState(options: SpoolChoiceOptions): PickListState<string> {
 function detailOf(row: SpoolRow): string {
   const left = formatGramsAmount(row.amount.net_g) ? `, ${onSpoolText(row.amount)} left` : '';
 
-  return `${row.spool.material}${left}`;
+  return `${row.spool.material ?? 'Material unknown'}${left}`;
 }
 
 function refOf({ spool }: SpoolRow): SpoolRef {

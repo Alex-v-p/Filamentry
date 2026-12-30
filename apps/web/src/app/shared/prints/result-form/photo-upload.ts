@@ -32,7 +32,9 @@ export function createPhotoUpload(owner: PhotoOwner) {
   const problem = signal<string | null>(null);
 
   /** Uploaded and not attached to a print yet. */
+  const failed = signal<File | null>(null);
   let loosePhotoId: string | null = null;
+  let generation = 0;
   let isClosed = false;
 
   // Also the photo of a form that was opened again. "Discard changes" empties the answers.
@@ -44,7 +46,7 @@ export function createPhotoUpload(owner: PhotoOwner) {
     }
   });
 
-  async function send(file: File): Promise<boolean> {
+  async function send(file: File, current: number): Promise<boolean> {
     const body = new FormData();
 
     body.append('photo', file);
@@ -55,7 +57,7 @@ export function createPhotoUpload(owner: PhotoOwner) {
         api.post('/api/v1/printer/uploads/print-photos', { body, idempotencyKey: randomId() }),
       );
 
-      if (isClosed || !owner.canTake()) {
+      if (isClosed || current !== generation || !owner.canTake()) {
         discard(id);
         return false;
       }
@@ -65,7 +67,10 @@ export function createPhotoUpload(owner: PhotoOwner) {
 
       return true;
     } catch (error) {
-      problem.set(ApiProblem.from(error).detail);
+      if (current === generation) {
+        failed.set(file);
+        problem.set(ApiProblem.from(error).detail);
+      }
 
       return false;
     }
@@ -97,20 +102,38 @@ export function createPhotoUpload(owner: PhotoOwner) {
     /** Resolves to false when an upload that is under way fails. */
     finished: (): Promise<boolean> => running() ?? Promise.resolve(true),
 
+    failed: failed.asReadonly(),
+
     add(file: File): void {
+      if (running() || !owner.canTake()) {
+        return;
+      }
+      failed.set(null);
       problem.set(photoProblem(file));
 
       if (problem() !== null) {
         return;
       }
 
-      const upload = send(file);
+      const upload = send(file, generation);
 
       running.set(upload);
-      void upload.finally(() => running.set(null));
+      void upload.finally(() => {
+        if (running() === upload) {
+          running.set(null);
+        }
+      });
+    },
+
+    clearFailure(): void {
+      problem.set(null);
+      failed.set(null);
     },
 
     remove(): void {
+      // Discarding an upload must also ignore any late reply, even after another pick.
+      generation++;
+      running.set(null);
       const photo = owner.photo();
 
       if (photo?.kind === 'upload') {

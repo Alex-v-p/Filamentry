@@ -210,7 +210,7 @@ def _record(session: Session, attempt: Attempt) -> _Record:
 
     return _Record(
         attempt=attempt,
-        form=saved_form(session, attempt),
+        form=saved_form(session, attempt, editable=True),
         match=matching.active_match(session, attempt.id),
         run_id=attempt.planned_run_id,
         times=MergedRecord(attempt.started_at, ended_at),
@@ -236,6 +236,8 @@ def _absorb(session: Session, survivor: Attempt, absorbed: Attempt) -> None:
         survivor.ended_by = absorbed.ended_by
         survivor.elapsed_s = None
 
+    survivor.outside_plan = survivor.outside_plan or absorbed.outside_plan
+    survivor.logged_model_id = survivor.logged_model_id or absorbed.logged_model_id
     survivor.notes = survivor.notes or absorbed.notes
     survivor.label = survivor.label or absorbed.label
 
@@ -308,6 +310,9 @@ def _link(session: Session, survivor: Attempt, kept: _Record, not_kept: _Record)
 
 def _link_plan(session: Session, survivor: Attempt, kept: _Record, not_kept: _Record) -> None:
     """The planned print of the plate that it has now. The other plate opens again."""
+    if survivor.outside_plan:
+        return
+
     run_id = next(
         (
             one.run_id

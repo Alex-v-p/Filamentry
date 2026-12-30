@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.quick_contracts import UndoRef
 from filamentry.core.signals import Reading, SignalState
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
@@ -15,6 +16,7 @@ from filamentry.printer import (
     form_lines,
     matching,
     pieces,
+    print_entries,
     print_list,
     results,
     same_print,
@@ -31,7 +33,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     PrinterStatus,
 )
-from filamentry.printer.models import Attempt, AttemptContentRow, Printer
+from filamentry.printer.models import Attempt, AttemptContentRow, Printer, UndoStep
 from filamentry.printer.schemas import (
     AttemptView,
     CameraView,
@@ -43,6 +45,7 @@ from filamentry.printer.schemas import (
     SuggestedLineView,
     UsageLineView,
 )
+from filamentry.printer.undo_steps import UndoKind, current_step
 
 _SIGNAL_CAPABILITIES = {
     "status": Capability.TELEMETRY,
@@ -191,10 +194,25 @@ def _model_id(
         if ref := revisions.get(row.revision_id):
             return ref.model_id
 
-    if contents or attempt.plate_id is None:
+    if contents:
         return None
+    if attempt.plate_id is None:
+        return attempt.logged_model_id
 
     return models_of_plates.get(attempt.plate_id, (None, None))[0]
+
+
+def attempt_view(session: Session, attempt: Attempt, undo_id: UUID | None = None) -> AttemptView:
+    """The typed reference belongs to the print. Only a new action has an undo_id receipt."""
+    [view] = attempt_views(session, [attempt])
+    step = session.get(UndoStep, undo_id) if undo_id else current_step(session, attempt)
+    view.undo_id = undo_id
+    if step and not step.undone_at:
+        kind = UndoKind(step.kind)
+        view.undo = UndoRef(kind="batch" if kind is UndoKind.ACCEPTED else "printer", id=step.id)
+        view.event_id = step.event_id
+
+    return view
 
 
 def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
@@ -250,6 +268,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 plate_id=attempt.plate_id,
                 model_id=_model_id(contents[attempt.id], revisions, attempt, models_of_plates),
                 planned_run_id=attempt.planned_run_id,
+                outside_plan=attempt.outside_plan and attempt.planned_run_id is None,
                 started_at=attempt.started_at,
                 ended_after=None if end_seen else attempt.ended_after,
                 ended_by=form_facts.end_view(attempt).ended_by,
@@ -272,7 +291,10 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 usage_confirmed=attempt.usage_confirmed,
                 settlement_complete=attempt.settlement_complete,
                 settlement_number=attempt.settlement_number,
-                usage_lines=[UsageLineView.model_validate(line) for line in attempt.usage_lines],
+                usage_lines=[
+                    UsageLineView.model_validate(line)
+                    for line in print_entries.editable(attempt.usage_lines)
+                ],
                 history_grams=attempt.history_grams,
                 suggested_lines=[
                     SuggestedLineView.model_validate(line)

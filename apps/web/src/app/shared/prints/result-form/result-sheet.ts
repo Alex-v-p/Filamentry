@@ -25,7 +25,6 @@ import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { randomId } from '../../../core/api/random-id';
 import { formatTime } from '../../../core/format/instant';
-import { NEVER_ARRIVED, STILL_HERE, TRY_AGAIN_STILL_HERE } from '../../../core/saves/save-rules';
 import { WeighPanel } from '../../../features/filament/weigh/weigh-panel';
 import { Button } from '../../ui/button/button';
 import {
@@ -43,8 +42,9 @@ import {
   Surfaces,
   UnsavedChanges,
 } from '../../ui/surface';
+import type { Choice } from './answers';
 import type { LogAttemptRequest } from './api-types';
-import type { FormContext, LineEntry } from './form-state';
+import { formState, type FormContext, type LineEntry } from './form-state';
 import { confirmDiscarding } from './leave-dialog';
 import { draftRequest } from './request';
 import { ResultController, createResultController } from './result-controller';
@@ -52,18 +52,6 @@ import { ResultFields } from './result-fields';
 import type { ResultFormHost, ResultFormOutcome, ResultSheetInput } from './result-form-types';
 import { Merged, SamePrintQuestion } from './same-print-question';
 import { effectSentences } from './words';
-
-const SAVE_TITLES = {
-  confirm: 'Your result isn’t saved',
-  log: 'The print isn’t saved',
-  change: 'Your changes aren’t saved',
-} as const;
-
-const MAIN_LABELS = {
-  confirm: 'Confirm print',
-  log: 'Save print',
-  change: 'Save changes',
-} as const;
 
 interface MergeQuestion {
   sentence: string;
@@ -109,6 +97,7 @@ export class ResultSheet implements OnInit {
   readonly factsProblem = input<string | null>(null);
 
   readonly outcome = output<ResultFormOutcome>();
+  readonly editing = output<void>();
 
   /** The facts changed, such as after a weighing: read them again. */
   readonly reload = output<void>();
@@ -133,6 +122,9 @@ export class ResultSheet implements OnInit {
 
   private readonly weighPanel = viewChild(WeighPanel);
 
+  // Switching to Started asks for a fresh draft. Submit once that draft arrives.
+  private readonly requestedStart = signal<string | null>(null);
+
   protected readonly controller = signal<ResultController | null>(null);
 
   protected readonly log = new SubmitFeedback({
@@ -140,15 +132,20 @@ export class ResultSheet implements OnInit {
     rows: () => ({
       lines: this.controller()!
         .state()
-        .lines.map((line) => line.state.key),
+        .lines.map((line) => line.state.lineId ?? line.state.key),
     }),
     noAnswer: () => this.controller()?.form.noAnswer() ?? false,
     checkAgain: () => this.controller()!.form.checkAgain(),
     problem: () => this.controller()?.form.problem() ?? null,
     review: () => this.reload.emit(),
     revision: () => this.controller()?.answers(),
-    submit: async () => {
-      await this.controller()!.save();
+    unchanged: () => {
+      const current = this.controller();
+      return current?.input.use === 'change' && !current.form.changed();
+    },
+    finish: () => this.outcome.emit({ kind: 'cancelled' }),
+    submit: async (tokens) => {
+      await this.controller()!.save(tokens);
     },
   });
 
@@ -164,6 +161,7 @@ export class ResultSheet implements OnInit {
 
     if (controller && problems) {
       add('name', problems.name);
+      add('kept', problems.kept);
       add('result', problems.result);
       add('contents', problems.parts);
       for (const which of ['started', 'ended'] as const) {
@@ -172,8 +170,8 @@ export class ResultSheet implements OnInit {
       }
 
       for (const { state } of controller.state().lines) {
-        add(`lines.${state.key}.weighing`, problems.weighing[state.key]);
-        add(`lines.${state.key}.grams`, problems.lines[state.key]);
+        add(`lines.${state.lineId ?? state.key}.weighing`, problems.weighing[state.key]);
+        add(`lines.${state.lineId ?? state.key}.grams`, problems.lines[state.key]);
       }
 
       if (controller.state().shown.photo) {
@@ -215,22 +213,47 @@ export class ResultSheet implements OnInit {
 
     const { initialAction, focus } = controller.input as ResultSheetInput;
     if (initialAction && !controller.form.changed()) {
-      controller.answer((answers) => ({
-        ...answers,
-        result: initialAction === 'started' ? 'running' : initialAction,
-      }));
+      controller.chooseResult(initialAction === 'started' ? 'running' : initialAction);
     }
 
     this.controller.set(controller);
-    this.followRefusals(controller);
-    this.followDraft(controller);
-
-    if (controller.input.use === 'log') {
+    if (this.host() === 'panel') {
       effect(() => {
-        const problem = controller.form.problem();
-        untracked(() => this.log.follow(problem));
+        if (
+          controller.form.changed() ||
+          controller.isBusy() ||
+          controller.form.noAnswer() ||
+          controller.photo.isUploading() ||
+          controller.photo.failed() ||
+          this.weighing() !== undefined
+        ) {
+          untracked(() => this.editing.emit());
+        }
       });
     }
+    this.followRefusals(controller);
+    this.followDraft(controller);
+    effect(() => {
+      const requested = this.requestedStart();
+      if (!requested) {
+        return;
+      }
+
+      if (requested !== JSON.stringify(controller.answers()) || this.factsState() === 'failed') {
+        this.requestedStart.set(null);
+        return;
+      }
+      const draft = draftRequest(controller.input, controller.answers());
+      if (JSON.stringify(this.context().draft) === JSON.stringify(draft)) {
+        this.requestedStart.set(null);
+        untracked(() => void this.log.submit());
+      }
+    });
+
+    effect(() => {
+      const problem = controller.form.problem();
+      untracked(() => this.log.follow(problem));
+    });
 
     if (focus) {
       const targets = {
@@ -240,7 +263,8 @@ export class ResultSheet implements OnInit {
         spool: '[data-change-spool]',
       };
 
-      this.focusAfterDrawing(targets[focus]);
+      const line = (controller.input as ResultSheetInput & { focusLine?: number }).focusLine;
+      this.focusAfterDrawing(targets[focus], line);
     } else if (this.startAt()) {
       this.focusFirstOpenLine(controller);
     }
@@ -280,7 +304,12 @@ export class ResultSheet implements OnInit {
     const controller = this.controller()!;
 
     if (controller.input.use === 'log') {
-      return 'For a print that Filamentry didn’t see. Only the name is required.';
+      return 'Leave anything you don’t know blank.';
+    }
+
+    const attempt = this.context().attempt;
+    if (attempt?.state === 'running' && attempt.origin === 'observed') {
+      return 'The printer still reports printing. Your result will wait for review.';
     }
 
     const { end } = this.context().facts;
@@ -331,18 +360,84 @@ export class ResultSheet implements OnInit {
   });
 
   protected readonly mainLabel = computed(() => {
-    const { input, form } = this.controller()!;
-
-    if (input.use === 'log' && form.noAnswer()) {
+    const controller = this.controller()!;
+    if (controller.form.noAnswer()) {
       return 'Check again';
     }
-
     if (this.overSpool()) {
-      return input.use === 'log' ? 'Do it anyway' : 'Save anyway';
+      return 'Do it anyway';
+    }
+    if (controller.input.use === 'change') {
+      return 'Save change';
     }
 
-    return MAIN_LABELS[input.use];
+    return this.actionLabel(controller.state().result ?? 'unknown');
   });
+
+  protected actionLabel(choice: Choice): string {
+    const controller = this.controller()!;
+    if (choice === 'running') {
+      return 'Started';
+    }
+    if (choice === 'unknown') {
+      return 'Save with result open';
+    }
+    if (choice === 'partly_good') {
+      return 'Save as partly good';
+    }
+    if (choice === 'cancelled') {
+      return 'Save as cancelled';
+    }
+    if (controller.input.use === 'log') {
+      return choice === 'good' ? 'Save as good' : 'Save failure';
+    }
+
+    const answers = controller.answers();
+    const state = formState(controller.context(), { ...answers, result: choice });
+    const [line] = state.lines;
+    const label = choice === 'good' ? 'Confirm good' : 'Confirm failed';
+    if (state.lines.length !== 1 || line.state.isAfterOnly) {
+      return label;
+    }
+
+    const mark = line.state.isSlicerValue ? '≈' : '';
+    const amount = line.state.grams;
+    return label + ' · ' + (amount ? mark + amount + ' g' : 'grams unknown');
+  }
+
+  protected readonly otherActions = computed(() => {
+    const controller = this.controller()!;
+    if (
+      controller.input.use === 'change' ||
+      controller.isLocked() ||
+      controller.form.noAnswer() ||
+      this.overSpool()
+    ) {
+      return [];
+    }
+    const selected = controller.state().result ?? 'unknown';
+    const choices: Choice[] = ['good', 'failed', 'unknown'];
+    return choices.filter((choice) => choice !== selected);
+  });
+
+  protected async choose(choice: Choice): Promise<void> {
+    const controller = this.controller()!;
+    if (controller.isLocked() || this.log.busy()) {
+      return;
+    }
+    if (choice === 'running' && !(await this.canRecordStart(controller))) {
+      return;
+    }
+    controller.chooseResult(choice);
+    if (
+      controller.input.use === 'log' &&
+      (choice === 'running' || this.context().draft?.status === 'started')
+    ) {
+      this.requestedStart.set(JSON.stringify(controller.answers()));
+      return;
+    }
+    await this.log.submit();
+  }
 
   /** Only a ring while the lines of the log are read again. */
   protected readonly busyText = computed(() => {
@@ -365,42 +460,68 @@ export class ResultSheet implements OnInit {
     return input.use === 'confirm' ? 'Later' : 'Cancel';
   });
 
-  protected readonly saveNote = computed(() => {
-    const { form, input } = this.controller()!;
-
-    if (form.noAnswer()) {
-      return {
-        tone: 'warn',
-        icon: 'nolink',
-        title: 'No answer. It may have worked.',
-        text: 'Filamentry looks it up as soon as the server answers. Trying again can’t save it twice.',
-      } as const;
+  private async canRecordStart(controller: ResultController): Promise<boolean> {
+    const answers = controller.answers();
+    const dropped: string[] = [];
+    if (
+      answers.kept?.length ||
+      [...Object.values(answers.lines), ...answers.added].some(
+        (line) => line.amount?.grams?.trim() || line.weighed,
+      )
+    ) {
+      dropped.push('grams');
+    }
+    if (answers.photo || controller.photo.isUploading() || controller.photo.failed()) {
+      dropped.push('photo');
+    }
+    if (answers.ended?.day || answers.ended?.time || answers.ended?.isUnreadable) {
+      dropped.push('end time');
+    }
+    if (
+      Object.values(answers.parts).some(
+        (part) => part.typed !== undefined || part.fit !== undefined || part.good != null,
+      )
+    ) {
+      dropped.push('piece counts or fit');
+    }
+    if (!dropped.length) {
+      return true;
     }
 
-    const problem = form.problem();
-
-    if (!problem) {
-      return null;
+    const discard = await confirmDiscarding(
+      this.surfaces,
+      'Recording a start will discard your ' + dropped.join(', ') + '.',
+      this.element.querySelector<HTMLElement>('[data-result-save]')!,
+      'Record the start without these details?',
+      'Discard and record start',
+    );
+    if (!discard || controller.isLocked()) {
+      return false;
     }
-
-    const text =
-      problem.code === NEVER_ARRIVED
-        ? `Something went wrong. ${TRY_AGAIN_STILL_HERE}`
-        : `${problem.detail} ${STILL_HERE}`;
-
-    return { tone: 'bad', icon: 'warn', title: SAVE_TITLES[input.use], text } as const;
-  });
+    controller.photo.remove();
+    controller.photo.clearFailure();
+    controller.answer((current) => ({
+      ...current,
+      ended: undefined,
+      parts: {},
+      kept: [],
+      lines: Object.fromEntries(
+        Object.entries(current.lines).map(([key, line]) => [
+          key,
+          { ...line, amount: undefined, weighed: undefined },
+        ]),
+      ),
+      added: current.added.map((line) => ({ ...line, amount: undefined, weighed: undefined })),
+    }));
+    return true;
+  }
 
   protected async save(): Promise<void> {
-    if (this.controller()!.input.use === 'log') {
-      return this.log.submit();
+    const controller = this.controller()!;
+    if (controller.state().result === 'running' && !(await this.canRecordStart(controller))) {
+      return;
     }
-
-    const result = await this.controller()!.save();
-
-    if (result === 'mistakes') {
-      this.focusAfterDrawing('[aria-invalid="true"], app-error-text');
-    }
+    await this.log.submit();
   }
 
   /** "Later" and "Cancel". In a drawer its frame asks first when something was typed. */
@@ -551,10 +672,10 @@ export class ResultSheet implements OnInit {
     );
   }
 
-  private focusAfterDrawing(selector: string): void {
+  private focusAfterDrawing(selector: string, index = 0): void {
     afterNextRender(
       () => {
-        const found = this.element.querySelector<HTMLElement>(selector);
+        const found = this.element.querySelectorAll<HTMLElement>(selector)[index];
         const field = found?.matches('app-error-text')
           ? found.closest('.field, app-filament-line')?.querySelector<HTMLElement>('input, button')
           : found;
@@ -575,9 +696,5 @@ function isOpenLine({ state }: LineEntry): boolean {
 
 /** The control that finishes the line. */
 function whatIsOpen({ state }: LineEntry): string {
-  if (state.isUnknown) {
-    return '[data-unknown]';
-  }
-
   return state.grams !== '' && state.spool === null ? '[data-change-spool]' : '[data-grams]';
 }

@@ -49,9 +49,7 @@ _HASH_CHUNK_BYTES = 1024 * 1024
 def view_of(session: SessionDep, attempt_id: UUID, undo_id: UUID | None = None) -> AttemptView:
     session.flush()
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
-    [view] = views.attempt_views(session, [attempt])
-
-    return view.model_copy(update={"undo_id": undo_id})
+    return views.attempt_view(session, attempt, undo_id)
 
 
 @router.get("/attempts", response_model=Page[AttemptView])
@@ -244,6 +242,7 @@ def confirm_attempt(
     reference = run_once(
         session,
         scope=f"printer.confirm:{attempt_id}",
+        partial=request.patch,
         key=key,
         request=request,
         result_type=AttemptReference,

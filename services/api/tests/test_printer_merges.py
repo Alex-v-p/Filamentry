@@ -357,6 +357,22 @@ def test_route_23_undo_of_a_merge_gives_both_back(workshop: Workshop) -> None:
     assert workshop.to_confirm() == {logged: "same_print"}
 
 
+def test_restored_confirmation_can_still_be_undone_once(workshop: Workshop) -> None:
+    observed = workshop.observed("Test clip", started="19:00", ended="19:30")
+    saved = workshop.confirm(observed, lines=[workshop.line("Black A", "6")])
+    logged = log_clip(workshop)
+    merged = workshop.merge(observed, logged, keep_result=logged)
+
+    assert workshop.undo(merged["undo_id"]).is_success
+    restored = workshop.get(observed)
+    assert restored["settlement_number"] != saved["settlement_number"]
+    assert restored["usage_lines"] == saved["usage_lines"]
+    assert restored["undo"]["id"] == saved["undo_id"]
+    assert workshop.undo(saved["undo_id"]).is_success
+    assert workshop.net("Black A") == 183
+    assert workshop.undo(saved["undo_id"]).json()["code"] == "already_undone"
+
+
 def without_numbers(attempt: dict[str, object]) -> dict[str, object]:
     """An undo is a new version, and its usage a new settlement."""
     return {

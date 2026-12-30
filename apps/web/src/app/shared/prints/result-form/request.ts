@@ -21,13 +21,38 @@ export function confirmRequest(
   const attempt = context.attempt!;
   const result = state.result === 'running' ? null : state.result;
   const request: ConfirmRequest = {
+    patch: true,
+    override_tokens: [],
     version: attempt.version,
     basis: context.facts.basis,
-    result,
+    result: result ?? 'unknown',
     lines: linesOf(state),
-    contents: contentsOf(state),
+    contents: contentsOf(state, result === attempt.owner_result ? answers : undefined),
     not_used: [],
   };
+
+  // A note or fit edit must not rebook existing lines or adopt a new estimate.
+  const dropsEstimate =
+    result !== attempt.owner_result &&
+    result !== 'good' &&
+    context.facts.saved?.lines.some(
+      (line) => line.grams != null && !['manual', 'measured'].includes(line.provenance),
+    );
+  if (
+    (attempt.usage_confirmed ||
+      (context.input.use === 'change' && result === attempt.owner_result)) &&
+    !answers.added.length &&
+    !Object.keys(answers.lines).length &&
+    !answers.started &&
+    !answers.ended &&
+    !dropsEstimate
+  ) {
+    delete request.lines;
+  }
+
+  if (!Object.keys(answers.parts).length && attempt.owner_result === result) {
+    delete request.contents;
+  }
 
   // Left out means unchanged.
   if (answers.note !== undefined) {
@@ -63,11 +88,14 @@ export function draftRequest(input: ResultFormInput, answers: Answers): LogAttem
 
   return {
     name: null,
+    model_id: printed?.modelId ?? null,
+    outside_plan: input.outsidePlan ?? !plannedRunOf(input, printed),
     plate_id: printed?.plateId ?? null,
     revision_id: printed?.plateId ? null : (printed?.revisionId ?? null),
     planned_run_id: plannedRunOf(input, printed),
     copies: 1,
     imported: false,
+    override_tokens: [],
     started_at: momentInstant(started),
     ended_at: isStillPrinting ? null : momentInstant(ended),
     contents: [],
@@ -84,10 +112,14 @@ export function logRequest(
   const isStillPrinting = state.result === 'running';
   const request: LogAttemptRequest = {
     name: printed?.name.trim() || null,
+    model_id: printed?.modelId ?? null,
+    outside_plan: context.input.outsidePlan ?? !plannedRunOf(context.input, printed),
+    basis: context.facts.basis,
     plate_id: printed?.plateId ?? null,
     revision_id: printed?.plateId ? null : (printed?.revisionId ?? null),
     copies: 1,
     imported: false,
+    override_tokens: [],
     started_at: instantOf(context, answers, 'started'),
     ended_at: isStillPrinting ? null : instantOf(context, answers, 'ended'),
     lines: linesOf(state),
@@ -102,7 +134,7 @@ export function logRequest(
   if (isStillPrinting) {
     request.status = 'started';
   } else {
-    request.result = state.result === 'running' ? null : state.result;
+    request.result = state.result === 'running' ? null : (state.result ?? 'unknown');
 
     if (answers.photo) {
       request.photo = photoChoice(answers.photo);
@@ -118,7 +150,7 @@ export function logRequest(
  * it is: a print from before the plan is none.
  */
 function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined): string | null {
-  if (input.use !== 'log') {
+  if (input.use !== 'log' || input.outsidePlan) {
     return null;
   }
 
@@ -128,32 +160,27 @@ function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined)
 }
 
 function linesOf(state: FormState): UsageLineRequest[] {
-  const lines = state.lines.map(({ state: line, source }) => {
+  return state.lines.map(({ state: line, source }) => {
     const request = usageLine(line, source);
 
     // While it prints only the spool is known.
     return state.shown.spoolOnly ? { ...request, grams: null } : request;
   });
-
-  return lines.filter((line, index) => !isSaidBefore(line, lines.slice(0, index)));
 }
 
-/**
- * The server takes a spool and slot once. Two colours whose spool and grams are both unknown say
- * the same thing, so they go as one line; with grams nothing is left out.
- */
-function isSaidBefore(line: UsageLineRequest, earlier: readonly UsageLineRequest[]): boolean {
-  const saysNothing = (one: UsageLineRequest) => one.spool_id === null && one.grams === null;
-
-  return (
-    saysNothing(line) && earlier.some((one) => saysNothing(one) && one.channel === line.channel)
-  );
-}
-
-function contentsOf(state: FormState): ContentResultRequest[] {
-  return state.parts.flatMap(({ line, good, fit, showsFit }) => {
-    if (good === null) {
+function contentsOf(state: FormState, patch?: Answers): ContentResultRequest[] {
+  return state.parts.flatMap<ContentResultRequest>(({ line, good, fit, showsFit }) => {
+    const change = patch?.parts[line.revision_id];
+    if (patch && !change) {
       return [];
+    }
+    if (change?.fit !== undefined && change.good === undefined) {
+      return [{ revision_id: line.revision_id, fit: change.fit }];
+    }
+    if (good === null) {
+      return change?.good === null
+        ? [{ revision_id: line.revision_id, good: null, failed: null }]
+        : [];
     }
 
     const asks = state.shown.parts ? showsFit : line.asks_fit && good > 0 && state.shown.fit;

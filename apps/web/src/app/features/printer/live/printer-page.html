@@ -1,3 +1,31 @@
+<app-manual-prints (changed)="data.reload()" />
+
+@if (saved(); as receipt) {
+  <section class="panel row g8 wrap p-4">
+    <a class="link" [routerLink]="links.print(receipt.print.id)">{{ receipt.name }}</a>
+    @for (amount of receipt.amounts; track $index) {
+      <button
+        type="button"
+        class="btn min-h-11"
+        data-saved-grams
+        (click)="changeGrams(receipt.print.id, $index, $event)"
+      >
+        {{ amount }} · Change
+      </button>
+    }
+    @if (receipt.print.undo_id; as undoId) {
+      <button
+        type="button"
+        class="btn min-h-11"
+        data-saved-undo
+        (click)="messages.undo(receipt.name, undoId)"
+      >
+        Undo
+      </button>
+    }
+  </section>
+}
+
 @if (!page()) {
   @if (data.problem()) {
     <div class="col g8">
@@ -34,6 +62,7 @@
       </p>
     </div>
 
+    <a class="btn min-h-11" [routerLink]="links.log">Log a print</a>
     <div class="row g24 wrap max-lg:hidden">
       @if (statusAge(); as age) {
         <app-status
@@ -150,7 +179,12 @@
       }
 
       @if (page()!.next_in_plan; as next) {
-        <app-next-in-plan [print]="next" [isBedInUse]="isEnded()" [nowMs]="data.nowMs()" />
+        <app-next-in-plan
+          (changed)="data.reload()"
+          [print]="next"
+          [isBedInUse]="isEnded()"
+          [nowMs]="data.nowMs()"
+        />
       }
     </div>
 
@@ -167,7 +201,11 @@
       }
 
       @if (endedPrint(); as print) {
-        <app-ended-print-place [print]="print" />
+        <app-ended-print-place
+          [print]="print"
+          (editing)="editing.set(print)"
+          (changed)="finished($event)"
+        />
       }
 
       @if (page()!.headline; as print) {

@@ -211,10 +211,13 @@ def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
         AttemptContentRow.revision_id.in_(names)
     )
     of_plates = select(Attempt.id).where(Attempt.plate_id.in_(plate_ids), ~_HAS_CONTENTS)
+    of_model_only = select(Attempt.id).where(
+        Attempt.logged_model_id == model_id, Attempt.plate_id.is_(None), ~_HAS_CONTENTS
+    )
     rows = session.scalars(
         select(Attempt)
         .where(
-            Attempt.id.in_(of_revisions.union_all(of_plates)),
+            Attempt.id.in_(of_revisions.union_all(of_plates, of_model_only)),
             Attempt.merged_into_id.is_(None),
             Attempt.removed_at.is_(None),
         )

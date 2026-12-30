@@ -41,7 +41,7 @@ const LIST = {
   releases: [],
 };
 
-async function show(answer = LIST) {
+async function show(answer: object = LIST) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -65,9 +65,9 @@ function press(root: Element, name: string): void {
   [...root.querySelectorAll('button')].find((one) => one.textContent.includes(name))!.click();
 }
 
-describe('prints to confirm', () => {
-  afterEach(() => cleanUpPage());
+afterEach(() => cleanUpPage());
 
+describe('prints to confirm', () => {
   it('shows the grams only with where they come from', async () => {
     const { element } = await show();
 
@@ -126,4 +126,24 @@ describe('prints to confirm', () => {
     expect(document.querySelector('app-ask-dialog')).toBeNull();
     http.expectNone('/api/v1/printer/attempts/accept-estimates');
   });
+});
+
+it('shows what Confirm good will use even when a part rules out bulk acceptance', async () => {
+  const { element } = await show({
+    ...LIST,
+    with_estimate: [],
+    needs_number: [
+      {
+        ...WAITING,
+        reason: 'part_not_recognised',
+        lines: [{ ...WAITING.lines[0], suggested_g: null, estimate_g: '24' }],
+      },
+    ],
+  });
+  const row = element.querySelector('[data-row]')!;
+  expect(row.textContent).toContain('≈24 g');
+  expect(row.textContent).toContain('Estimated by the slicer');
+  expect(row.textContent).toContain('A part isn’t recognised');
+  expect(row.textContent).toContain('Confirm good');
+  expect(element.textContent).not.toContain('Accept all estimates');
 });

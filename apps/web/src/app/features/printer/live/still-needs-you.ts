@@ -12,8 +12,8 @@ import { printName } from './words';
   imports: [Icon, RouterLink],
   host: { class: 'block' },
   template: `
-    <a class="note warn" [routerLink]="link()">
-      <app-icon name="warn" />
+    <a class="note min-h-11" [class.warn]="!stockOnly()" [routerLink]="link()">
+      <app-icon [name]="stockOnly() ? 'info' : 'warn'" />
 
       <span class="grow">
         <b>{{ heading() }}</b>
@@ -32,12 +32,20 @@ export class StillNeedsYou {
 
   private readonly only = computed(() => this.page().needs_you_print);
 
+  protected readonly stockOnly = computed(() => {
+    const result = this.only()?.owner_result;
+    return result != null && result !== 'unknown';
+  });
+
   protected readonly heading = computed(() => {
     const only = this.only();
+    if (!only) {
+      return `${this.page().needs_you} prints to review.`;
+    }
 
-    return only
-      ? `${printName(only)} still needs you.`
-      : `${this.page().needs_you} prints still need you.`;
+    return this.stockOnly()
+      ? `Optional stock review · ${printName(only)}`
+      : `${printName(only)} still needs you.`;
   });
 
   protected readonly reason = computed(() => {
@@ -49,7 +57,11 @@ export class StillNeedsYou {
       .needs_you_spools.map((spool) => spool.colour_name?.toLowerCase() ?? spool.label)
       .join(' and ');
 
-    return colours ? `How much ${colours} it used is unknown.` : 'Not confirmed yet.';
+    if (colours) {
+      return `How much ${colours} it used is unknown.`;
+    }
+
+    return this.stockOnly() ? 'Filament use is open.' : 'Not confirmed yet.';
   });
 
   protected readonly link = computed(() => {

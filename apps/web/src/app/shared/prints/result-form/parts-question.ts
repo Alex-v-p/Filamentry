@@ -15,7 +15,8 @@ export interface PartFit {
 export interface PartGood {
   revisionId: string;
 
-  good: number;
+  good: number | null;
+  typed?: string;
 }
 
 /** "What came out?": Good or Failed per part, or the number that is good. */
@@ -42,7 +43,7 @@ export interface PartGood {
               <div class="seg grow basis-48" role="group" [attr.aria-label]="nameOf(part)">
                 <button
                   type="button"
-                  class="justify-center"
+                  class="min-h-11 justify-center"
                   [attr.aria-pressed]="part.good === 1"
                   [attr.aria-disabled]="locked() || null"
                   (click)="answer(part, 1)"
@@ -53,7 +54,7 @@ export interface PartGood {
 
                 <button
                   type="button"
-                  class="justify-center"
+                  class="min-h-11 justify-center"
                   [attr.aria-pressed]="part.good === 0"
                   [attr.aria-disabled]="locked() || null"
                   (click)="answer(part, 0)"
@@ -81,13 +82,13 @@ export interface PartGood {
                 </button>
 
                 <input
-                  class="input w-14 text-center"
+                  class="input min-h-11 w-14 text-center"
                   type="text"
                   inputmode="numeric"
                   [attr.aria-label]="'Good pieces of ' + nameOf(part)"
                   [readOnly]="locked()"
-                  [value]="part.good ?? ''"
-                  (change)="type(part, $event)"
+                  [value]="part.typed ?? part.good ?? ''"
+                  (input)="type(part, $event)"
                 />
 
                 <button
@@ -106,7 +107,9 @@ export interface PartGood {
               {{
                 part.good === null
                   ? 'Not answered yet'
-                  : part.good + ' good, ' + (part.line.copies - part.good) + ' failed'
+                  : part.good < 0 || part.good > part.line.copies
+                    ? 'Check the number of pieces'
+                    : part.good + ' good, ' + (part.line.copies - part.good) + ' failed'
               }}
             </p>
           }
@@ -152,7 +155,7 @@ export class PartsQuestion {
     return line.part_name ?? line.model_name ?? 'Unnamed part';
   }
 
-  protected answer(part: PartState, good: number): void {
+  protected answer(part: PartState, good: number | null): void {
     if (!this.locked()) {
       this.answered.emit({ revisionId: part.line.revision_id, good });
     }
@@ -166,12 +169,12 @@ export class PartsQuestion {
 
   protected type(part: PartState, event: Event): void {
     const field = event.target as HTMLInputElement;
-    const good = Number(field.value);
-
-    if (field.value.trim() !== '' && Number.isInteger(good)) {
-      this.answer(part, Math.min(part.line.copies, Math.max(0, good)));
-    } else {
-      field.value = `${part.good ?? ''}`;
+    if (this.locked()) {
+      return;
     }
+    const typed = field.value;
+    const value = typed.trim();
+    const good = value === '' ? null : /^\d+$/.test(value) ? Number(value) : -1;
+    this.answered.emit({ revisionId: part.line.revision_id, good, typed });
   }
 }

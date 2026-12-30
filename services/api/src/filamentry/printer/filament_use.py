@@ -21,7 +21,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
 from filamentry.core.listeners import announce
 from filamentry.core.signals import SignalState
-from filamentry.printer import merged_records, same_print
+from filamentry.printer import merged_records, print_entries, same_print
 from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
@@ -31,7 +31,7 @@ from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
 from filamentry.printer.print_filaments import uses_of
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import as_stored
+from filamentry.printer.saved_form import as_stored, line_identity
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
     OWN_SLOTS,
@@ -241,7 +241,7 @@ def read_usage_again(session: Session, attempt: Attempt) -> None:
         return
 
     usage = spools.attempt_usage(session, attempt.id)
-    lines = [stored_line(line) for line in usage.lines]
+    lines = print_entries.retain(attempt.usage_lines, [stored_line(line) for line in usage.lines])
 
     # Only a real change: a form that is open on another device must not fail for nothing.
     if attempt.settlement_complete != usage.complete:
@@ -310,6 +310,7 @@ def stored_line(line: SettledLine | SettledUsageLine | UsageLine) -> dict[str, A
                 line.provenance,
                 line.after_weigh_in_g,
                 line.part_after_unknown,
+                **line_identity(getattr(line, "line_id", None)),
             )
         ]
     )[0]

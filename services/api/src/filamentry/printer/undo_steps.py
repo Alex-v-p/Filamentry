@@ -32,8 +32,14 @@ class UndoKind(StrEnum):
     REMOVED = "removed"
 
 
-# D9 gives these an undo in the history too, so they have no time limit.
-ALSO_LATER = (UndoKind.LINKED, UndoKind.KEPT_APART)
+# The print history keeps a way back after the toast has gone.
+ALSO_LATER = (
+    UndoKind.LINKED,
+    UndoKind.KEPT_APART,
+    UndoKind.LOGGED,
+    UndoKind.CONFIRMED,
+    UndoKind.ACCEPTED,
+)
 
 _KEPT_FOR = timedelta(days=1)
 
@@ -105,6 +111,12 @@ def snapshot(session: Session, attempt: Attempt) -> Snapshot:
         moment = getattr(attempt, name)
         taken[name] = None if moment is None else moment.isoformat()
 
+    # Omit defaults so old snapshots still compare equal.
+    if attempt.logged_model_id:
+        taken["logged_model_id"] = str(attempt.logged_model_id)
+    if attempt.outside_plan:
+        taken["outside_plan"] = True
+
     taken["contents"] = [
         {
             "revision_id": str(row.revision_id),
@@ -127,15 +139,72 @@ def left_behind(session: Session, attempt: Attempt) -> Snapshot:
     """What an undo needs unchanged."""
     not_compared = _NEVER_COMPARED if is_by_hand(attempt) else _NEVER_COMPARED | OF_THE_PRINTER
 
-    return {
+    result = {
         name: value
         for name, value in snapshot(session, attempt).items()
         if name not in not_compared
     }
+    # The split can change while the settlement total stays the same.
+    entries = [row["entries"] for row in attempt.usage_lines if row.get("entries")]
+    if entries:
+        result["entries"] = entries
+
+    return result
+
+
+def current_step(session: Session, attempt: Attempt) -> UndoStep | None:
+    """A read or a no-op sees the same history as the write, without creating an act."""
+    if attempt.removed_at:
+        return None
+
+    key = str(attempt.id)
+    step = session.scalar(
+        select(UndoStep)
+        .where(UndoStep.undone_at.is_(None), UndoStep.after["prints"][key].is_not(None))
+        # Act IDs are UUIDv7. Aging a receipt must not reorder the acts on a print.
+        .order_by(UndoStep.id.desc())
+        .limit(1)
+    )
+    if step is None or step.kind not in ALSO_LATER:
+        return None
+
+    return step if still_applies(session, attempt, step.after["prints"][key]) else None
+
+
+def still_applies(session: Session, attempt: Attempt, expected: Snapshot) -> bool:
+    """Only an exact rebooking by Undo can stand in for the original settlement."""
+    current = left_behind(session, attempt)
+    if current == expected:
+        return True
+
+    original: int | None = expected["settlement_number"]
+    number: int | None = current["settlement_number"]
+    if original is None or number is None or number <= original:
+        return False
+
+    if current != {**expected, "settlement_number": number}:
+        return False
+
+    # A correction, even to the same grams, must break the chain. Follow only receipts
+    # recorded when Undo restored the old lines through the ledger.
+    receipt = UndoStep.after["rebooked"][str(attempt.id)]
+    restored = session.scalars(
+        select(receipt).where(UndoStep.undone_at.is_not(None), receipt.is_not(None))
+    )
+    previous: dict[int, int] = {
+        row["to"]: row["from"] for row in restored if row["from"] < row["to"]
+    }
+    while number > original and number in previous:
+        number = previous[number]
+
+    return number == original
 
 
 def restore(session: Session, attempt: Attempt, before: Snapshot) -> None:
     """Writes back everything but the usage, which goes through the ledger."""
+    model = before.get("logged_model_id")
+    attempt.logged_model_id = UUID(model) if model else None
+    attempt.outside_plan = before.get("outside_plan", False)
     for name in (*_PLAIN, *_IDS, *_MOMENTS):
         value = before[name]
 
@@ -204,7 +273,9 @@ def keep_step(session: Session, act: Act, attempts: Sequence[Attempt]) -> None:
     # The ones that are only offered right after the act would otherwise stay for good.
     session.execute(
         delete(UndoStep).where(
-            UndoStep.kind.not_in(ALSO_LATER), UndoStep.created_at < utc_now() - _KEPT_FOR
+            UndoStep.kind.not_in(ALSO_LATER),
+            UndoStep.created_at < utc_now() - _KEPT_FOR,
+            UndoStep.after["rebooked"].is_(None),
         )
     )
     session.add(

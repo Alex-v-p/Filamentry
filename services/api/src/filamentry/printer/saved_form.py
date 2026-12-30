@@ -5,8 +5,9 @@ A kept form (``Attempt.waiting_result``) booked nothing. It stands in the form a
 says which spools the print holds.
 """
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.library.contracts import FitResult
+from filamentry.printer import print_entries
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
 from filamentry.printer.models import Attempt
@@ -65,6 +67,8 @@ class Confirmation:
     times: PrintTimes | None = None
     # The number of the settlement being corrected.
     corrects: int | None = None
+    patch: bool = False
+    result_given: bool = True
 
     @property
     def is_only_an_addition(self) -> bool:
@@ -113,15 +117,52 @@ class WaitingForm:
 _FORMS = TypeAdapter(WaitingForm)
 
 
-def waiting_form(attempt: Attempt) -> WaitingForm | None:
+def stored_lines(attempt: Attempt) -> list[dict[str, Any]]:
+    if attempt.usage_confirmed:
+        return attempt.usage_lines
+
+    lines: list[dict[str, Any]] = (attempt.waiting_result or {}).get("lines") or []
+    return lines
+
+
+@contextmanager
+def submitted(attempt: Attempt, form: Confirmation) -> Iterator[Confirmation]:
+    """Book once, then keep the editable breakdown beside the matching returned total."""
+    lines, entries = print_entries.for_save(form.lines or ())
+    previous = stored_lines(attempt)
+    yield replace(form, lines=lines) if form.lines else form
+
+    if not entries and not any(row.get("entries") for row in previous):
+        return
+
+    rows = stored_lines(attempt)
+    annotated = (
+        print_entries.attach(rows, entries) if entries else print_entries.retain(previous, rows)
+    )
+    if attempt.usage_confirmed:
+        attempt.usage_lines = annotated
+    elif attempt.waiting_result and rows:
+        attempt.waiting_result = {**attempt.waiting_result, "lines": annotated}
+
+
+def waiting_form(attempt: Attempt, *, editable: bool = False) -> WaitingForm | None:
     if attempt.waiting_result is None:
         return None
 
-    return _FORMS.validate_python(attempt.waiting_result)
+    form = _FORMS.validate_python(attempt.waiting_result)
+    if editable and form.lines and any(row.get("entries") for row in stored_lines(attempt)):
+        return replace(form, lines=as_usage(attempt.waiting_result["lines"], editable=True))
+
+    return form
 
 
 def keep_form(attempt: Attempt, form: WaitingForm, because: WaitingBecause | None) -> None:
-    stored: dict[str, Any] = _FORMS.dump_python(form, mode="json")
+    lines, entries = print_entries.for_save(form.lines or ())
+    kept = replace(form, lines=lines) if entries else form
+    stored: dict[str, Any] = _FORMS.dump_python(kept, mode="json")
+    if entries:
+        stored["lines"] = print_entries.attach(stored["lines"], entries)
+
     attempt.waiting_result = stored
     attempt.waiting_because = because
 
@@ -139,10 +180,10 @@ def drop_form(attempt: Attempt) -> None:
     attempt.waiting_because = None
 
 
-def saved_form(session: Session, attempt: Attempt) -> WaitingForm | None:
+def saved_form(session: Session, attempt: Attempt, *, editable: bool = False) -> WaitingForm | None:
     """What the owner saved about this print, counted or not. None: nothing yet."""
     if not is_counted(attempt):
-        return waiting_form(attempt)
+        return waiting_form(attempt, editable=editable)
 
     return WaitingForm(
         result=None if attempt.owner_result is None else OwnerResult(attempt.owner_result),
@@ -155,26 +196,41 @@ def saved_form(session: Session, attempt: Attempt) -> WaitingForm | None:
             )
             for row in contents_of(session, attempt.id)
         ),
-        lines=as_usage(attempt.usage_lines) if attempt.usage_confirmed else None,
+        lines=as_usage(attempt.usage_lines, editable=editable) if attempt.usage_confirmed else None,
         saved_at=attempt.confirmed_at,
     )
 
 
-def as_usage(stored: Sequence[Mapping[str, Any]]) -> tuple[UsageLine, ...]:
+def line_identity(identity: UUID | None) -> dict[str, Any]:
+    """The settlement adapter supplies the allocation identity when the ledger supports it."""
+    if identity is not None and "line_id" in UsageLine.__dataclass_fields__:
+        return {"line_id": identity}
+    return {}
+
+
+def as_usage(
+    stored: Sequence[Mapping[str, Any]], *, editable: bool = False
+) -> tuple[UsageLine, ...]:
     """The confirmed lines, as the print keeps them (``filament_use.stored_line``)."""
-    return tuple(
-        UsageLine(
-            spool_id=None if line["spool_id"] is None else UUID(line["spool_id"]),
-            channel=line["channel"],
-            grams=None if line["grams"] is None else Decimal(line["grams"]),
-            provenance=Provenance(line["provenance"]),
-            after_weigh_in_g=None
+    result: list[UsageLine] = []
+    for line in print_entries.editable(stored) if editable else stored:
+        identity = UUID(line["line_id"]) if line.get("line_id") else None
+        values: dict[str, Any] = {
+            "spool_id": None if line["spool_id"] is None else UUID(line["spool_id"]),
+            "channel": line["channel"],
+            "grams": None if line["grams"] is None else Decimal(line["grams"]),
+            "provenance": Provenance(line["provenance"]),
+            "after_weigh_in_g": None
             if line["after_weigh_in_g"] is None
             else Decimal(line["after_weigh_in_g"]),
-            part_after_unknown=line.get("part_after_unknown", False),
-        )
-        for line in stored
-    )
+            "part_after_unknown": line.get("part_after_unknown", False),
+        }
+        if editable:
+            result.append(print_entries.entered({**values, "line_id": identity}))
+        else:
+            result.append(UsageLine(**values, **line_identity(identity)))
+
+    return tuple(result)
 
 
 def as_stored(lines: Sequence[UsageLine]) -> list[dict[str, Any]]:
@@ -189,6 +245,7 @@ def as_stored(lines: Sequence[UsageLine]) -> list[dict[str, Any]]:
             if line.after_weigh_in_g is None
             else format_decimal(line.after_weigh_in_g),
             "part_after_unknown": line.part_after_unknown,
+            **({"line_id": str(identity)} if (identity := getattr(line, "line_id", None)) else {}),
         }
         for line in lines
     ]

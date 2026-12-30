@@ -17,6 +17,8 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import type { UndoRef } from '../../../core/api/quick-contracts';
+import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -46,6 +48,7 @@ import { printerLinks } from '../printer-links';
 import { ask } from './ask-dialog';
 import {
   costText,
+  donePreview,
   filamentRows,
   isConfirmed,
   openLinesButton,
@@ -78,6 +81,7 @@ const FITS: Record<string, string> = {
 @Component({
   selector: 'app-print-page',
   imports: [
+    QuickPrintActions,
     DemoMark,
     FilamentDot,
     Icon,
@@ -143,15 +147,29 @@ const FITS: Record<string, string> = {
                   <app-icon name="more" />
                 </button>
 
+                @if (undoRef(); as undo) {
+                  <button type="button" class="btn min-h-11" (click)="undoPrint(undo)">
+                    {{ undo.kind === 'batch' ? 'Undo group' : 'Undo' }}
+                  </button>
+                }
                 @if (isLive()) {
                   <a class="btn pri" [routerLink]="links.printer">Watch it live</a>
+                  <button type="button" class="btn min-h-11" (click)="openForm('confirm', $event)">
+                    Report a result
+                  </button>
+                } @else if (isRunning()) {
+                  <app-quick-print-actions
+                    [input]="{
+                      use: 'confirm',
+                      printId: data.attempt.id,
+                      version: data.attempt.version,
+                      basis: previewBasis(),
+                    }"
+                    [preview]="donePreview(data)"
+                    (changed)="reload()"
+                  />
                 } @else if (mainButton(); as words) {
-                  <button
-                    type="button"
-                    class="btn pri"
-                    [attr.aria-disabled]="offline() || null"
-                    (click)="openForm('confirm', $event)"
-                  >
+                  <button type="button" class="btn pri" (click)="openForm('confirm', $event)">
                     {{ words }}
                   </button>
                 }
@@ -263,12 +281,7 @@ const FITS: Record<string, string> = {
                       <h2 class="t2">Your result</h2>
 
                       @if (confirmed() && !data.attempt.removed_at) {
-                        <button
-                          type="button"
-                          class="btn sm"
-                          [attr.aria-disabled]="offline() || null"
-                          (click)="openForm('change', $event)"
-                        >
+                        <button type="button" class="btn sm" (click)="openForm('change', $event)">
                           <app-icon name="edit" />
                           Change
                         </button>
@@ -328,7 +341,22 @@ const FITS: Record<string, string> = {
 
                           <span class="s m">Slot {{ row.slot }}</span>
                           <span class="s m">Before {{ row.before }}</span>
-                          <b>{{ row.used }}</b>
+                          @if (
+                            confirmed() &&
+                            !data.attempt.removed_at &&
+                            data.attempt.origin !== 'imported'
+                          ) {
+                            <button
+                              type="button"
+                              class="btn min-h-11"
+                              [attr.aria-label]="'Change ' + row.used + ' on ' + row.spool"
+                              (click)="openForm('change', $event, $index)"
+                            >
+                              {{ row.used }}
+                            </button>
+                          } @else {
+                            <b>{{ row.used }}</b>
+                          }
                           <span class="s">{{ row.how }}</span>
 
                           @if (row.cost) {
@@ -456,6 +484,8 @@ export class PrintPage {
 
   protected readonly links = printerLinks;
 
+  protected readonly donePreview = donePreview;
+
   protected readonly offline = computed(() => this.connection.isOffline());
 
   private readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id')!)), {
@@ -472,6 +502,11 @@ export class PrintPage {
     params: () => this.id(),
     load: (attempt_id) =>
       this.api.get('/api/v1/printer/prints/{attempt_id}', { path: { attempt_id } }),
+  });
+
+  protected readonly previewBasis = computed(() => {
+    const page = this.page.data();
+    return page && 'basis' in page && typeof page.basis === 'string' ? page.basis : undefined;
   });
 
   protected readonly isRunning = computed(() => this.page.data()?.attempt.state === 'running');
@@ -611,6 +646,15 @@ export class PrintPage {
 
     return data ? (data.model_name ?? attemptName(data.attempt)) : 'Print';
   });
+
+  protected readonly undoRef = computed(() => {
+    const attempt = this.page.data()?.attempt as { undo?: UndoRef | null } | undefined;
+    return attempt?.undo ?? null;
+  });
+
+  protected undoPrint(ref: UndoRef): void {
+    void this.messages.undo(ref.kind === 'batch' ? 'the accepted estimates' : this.name(), ref.id);
+  }
 
   protected readonly confirmed = computed(() => {
     const data = this.page.data();
@@ -763,10 +807,6 @@ export class PrintPage {
   protected readonly mainButton = computed(() => {
     const data = this.page.data()!;
 
-    if (this.isRunning()) {
-      return 'Enter grams';
-    }
-
     if (!isConfirmed(data)) {
       return 'Confirm print';
     }
@@ -774,12 +814,10 @@ export class PrintPage {
     return data.attempt.settlement_complete ? null : openLinesButton(data, this.filament());
   });
 
-  protected openForm(use: 'confirm' | 'change', event: Event): void {
-    if (!this.offline()) {
-      const printId = this.page.data()!.attempt.id;
-
-      void this.forms.open({ use, printId }, event.currentTarget as HTMLElement);
-    }
+  protected openForm(use: 'confirm' | 'change', event: Event, line?: number): void {
+    const printId = this.page.data()!.attempt.id;
+    const focus = line == null ? {} : { focus: 'grams' as const, focusLine: line };
+    void this.forms.open({ use, printId, ...focus }, event.currentTarget as HTMLElement);
   }
 
   /** The page has nothing typed that a merge would lose. */

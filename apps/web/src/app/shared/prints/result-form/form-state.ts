@@ -36,6 +36,7 @@ export interface FormContext {
 }
 
 export interface PartState {
+  typed?: string;
   line: PartLine;
 
   good: number | null;
@@ -152,7 +153,10 @@ function partStates(context: FormContext, answers: Answers, result: Choice | nul
     before[line.revision_id] = savedPart ? savedPart.good : line.good;
   }
 
-  const filled = saved && result === saved.result ? before : goodsForResult(result, counts, before);
+  const filled =
+    saved && result === saved.result
+      ? before
+      : goodsForResult(result, counts, result === 'partly_good' ? {} : before);
 
   return lines.map((line) => {
     const answer = answers.parts[line.revision_id];
@@ -165,6 +169,7 @@ function partStates(context: FormContext, answers: Answers, result: Choice | nul
     return {
       line,
       good,
+      typed: answer?.typed,
       fit: answer?.fit ?? savedPart?.fit ?? line.fit ?? 'untested',
       showsFit: hasSeveralPieces(context) && !!good && (line.asks_fit || wasSaved),
     };
@@ -175,18 +180,23 @@ function lineSources(context: FormContext): LineSource[] {
   const result = savedResult(context);
   const saved = result?.lines ?? [];
   const suggested = context.attempt?.suggested_lines ?? [];
+  const savedIds = saved.map((line) => (line as { line_id?: string | null }).line_id);
   const savedKeys = lineKeys(saved.map((line) => ({ ...line, spoolId: line.spool_id })));
   const keys = formLineKeys(context.facts.lines);
 
   return context.facts.lines.map((server, index) => {
+    const id = (server as LineSource['server']).line_id;
+    const savedIndex = id ? savedIds.indexOf(id) : savedKeys.indexOf(keys[index]);
     const spoolId = server.spool?.spool_id ?? null;
 
     return {
       key: keys[index],
       server,
-      saved: saved[savedKeys.indexOf(keys[index])] ?? null,
+      saved: isRunning(context) && !result?.result ? null : (saved[savedIndex] ?? null),
       savedAt: result?.saved_at ?? null,
-      estimateProvenance: suggested.find((line) => line.spool_id === spoolId)?.provenance ?? null,
+      estimateProvenance:
+        suggested.find((line) => line.spool_id === spoolId && line.channel === server.channel)
+          ?.provenance ?? null,
     };
   });
 }

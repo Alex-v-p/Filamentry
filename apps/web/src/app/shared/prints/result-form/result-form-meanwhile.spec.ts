@@ -58,7 +58,7 @@ function weighed(changes: Partial<NonNullable<FormLine['question']>> = {}): Resu
 
 /** Presses the main button; the server says that something came in between. */
 async function saveIntoChange(now: ResultFormFacts): Promise<void> {
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
 
   const [save] = saves();
@@ -76,7 +76,7 @@ it('never books grams of the whole print as what came after a new weighing', asy
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('18 g');
 
-  await press('Confirm print');
+  await press('Primary action');
   expect(saves()).toEqual([]);
 });
 
@@ -94,10 +94,8 @@ it('keeps the typed number until the answer asks for it again', async () => {
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('You entered 18 g for the whole print.');
 
-  element.querySelector<HTMLButtonElement>('[data-unknown]')!.click();
-  await settle();
-  element.querySelector<HTMLButtonElement>('[data-unknown]')!.click();
-  await settle();
+  await press('Clear earlier amount');
+  await press('Restore');
   expect(element.textContent).toContain('You entered 18 g for the whole print.');
 
   await answerWeighing(1);
@@ -113,9 +111,9 @@ it('asks again when a later weighing takes the place of the answered one', async
   await settle();
   await type('6');
   await saveIntoChange(weighed({ weighed_at: '2026-01-15T17:40:00Z' }));
-  await press('Confirm print');
+  await press('Primary action');
 
-  expect(element.textContent).toContain('Choose an answer.');
+  expect(element.textContent).toContain('clear the earlier amount');
   expect(saves()).toEqual([]);
 });
 
@@ -125,7 +123,7 @@ it('never books what came after a weighing as the whole print once that is undon
   await settle();
   await type('6');
   await saveIntoChange(facts({ basis: 'undone' }));
-  await press('Confirm print');
+  await press('Primary action');
 
   expect(gramsField().value).toBe('');
   expect(saves()).toEqual([]);
@@ -138,7 +136,7 @@ it('keeps what was typed when something else changed, and saves it on the new fa
 
   expect(gramsField().value).toBe('9');
 
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
 
   const [save] = saves();
@@ -156,18 +154,18 @@ it('keeps two unknown spools apart', async () => {
   expect(gramsField(1).value).toBe('');
 });
 
-it('says at the line why two unknown spools can’t be saved with grams', async () => {
+it('quick rule 2 keeps separate unknown allocations with their own identities', async () => {
   const unknown = { ...line, spool: null, channel: null, suggested_g: null, estimate_g: null };
-
   await open(confirm, facts({ lines: [unknown, unknown] }));
   await typeIn(gramsField(0), '5');
-  element.querySelectorAll<HTMLButtonElement>('[data-unknown]')[1].click();
-  await settle();
-  await press('Confirm print');
+  await typeIn(gramsField(1), '6');
+  await press('Confirm good');
   await answerPreviews();
-
-  expect(element.textContent).toContain('Choose the spool for one of these.');
-  expect(saves()).toEqual([]);
+  const [saved] = saves();
+  const lines = saved.request.body.lines;
+  expect(lines).toMatchObject([{ grams: '5.00' }, { grams: '6.00' }]);
+  expect(lines[0].line_id).toBeTruthy();
+  expect(lines[1].line_id).not.toBe(lines[0].line_id);
 });
 
 it('takes the focus to the open line, also when it was saved as unknown', async () => {
@@ -202,9 +200,9 @@ it('takes the focus to the open line, also when it was saved as unknown', async 
     facts({ saved, lines: [line, white] }),
   );
 
-  const unknownButton = element.querySelectorAll('[data-unknown]')[1];
-
-  expect(document.activeElement).toBe(unknownButton);
+  expect(document.activeElement).toBe(gramsField(1));
+  expect(gramsField(1).value).toBe('');
+  expect(gramsField(1).readOnly).toBe(false);
 });
 
 it('comes back from weighing with every field as it was', async () => {
@@ -308,10 +306,6 @@ it('asks about the next print after "They’re two prints"', async () => {
   await answerFacts(facts({ same_print: samePrint('second'), basis: 'second' }));
 
   expect(button('They’re two prints')).toBeDefined();
-
-  await press('Confirm print');
-  expect(saves()).toEqual([]);
-
   await press('They’re two prints');
 
   const answer = http.expectOne(`${PRINT}/not-the-same`);
@@ -514,17 +508,17 @@ it('offers no second confirmation of a print that is confirmed already', async (
     settlement_complete: true,
   });
 
-  expect(button('Confirm print')).toBeUndefined();
+  expect(button('Primary action')).toBeUndefined();
 
   await press('Change what I confirmed');
-  expect(button('Save changes')).toBeDefined();
+  expect(button('Save change')).toBeDefined();
 });
 
 it('locks what was sent when no answer comes, and never says that it isn’t saved', async () => {
   await open(confirm);
   await type('9');
   await answerPreviews();
-  await press('Confirm print');
+  await press('Primary action');
   expect(saves()).toHaveLength(1);
   await settle(16_000);
 
@@ -554,10 +548,10 @@ it('takes the old "What this does" away as soon as something else is typed', asy
 it('locks the fields while "What this does" is worked out for the save', async () => {
   await open(confirm);
   await type('4');
-  await press('Confirm print');
+  await press('Primary action');
 
   expect(gramsField().readOnly).toBe(true);
-  expect(button('Confirm print').getAttribute('aria-busy')).toBe('true');
+  expect(button('Primary action').getAttribute('aria-busy')).toBe('true');
 
   gramsField().value = '1x';
   gramsField().dispatchEvent(new Event('input'));
@@ -568,4 +562,31 @@ it('locks the fields while "What this does" is worked out for the save', async (
   const [save] = saves();
 
   expect(save.request.body).toMatchObject({ lines: [{ grams: '4.00' }] });
+});
+
+it('quick rule 3 lets the second report wait after 1 confirm tap', async () => {
+  await open(confirm, facts({ same_print: samePrint('other') }));
+  await press('Confirm good');
+  await answerPreviews();
+  const [save] = saves();
+  save.flush({ ...attempt, waiting_because: 'same_print' });
+  await settle();
+  expect(outcomes).toEqual([{ kind: 'not-counted', printId: 'print' }]);
+});
+
+it('keeps stable IDs for one typed colour and one untouched unknown colour', async () => {
+  const unknown = { ...line, spool: null, channel: null, suggested_g: null, estimate_g: null };
+  await open(confirm, facts({ lines: [unknown, unknown] }));
+  await typeIn(gramsField(), '5');
+  await press('Confirm good');
+  const preview = previews().at(-1)!;
+  const lines = preview.request.body.lines;
+  expect(lines).toMatchObject([
+    { grams: '5.00', line_id: expect.any(String) },
+    { grams: null, line_id: expect.any(String) },
+  ]);
+  expect(lines[0].line_id).not.toBe(lines[1].line_id);
+  preview.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: true });
+  await settle();
+  expect(saves()[0].request.body.lines).toEqual(lines);
 });

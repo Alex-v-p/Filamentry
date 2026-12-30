@@ -24,6 +24,14 @@ First version in progress. The library, filament, the live printer page, activit
 - Done and Failed use the existing print even without a schedule. A matching filename now suggests a link you can decline.
 - A failed queued print gets one retry even if you leave grams for later. New figures can release a failed fit check for another try.
 - Planner estimates keep milligrams when you paste a unit. Spool checks consider which plates can fit together.
+- Keep unfinished answers on Printer while a new print comes in. Tap saved grams there to correct them.
+- Ask before dropping entered details on Started or after a plate change.
+- Reopen full-print estimates on failure and keep actual use. Show individual estimates even outside group confirmation.
+- Log an unnamed print, leave grams or results open, and add details later.
+- Keep separate gram entries when the spool is unknown. Assign each one later.
+- Confirm a printer report inline. Tap saved grams to correct them, with Undo on the print.
+- Reopen a print to undo a group of accepted estimates after the notification disappears.
+- Record a planned start, a missed start or a failure without controlling the printer.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Large plans calculate faster, especially with short swap hours and a project marked first.

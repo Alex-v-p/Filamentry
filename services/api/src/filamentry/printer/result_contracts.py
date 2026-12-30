@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from filamentry.core.plan_schemas import PlanEffectOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
+from filamentry.core.signals import Provenance
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, PrintEnd
 from filamentry.printer.schemas import AttemptView, UsageLineView
@@ -50,7 +51,7 @@ class SpoolRef(BaseModel):
     spool_id: UUID
     label: str
     code: str | None
-    material: str
+    material: str | None
     colour_name: str | None
     colour_hex: str | None
 
@@ -101,6 +102,8 @@ class FormLine(BaseModel):
     # The current estimate, for when the owner changes the result to Good.
     estimate_g: Grams | None = None
     origin: GramsOrigin | None = None
+    provenance: Provenance | None = None
+    line_id: UUID | None = None
     # The estimate comes from a file without its shape.
     shape_not_checked: bool = False
     waste_missing: bool = False

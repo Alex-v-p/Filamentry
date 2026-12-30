@@ -100,10 +100,10 @@ it('asks about a merge in place of the drawer’s buttons', async () => {
   expect(element.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(count('Leave without saving?')).toBe(1);
   expect(count('Merging doesn’t keep it.')).toBe(1);
-  expect(button('Confirm print')).toBeUndefined();
+  expect(button('Primary action')).toBeUndefined();
 
   await press('Keep editing');
-  expect(button('Confirm print')).toBeDefined();
+  expect(button('Primary action')).toBeDefined();
   http.expectNone(`${PRINT}/merge`);
 
   await press('Merge them');
@@ -124,7 +124,7 @@ it('closes at once when nothing was changed', async () => {
 it('stays open while it saves, and closes with the result', async () => {
   await openInDrawer({ use: 'change', printId: 'print' });
   await type('9');
-  button('Save changes').click();
+  button('Save change').click();
   await settle();
   element.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
   await settle();

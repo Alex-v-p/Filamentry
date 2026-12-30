@@ -12,7 +12,7 @@ from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.contracts import WaitingBecause
 from filamentry.printer.form_places import NOTHING_ASKED
 from filamentry.printer.models import Attempt
-from filamentry.printer.saved_form import WaitingForm, keep_form, waiting_form
+from filamentry.printer.saved_form import WaitingForm, keep_form, submitted, waiting_form
 from filamentry.printer.waiting import something_came_up
 
 
@@ -29,7 +29,7 @@ def release(
     ``record_event`` False: the caller names what was booked in its own entry.
     Requires the locks on the print, its planned run and every spool.
     """
-    form = waiting_form(attempt)
+    form = waiting_form(attempt, editable=True)
 
     if form is None or attempt.waiting_because != WaitingBecause.SAME_PRINT:
         return None
@@ -57,12 +57,12 @@ def book_kept_form(
     """Confirms it as it was saved. When that is refused, nothing of it is booked and it waits for
     the owner: the app never guesses another answer."""
     try:
-        with session.begin_nested():
+        with session.begin_nested(), submitted(attempt, form.as_confirmation()) as answer:
             return completion.confirm(
                 session,
                 actor,
                 attempt,
-                form.as_confirmation(),
+                answer,
                 request_key,
                 record_event=record_event,
                 # They were completed when they were saved.

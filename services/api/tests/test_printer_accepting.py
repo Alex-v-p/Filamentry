@@ -125,14 +125,28 @@ def test_t12_nothing_goes_back_when_one_of_them_changed(
     assert workshop.everything() == before
 
 
-def test_t12_later_there_is_no_undo(workshop: Workshop, two_prints: tuple[UUID, UUID]) -> None:
+def test_t12_group_undo_survives_the_toast(
+    workshop: Workshop, two_prints: tuple[UUID, UUID]
+) -> None:
+    """Quick plan §2, Undo survives the toast. Both prints must still be unchanged."""
+    before = workshop.free("Black A")
     done = workshop.accept()
 
     with workshop.factory.begin() as session:
         session.get_one(UndoStep, UUID(done["undo_id"])).created_at -= OFFERED_FOR * 2
 
-    assert workshop.undo(done["undo_id"]).json()["context"]["reason"] == "too_late"
     assert workshop.net("Black A") == Decimal("156.96")
+    for attempt_id in two_prints:
+        page = workshop.client.get(f"/api/v1/printer/prints/{attempt_id}").json()
+        assert page["attempt"]["undo"] == {"kind": "batch", "id": done["undo_id"]}
+
+    assert workshop.undo(done["undo_id"]).json()["attempt_ids"] == [
+        str(one) for one in sorted(two_prints)
+    ]
+    assert workshop.free("Black A") == before
+    assert workshop.net("Black A") == 183
+    assert workshop.to_confirm() == {str(one): None for one in two_prints}
+    assert workshop.undo(done["undo_id"]).json()["code"] == "already_undone"
 
 
 def test_criterion_55_an_old_list_decides_nothing(

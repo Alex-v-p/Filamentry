@@ -39,20 +39,22 @@ _SAID = {
 def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> ResultFormFacts:
     """``is_draft``: a print that is being logged, of which nothing stays."""
     lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=is_draft))
-    saved = _saved(saved_form(session, attempt)) if is_counted(attempt) else None
+    saved = _saved(saved_form(session, attempt, editable=True)) if is_counted(attempt) else None
     plate = known_plate(session, attempt.plate_id)
 
     return ResultFormFacts(
         attempt_id=None if is_draft else attempt.id,
         version=None if is_draft else attempt.version,
-        basis=_fingerprint(session, attempt, lines),
+        basis=draft_basis(session, attempt, lines)
+        if is_draft
+        else _fingerprint(session, attempt, lines),
         said=_what_was_said(attempt),
         end=end_view(attempt),
         parts=_parts(session, attempt),
         unrecognised_objects=list(plate.unassigned_objects) if plate else [],
         lines=lines,
         same_print=same_print_question(session, attempt),
-        proposal=_saved(waiting_form(attempt)),
+        proposal=_saved(waiting_form(attempt, editable=True)),
         saved=saved,
         camera_picture=attempt.kept_picture_name is not None,
         can_weigh=not is_draft and not is_counted(attempt),
@@ -60,10 +62,36 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
     )
 
 
-def basis_of(session: Session, attempt: Attempt) -> str:
-    return _fingerprint(
-        session, attempt, as_form_lines(session, attempt, draft_lines(session, attempt))
-    )
+def draft_basis(session: Session, attempt: Attempt, lines: list[FormLine] | None = None) -> str:
+    """Compare the proposed allocation and pieces, never an ephemeral ID or the clock."""
+    if lines is None:
+        lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=True))
+
+    facts = {
+        "subject": [
+            str(attempt.plate_id),
+            str(attempt.logged_model_id),
+            str(attempt.planned_run_id),
+        ],
+        "parts": sorted(
+            (str(row.revision_id), row.copies) for row in contents_of(session, attempt.id)
+        ),
+        "lines": [
+            line.model_dump(
+                mode="json",
+                exclude={"before_g", "suggested_g", "origin", "empty_because", "provenance"},
+            )
+            for line in lines
+        ],
+    }
+    return sha256(dumps(facts, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def basis_of(session: Session, attempt: Attempt, lines: list[FormLine] | None = None) -> str:
+    if lines is None:
+        lines = as_form_lines(session, attempt, draft_lines(session, attempt))
+
+    return _fingerprint(session, attempt, lines)
 
 
 def check_basis(session: Session, attempt: Attempt, basis: str | None) -> None:

@@ -16,7 +16,7 @@ const MOST_SHOWN = 8;
   imports: [ErrorText, Icon],
   host: { class: 'field' },
   template: `
-    <label for="printed-name">What did you print?</label>
+    <label for="printed-name">Model or name (optional)</label>
 
     <div class="input gap-2" [class.err]="error()">
       <app-icon name="search" />
@@ -25,6 +25,7 @@ const MOST_SHOWN = 8;
         id="printed-name"
         type="text"
         autocomplete="off"
+        maxlength="300"
         placeholder="Find a model or part"
         data-printed-name
         [readOnly]="locked()"
@@ -38,7 +39,7 @@ const MOST_SHOWN = 8;
       <app-error-text role="alert">{{ error() }}</app-error-text>
     }
 
-    @if (chosen()?.plateId || chosen()?.revisionId) {
+    @if (chosen()?.modelId || chosen()?.plateId || chosen()?.revisionId) {
       <p class="s m">{{ libraryNote() }}</p>
     } @else if (chosen() && !isSearching()) {
       <p class="s m">Not in your library. You can link it later</p>
@@ -144,7 +145,13 @@ export class PrintedField {
         map(({ model, plates }) => ({ options: printedOptions(model, plates.plates) })),
         // One choice is no question.
         tap(({ options }) => {
-          if (options.length === 1) {
+          if (
+            options.length === 1 &&
+            !this.locked() &&
+            this.modelId() === model_id &&
+            !this.chosen()?.plateId &&
+            !this.chosen()?.revisionId
+          ) {
             this.take(options[0]);
           }
         }),
@@ -168,14 +175,18 @@ export class PrintedField {
     if (!this.locked()) {
       this.isTyping.set(false);
       this.modelId.set(model.id);
-      this.changed.emit({ name: model.name, detail: '' });
+      this.changed.emit({ modelId: model.id, name: model.name, detail: '' });
     }
   }
 
   protected take(option: PrintedOption): void {
+    if (this.locked()) {
+      return;
+    }
+    const modelId = this.modelId() ?? undefined;
     this.modelId.set(null);
     this.isTyping.set(false);
-    this.changed.emit(option.printed);
+    this.changed.emit({ ...option.printed, modelId });
   }
 
   protected useName(): void {

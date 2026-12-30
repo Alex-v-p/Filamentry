@@ -76,9 +76,14 @@ def result_not_counted(
     """A result that was saved and books nothing. Its grams aren't named, or they'd look booked."""
     result = None if form is None or form.result is None else _RESULT_WORDS[form.result]
 
+    reason = (
+        "Saved before the print ended. Check it after the last printer report."
+        if form and form.before_the_end
+        else why_not_counted(because)
+    )
     return Words(
         sentence=t"Saved the result of {subject.outcome_of}",
-        detail=joined([f"{result}." if result else None, why_not_counted(because)]),
+        detail=joined([f"{result}." if result else None, reason]),
         in_print=f"{who(actor)} saved the result",
         in_model=t"{who(actor)} saved the result{subject.outcome_in_model}",
     )

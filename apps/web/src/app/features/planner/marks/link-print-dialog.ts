@@ -4,7 +4,13 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { RadioField } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
@@ -19,21 +25,32 @@ const ALL_ROWS = 200;
 
 @Component({
   selector: 'app-planner-link-print-dialog',
-  imports: [Button, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    RadioField,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame
+      [appSubmitFeedback]="feedback"
       [problem]="save.problem()"
       [unsaved]="picked() ? 'You haven’t saved which plate this is.' : null"
     >
       @if (plates.data()) {
         @if (choices().length > 0) {
-          <app-radio-field label="Which plate is it?" [choices]="choices()" [(value)]="picked" />
+          <app-radio-field
+            appSubmitField="run_id"
+            label="Which plate is it?"
+            [choices]="choices()"
+            [(value)]="picked"
+          />
         } @else {
           <p>No plate is left to print.</p>
-        }
-
-        @if (mistake()) {
-          <p class="err-t" role="alert">{{ mistake() }}</p>
         }
       } @else if (plates.status() === 'failed') {
         <p role="alert">The plates didn’t load.</p>
@@ -50,7 +67,12 @@ const ALL_ROWS = 200;
           @if (save.unanswered()) {
             <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
           } @else if (choices().length > 0) {
-            <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
+            <button
+              appButton
+              kind="primary"
+              [saving]="surface.saving()"
+              (click)="feedback.submit()"
+            >
               Save
             </button>
           }
@@ -60,6 +82,7 @@ const ALL_ROWS = 200;
       @if (plates.status() === 'failed') {
         <button appButton surfaceOther (click)="plates.reload()">Try again</button>
       }
+      <app-submit-summary surfaceNote [feedback]="feedback" />
     </app-surface-frame>
   `,
 })
@@ -90,22 +113,26 @@ export class LinkPrintDialog {
 
   protected readonly picked = signal<string | null>(null);
 
-  private readonly tried = signal(false);
+  protected readonly mistake = computed(() => (!this.picked() ? 'Choose a plate.' : null));
 
-  protected readonly mistake = computed(() =>
-    this.tried() && !this.picked() ? 'Choose a plate.' : null,
-  );
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const message = this.mistake();
+      return message ? [{ field: 'run_id', message }] : [];
+    },
+    noAnswer: this.save.unanswered,
+    checkAgain: this.save.checkAgain,
+    submit: () => this.submit(),
+  });
 
-  protected submit(): void {
-    this.tried.set(true);
-
+  private async submit(): Promise<void> {
     const runId = this.picked();
 
     if (!runId) {
       return;
     }
 
-    void this.save.run({
+    await this.save.run({
       refused: 'Nothing was saved',
       refusedLater: 'The print isn’t linked.',
       send: (idempotencyKey) =>

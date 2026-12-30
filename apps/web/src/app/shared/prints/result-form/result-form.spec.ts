@@ -47,9 +47,9 @@ it('saves what it was filled with, once, and says how to undo it', async () => {
   await settle(AFTER_TYPING_MS);
   await answerPreviews();
 
-  const main = button('Confirm print');
+  const main = button('Primary action');
 
-  await press('Confirm print');
+  await press('Primary action');
   main.click();
   await settle();
 
@@ -76,7 +76,7 @@ it('keeps what was typed after a refusal, and tries again with a new key', async
   await open(confirm);
   await type('9');
   await answerPreviews();
-  await press('Confirm print');
+  await press('Primary action');
 
   const [first] = saves();
 
@@ -89,7 +89,7 @@ it('keeps what was typed after a refusal, and tries again with a new key', async
   expect(element.querySelector<HTMLInputElement>('input[data-grams]')!.value).toBe('9');
   expect(element.textContent).toContain('The disk is full.');
 
-  await press('Confirm print');
+  await press('Primary action');
 
   const [second] = saves();
 
@@ -100,24 +100,24 @@ it('keeps what was typed after a refusal, and tries again with a new key', async
   await settle();
 });
 
-it('asks for grams instead of saving an empty field', async () => {
+it('quick rule 2 sends explicitly cleared grams as unknown', async () => {
   await open(confirm);
   await type('');
-  await press('Confirm print');
+  await press('Primary action');
 
-  expect(saves()).toEqual([]);
-  expect(element.textContent).toContain('Fill in the grams');
+  await answerPreviews();
+  expect(saves()[0].request.body.lines).toMatchObject([{ grams: null }]);
 });
 
 it('only warns at first when a spool should not hold that much', async () => {
   await open(confirm);
   await type('240');
   await answerPreviews(effect('57'));
-  await press('Confirm print');
+  await press('Primary action');
 
   expect(saves()).toEqual([]);
 
-  await press('Save anyway');
+  await press('Do it anyway');
 
   expect(saves()).toHaveLength(1);
 });
@@ -140,12 +140,12 @@ it('never lets an older "What this does" replace a newer one', async () => {
   expect(element.textContent).toContain('to 173 g');
 });
 
-it('waits for the print name before previewing spool effects', async () => {
+it('quick rule 2 previews anonymous as well as named prints', async () => {
   await open({ use: 'log' });
   await settle(AFTER_TYPING_MS);
 
   const preview = '/api/v1/printer/attempts/preview';
-  http.expectNone(preview);
+  http.expectOne(preview).flush(effect());
 
   const name = element.querySelector<HTMLInputElement>('app-printed-field input')!;
   await typeIn(name, 'Desk hook');
@@ -157,7 +157,7 @@ it('logs a print that still runs with its spool and no grams', async () => {
   await press('Still printing');
   http.match(DRAFT_FORM).forEach((request) => request.flush(facts()));
   await settle();
-  await press('Save print');
+  await press('Primary action');
   previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
   await settle();
 
@@ -188,7 +188,7 @@ async function savedStillPrinting(): Promise<unknown> {
   await press('Still printing');
   previews(DRAFT_FORM).forEach((request) => request.flush(facts()));
   await settle();
-  await press('Save print');
+  await press('Primary action');
   previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
   await settle();
 

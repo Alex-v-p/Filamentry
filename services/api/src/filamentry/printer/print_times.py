@@ -96,8 +96,17 @@ def change(session: Session, attempt: Attempt, times: PrintTimes) -> bool:
     return True
 
 
+def finished_now(session: Session, attempt: Attempt) -> PrintTimes | None:
+    """Done on a manual start gives an end, unless its clock is still ahead."""
+    now = _now(session, attempt)
+    if attempt.started_at is not None and attempt.started_at > now:
+        return None
+
+    return PrintTimes(attempt.started_at, now)
+
+
 def end_by_owner(session: Session, attempt: Attempt) -> None:
-    """A print entered as "Still printing" turns out to have ended, at the latest now."""
+    """A retrospective outcome only establishes the latest possible end."""
     if attempt.ended_by is None:
         now = _now(session, attempt)
 

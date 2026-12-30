@@ -1,5 +1,5 @@
 /** What has to be answered before a form is saved (D6, "Result form"). */
-import { parseGrams } from '../../ui/forms';
+import { parsePrintGrams } from './print-grams';
 import { formatTime } from '../../../core/format/instant';
 import type { Answers } from './answers';
 import { FormContext, FormState } from './form-state';
@@ -8,6 +8,7 @@ import { MomentProblem, instantOf, momentProblem, shownMoment } from './print-ti
 
 export interface Problems {
   name?: string;
+  kept?: string;
 
   samePrint?: string;
 
@@ -36,10 +37,6 @@ export function hasProblems(problems: Problems): boolean {
   );
 }
 
-export function hasPrintSubject(printed: Answers['printed']): boolean {
-  return Boolean(printed?.name.trim() || printed?.plateId || printed?.revisionId);
-}
-
 export function problemsOf(
   context: FormContext,
   state: FormState,
@@ -48,21 +45,13 @@ export function problemsOf(
   latestEnd: number | null,
 ): Problems {
   const problems: Problems = { weighing: {}, lines: {} };
-  const { use } = context.input;
-
-  if (use === 'log' && !hasPrintSubject(answers.printed)) {
-    problems.name = 'Give the print a name.';
+  if ((answers.printed?.name.length ?? 0) > 300) {
+    problems.name = 'Use at most 300 characters for the name.';
   }
 
-  // The server insists only for a print the printer reported.
-  const asksSamePrint = context.facts.same_print && context.attempt?.origin === 'observed';
-
-  if (use === 'confirm' && asksSamePrint) {
-    problems.samePrint = 'Choose an answer.';
-  }
-
-  if (state.result === null) {
-    problems.result = 'Choose how it went, or Don’t know yet.';
+  if (state.leftOver.length) {
+    problems.kept =
+      'Re-enter the earlier grams on the right line or change back. Discard any amount you no longer need.';
   }
 
   const counts = state.parts.map((part) => ({
@@ -85,53 +74,28 @@ export function problemsOf(
       continue;
     }
 
-    if (line.asksWeighing && line.weighed === null) {
-      problems.weighing[line.key] = 'Choose an answer.';
-    }
-
-    const { problem } = parseGrams(line.grams);
-
-    if (problem !== null) {
+    const { problem } = parsePrintGrams(line.grams);
+    if (problem) {
       problems.lines[line.key] = problem;
-    } else if (
-      !line.isUnknown &&
-      line.grams.trim() === '' &&
-      (use !== 'log' || line.leftOut || line.timedAnswer === 'no')
-    ) {
-      // Only in the log an empty field simply counts as "Don't know yet", but not when grams that
-      // were typed stand under it: they'd be lost without a word.
-      problems.lines[line.key] = 'Fill in the grams, or choose Don’t know yet.';
+    } else if (line.leftOut && !line.grams.trim() && !line.isUnknown) {
+      // A displaced entry is different from a fresh blank. Never silently lose it.
+      problems.lines[line.key] = 'Fill in the grams for this line or clear the earlier amount.';
     }
   }
 
-  if (!state.shown.spoolOnly) {
-    addUnknownSpoolProblems(problems, state);
+  const seen = new Set<string>();
+  for (const { state: line } of state.lines) {
+    if (!line.spool) {
+      continue;
+    }
+    const place = line.spool.spool_id + ':' + line.channel;
+    if (seen.has(place)) {
+      problems.lines[line.key] = 'This spool is already on this channel. Combine the amounts.';
+    }
+    seen.add(place);
   }
 
   return problems;
-}
-
-/**
- * The server takes a spool and slot once, so it refuses a second line with neither, unless both
- * say nothing and go as one.
- *
- * ASSUMPTION(two-unknown-spools): the sentence is ours, D6 has none. Goes once the API takes them.
- */
-function addUnknownSpoolProblems(problems: Problems, state: FormState): void {
-  const unplaced = state.lines.filter(
-    ({ state: line }) => line.spool === null && line.channel === null,
-  );
-  const withGrams = unplaced.filter(
-    ({ state: line }) => !line.isUnknown && line.grams.trim() !== '',
-  );
-
-  if (unplaced.length < 2) {
-    return;
-  }
-
-  for (const { state: line } of withGrams) {
-    problems.lines[line.key] ??= 'Choose the spool for one of these.';
-  }
 }
 
 function addTimeProblems(

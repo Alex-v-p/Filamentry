@@ -1,11 +1,16 @@
 /** The Printer page in every state (D6, "What the Printer page shows per state"). */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { formatTime, parseInstant } from '../../../core/format/instant';
 import { CAMERA_THRESHOLDS } from '../../../core/live/reading';
 import { shownMinutes } from '../../../core/format/duration';
+import { printGramsText } from '../../../shared/prints/result-form/print-grams';
+import type { ResultFormOutcome } from '../../../shared/prints/result-form/result-form-types';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
+import { printName } from '../../../shared/prints/result-form/words';
+import { PrintForms } from '../prints/print-forms';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback/status';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -19,10 +24,11 @@ import { EarlierPrints } from './earlier-prints';
 import { EndedFacts } from './ended-facts';
 import { EndedPrintPlace } from './ended-print-place';
 import { statusReceivedAt } from './last-status';
+import { ManualPrints } from './manual-prints';
 import { NextInPlan } from './next-in-plan';
 import { NoPrinter } from './no-printer';
 import { headlineFacts, headlineText, isEndedState, stateText } from './page-view';
-import type { PrinterData as Printer } from './page-types';
+import type { PrintData, PrinterData as Printer } from './page-types';
 import { PlateBlock } from './plate-block';
 import { PrintNote, printNotes } from './print-notes';
 import { PrinterData } from './printer-data';
@@ -78,6 +84,7 @@ function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: nu
     EndedFacts,
     EndedPrintPlace,
     Icon,
+    ManualPrints,
     ModelLinkCard,
     MovesFocusOn,
     NextInPlan,
@@ -137,12 +144,57 @@ export class PrinterPage {
     return this.state() === 'failed' && stillReportsIt ? this.page()!.error_code : null;
   });
 
-  /** The print of which the result form would stand here; a folded one is in the note instead. */
+  protected readonly editing = signal<PrintData | null>(null);
+  protected readonly messages = inject(SavedMessages);
+  private readonly forms = inject(PrintForms);
+  private readonly savedHere = signal<{ id: string; revision: number } | null>(null);
+  protected readonly saved = computed(() => {
+    const receipt = this.savedHere();
+    const print = this.messages.lastSaved();
+    if (
+      !receipt ||
+      !print ||
+      print.id !== receipt.id ||
+      receipt.revision !== this.messages.revision()
+    ) {
+      return null;
+    }
+    return {
+      print,
+      name: printName(print),
+      amounts: print.usage_lines.map((line) =>
+        line.grams == null
+          ? 'Grams unknown'
+          : (['manual', 'measured'].includes(line.provenance) ? '' : '≈') +
+            printGramsText(line.grams) +
+            ' g',
+      ),
+    };
+  });
+
+  protected finished(outcome: ResultFormOutcome): void {
+    this.editing.set(null);
+    if (outcome.kind === 'saved') {
+      this.savedHere.set({ id: outcome.printId, revision: this.messages.revision() });
+    }
+    this.data.reload();
+  }
+
+  protected changeGrams(printId: string, index: number, event: Event): void {
+    const focus = { focus: 'grams' as const, focusLine: index };
+    void this.forms.open({ use: 'change', printId, ...focus }, event.currentTarget as HTMLElement);
+  }
+
+  /** A new headline never replaces the owner's unfinished answers. */
   protected readonly endedPrint = computed(() => {
+    const editing = this.editing();
+    if (editing) {
+      return editing;
+    }
     const print = this.page()?.headline;
     const isWaiting = print && print.confirmed_at === null && !print.form_is_folded;
 
-    return this.isEnded() && isWaiting ? print : null;
+    return this.isEnded() && isWaiting && print.id !== this.saved()?.print.id ? print : null;
   });
 
   protected readonly notes = computed<PrintNote[]>(() =>

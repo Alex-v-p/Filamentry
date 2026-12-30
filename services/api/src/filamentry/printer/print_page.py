@@ -23,7 +23,7 @@ from filamentry.printer.fact_schemas import (
     SlotAtStart,
     UnchangedSpool,
 )
-from filamentry.printer.form_facts import end_view
+from filamentry.printer.form_facts import basis_of, end_view
 from filamentry.printer.form_lines import as_form_lines, draft_lines, spool_ref
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
@@ -31,6 +31,7 @@ from filamentry.printer.print_list import length_of, model_names_of
 from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage
+from filamentry.printer.schemas import SuggestedLineView
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import AmountState, SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
@@ -44,9 +45,24 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
     # First: it tries the removal and takes it back, which makes the session read everything again.
     removal = _removal(session, attempt)
-    [view] = views.attempt_views(session, [attempt])
+    view = views.attempt_view(session, attempt)
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     lines = as_form_lines(session, attempt, draft_lines(session, attempt))
+    basis = None
+    if is_by_hand(attempt) and attempt.state == AttemptState.RUNNING:
+        basis = basis_of(session, attempt, lines)
+        view.suggested_lines = [
+            SuggestedLineView(
+                spool_id=line.spool.spool_id if line.spool else None,
+                channel=line.channel,
+                estimate_g=line.estimate_g,
+                suggested_g=line.suggested_g,
+                provenance=line.provenance,
+                estimate_stale=line.empty_because == "estimate_old",
+            )
+            for line in lines
+        ]
+
     length_s, is_minimum = _length_so_far(attempt, job)
     cost_lines = _cost_lines(session, attempt, lines)
     cost, cost_is_minimum, cost_is_estimate = _cost(session, attempt, lines, cost_lines)
@@ -55,6 +71,7 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
 
     return PrintPage(
         attempt=view,
+        basis=basis,
         model_id=model_id,
         model_name=model_name,
         progress_pct=job.last_progress_pct if job else None,
@@ -135,6 +152,11 @@ def _model_of(session: Session, attempt: Attempt) -> tuple[UUID | None, str | No
 
         if found is not None:
             return found
+
+    if not contents and attempt.logged_model_id is not None:
+        models = library.model_summaries(session, [attempt.logged_model_id])
+        if models:
+            return attempt.logged_model_id, next(iter(models)).name
 
     return None, contents[0].model_name if contents else None
 

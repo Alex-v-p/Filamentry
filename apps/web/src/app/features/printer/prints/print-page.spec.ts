@@ -210,6 +210,27 @@ describe('the page of one print', () => {
     fixture.destroy();
   });
 
+  it('previews Done from the running print without opening a second form', async () => {
+    const { fixture, http } = await openPrint();
+    const attempt = {
+      ...PRINT.attempt,
+      state: 'running',
+      ended_by: null,
+      contents: [{ model_name: 'Clip', copies: 4 }],
+      suggested_lines: [{ spool_id: 'black', channel: 1, estimate_g: '12.345', suggested_g: null }],
+    };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt });
+    await settle();
+
+    http.expectNone('/api/v1/printer/attempts/print-1/form');
+    const card = (fixture.nativeElement as HTMLElement).querySelector('app-quick-print-actions')!;
+    expect(card.textContent).toContain('4 good pieces');
+    expect(card.textContent).toContain('≈12.345 g · Black A');
+    fixture.destroy();
+  });
+
   it('updates the slot heading and its contents together when a logged print ends', async () => {
     const { fixture, http } = await openPrint();
     const element = fixture.nativeElement as HTMLElement;

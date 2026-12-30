@@ -327,3 +327,35 @@ it('gives every line a key of its own, the same after reading them again', () =>
   expect(new Set(keys).size).toBe(3);
   expect(lineKeys(places)).toEqual(keys);
 });
+
+it('round trips thousandths without grouping, including comma entry and saved zero', () => {
+  for (const text of ['12.345', '12,345']) {
+    const line = lineState(source(), { amount: typed(text) }, 'good');
+    expect(usageLine(line, source()).grams).toBe('12.345');
+  }
+  for (const amount of ['0', '12.345', '12345']) {
+    const measured = source({ origin: 'measured', suggested_g: amount });
+    const line = lineState(measured, {}, 'failed');
+    expect(line.grams).toBe(amount);
+    expect(usageLine(line, measured).grams).toBe(amount.includes('.') ? amount : amount + '.00');
+  }
+});
+
+it('keeps the total open around a weighing without demanding a timing decision', () => {
+  const asked = source({ question: weighed });
+  const state = lineState(asked, {}, 'failed');
+  expect(usageLine(state, asked)).toMatchObject({
+    grams: null,
+    part_after_unknown: true,
+    after_weigh_in_g: null,
+  });
+});
+
+it('keeps entered use ahead of a later measurement and clears an inherited failure estimate', () => {
+  const saved = { ...SAVED_AFTER_ONLY, grams: '12.345', after_weigh_in_g: null };
+  const actual = source({ origin: 'measured', suggested_g: '30' }, saved);
+  expect(lineState(actual, {}, 'failed').grams).toBe('12.345');
+  const estimated = source({}, { ...saved, provenance: 'slicer' });
+  expect(lineState(estimated, {}, 'failed').grams).toBe('');
+  expect(lineState(estimated, {}, 'good').grams).toBe('12.345');
+});

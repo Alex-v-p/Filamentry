@@ -8943,6 +8943,8 @@ export interface components {
             ended_after: string | null;
             /** Ended By */
             ended_by: string | null;
+            /** Event Id */
+            event_id?: string | null;
             /** Form Is Folded */
             form_is_folded: boolean;
             /** Has Photo */
@@ -8956,6 +8958,8 @@ export interface components {
             id: string;
             /** Is Demo */
             is_demo: boolean;
+            /** Issues */
+            issues?: components["schemas"]["Issue"][];
             /** Joined Late */
             joined_late: boolean;
             /** Label */
@@ -8968,6 +8972,8 @@ export interface components {
             /** Notes */
             notes: string | null;
             origin: components["schemas"]["AttemptOrigin"];
+            /** Outside Plan */
+            outside_plan?: boolean;
             owner_result: components["schemas"]["OwnerResult"] | null;
             /** Planned Run Id */
             planned_run_id: string | null;
@@ -8990,6 +8996,7 @@ export interface components {
             state: components["schemas"]["AttemptState"];
             /** Suggested Lines */
             suggested_lines: components["schemas"]["SuggestedLineView"][];
+            undo?: components["schemas"]["UndoRef"] | null;
             /** Undo Id */
             undo_id?: string | null;
             /** Usage Confirmed */
@@ -10204,11 +10211,8 @@ export interface components {
         ConfirmRequest: {
             /** Basis */
             basis?: string | null;
-            /**
-             * Contents
-             * @default []
-             */
-            contents: components["schemas"]["ContentResultRequest"][];
+            /** Contents */
+            contents?: components["schemas"]["ContentResultRequest"][] | null;
             /** Corrects */
             corrects?: number | null;
             /** Elapsed S */
@@ -10224,6 +10228,16 @@ export interface components {
             notes?: string | null;
             /** Outcome */
             outcome?: ("succeeded" | "failed" | "cancelled") | null;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /**
+             * Patch
+             * @default false
+             */
+            patch: boolean;
             photo?: components["schemas"]["PhotoChoice"] | null;
             result?: components["schemas"]["OwnerResult"] | null;
             times?: components["schemas"]["TimesRequest"] | null;
@@ -10292,6 +10306,20 @@ export interface components {
         ContentCopies: {
             /** Copies */
             copies: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /** ContentResult */
+        ContentResult: {
+            /** Failed */
+            failed?: number | null;
+            /** Fit */
+            fit?: ("untested" | "fit_confirmed" | "poor_fit" | "failed") | null;
+            /** Good */
+            good?: number | null;
             /**
              * Revision Id
              * Format: uuid
@@ -12172,7 +12200,7 @@ export interface components {
             /** Label */
             label: string;
             /** Material */
-            material: string;
+            material: string | null;
             /**
              * Spool Id
              * Format: uuid
@@ -13088,7 +13116,10 @@ export interface components {
             in_slot_from?: string | null;
             /** In Slot Until */
             in_slot_until?: string | null;
+            /** Line Id */
+            line_id?: string | null;
             origin?: components["schemas"]["GramsOrigin"] | null;
+            provenance?: components["schemas"]["Provenance"] | null;
             question?: components["schemas"]["WeighingQuestion"] | null;
             /**
              * Shape Not Checked
@@ -14855,14 +14886,13 @@ export interface components {
         };
         /**
          * LogAttemptRequest
-         * @description What was printed: a name, a plate, or ``copies`` of a revision.
+         * @description All subject fields may be left blank.
          */
         LogAttemptRequest: {
-            /**
-             * Contents
-             * @default []
-             */
-            contents: components["schemas"]["ContentResultRequest"][];
+            /** Basis */
+            basis?: string | null;
+            /** Contents */
+            contents?: components["schemas"]["ContentResultRequest"][] | null;
             /**
              * Copies
              * @default 1
@@ -14879,10 +14909,22 @@ export interface components {
             imported: boolean;
             /** Lines */
             lines?: components["schemas"]["UsageLineRequest"][] | null;
+            /** Model Id */
+            model_id?: string | null;
             /** Name */
             name?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * Outside Plan
+             * @default false
+             */
+            outside_plan: boolean;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
             photo?: components["schemas"]["PhotoChoice"] | null;
             /** Planned Run Id */
             planned_run_id?: string | null;
@@ -14897,6 +14939,8 @@ export interface components {
             started_at?: string | null;
             /** Status */
             status?: ("started" | "finished" | "failed") | null;
+            /** Version */
+            version?: number | null;
         };
         /** LoosePhotoView */
         LoosePhotoView: {
@@ -18903,6 +18947,8 @@ export interface components {
          */
         PrintPage: {
             attempt: components["schemas"]["AttemptView"];
+            /** Basis */
+            basis?: string | null;
             /** Cost */
             cost: string | null;
             /** Cost Exact */
@@ -19807,6 +19853,46 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * RecordRunRequest
+         * @description The same optional evidence as the result form, with the run as the subject.
+         */
+        RecordRunRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "started" | "good" | "failed" | "unknown";
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Basis */
+            basis?: string | null;
+            /** Contents */
+            contents?: components["schemas"]["ContentResult"][] | null;
+            /** Corrects */
+            corrects?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Lines */
+            lines?: components["schemas"]["UsageLine"][] | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /**
+             * Patch
+             * @default false
+             */
+            patch: boolean;
+            photo?: components["schemas"]["PhotoChoice"] | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Version */
+            version?: number | null;
         };
         /** Refusal */
         Refusal: {
@@ -23846,6 +23932,26 @@ export interface components {
             /** Rejected */
             rejected: components["schemas"]["RejectedFileOut"][];
         };
+        /** UsageLine */
+        UsageLine: {
+            /** After Weigh In G */
+            after_weigh_in_g?: string | null;
+            /** Channel */
+            channel?: number | null;
+            /** Grams */
+            grams?: string | null;
+            /** Line Id */
+            line_id?: string | null;
+            /**
+             * Part After Unknown
+             * @default false
+             */
+            part_after_unknown: boolean;
+            /** @default manual */
+            provenance: components["schemas"]["Provenance"];
+            /** Spool Id */
+            spool_id?: string | null;
+        };
         /** UsageLineRequest */
         UsageLineRequest: {
             /** After Weigh In G */
@@ -23854,6 +23960,8 @@ export interface components {
             channel?: number | null;
             /** Grams */
             grams?: string | null;
+            /** Line Id */
+            line_id?: string | null;
             /**
              * Part After Unknown
              * @default false
@@ -23872,6 +23980,8 @@ export interface components {
             channel: number | null;
             /** Grams */
             grams: string | null;
+            /** Line Id */
+            line_id?: string | null;
             /**
              * Part After Unknown
              * @default false
@@ -37334,7 +37444,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordRunRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -37342,7 +37456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AttemptView"];
                 };
             };
             /** @description Any failure */

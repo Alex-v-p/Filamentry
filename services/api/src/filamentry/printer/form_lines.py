@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import EstimateState
 from filamentry.printer import waiting
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.line_origins import left_for_line
 from filamentry.printer.models import Attempt
@@ -30,7 +30,7 @@ from filamentry.printer.result_contracts import (
     WeighingQuestion,
 )
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import saved_form
+from filamentry.printer.saved_form import as_usage, saved_form, stored_lines
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState, SlotKind, SpoolStock, UsageLine
@@ -107,6 +107,10 @@ def _open_form(
     measured = spools.measured_by_weighing(session, attempt.id)
     per_slot = Counter((one.slot_kind, one.channel) for one in in_slots)
     without_waste = _booked_without_waste(session, attempt)
+    stored = stored_lines(attempt)
+    displayed = (
+        as_usage(stored, editable=True) if any(row.get("entries") for row in stored) else saved
+    )
     lines = [
         _saved_line(
             line,
@@ -115,8 +119,14 @@ def _open_form(
             _measured_for(line, saved, measured),
             waste_missing=line.waste_missing or (line.spool_id, line.channel) in without_waste,
         )
-        for line in saved
+        for line in displayed
     ]
+    # A running manual form names spools only. It has no saved consumption yet.
+    if attempt.state == AttemptState.RUNNING and form and form.result is None:
+        lines = [
+            _with_estimate(attempt, line) if line.grams is None and not line.was_changed else line
+            for line in lines
+        ]
     there = {line.spool_id for line in saved}
 
     # An unknown spool only where no saved line is about it.
@@ -141,7 +151,7 @@ def _open_form(
         for one in others
     ]
 
-    if lines and not names_a_slot and all(line.stock is None for line in lines):
+    if not saved and lines and not names_a_slot and all(line.stock is None for line in lines):
         # Nobody knows a slot: the plan and the plate can still say which spools it must be.
         planned = _planned_spools(session, attempt) if is_draft else {}
         found = _loaded_for_plate(session, attempt, planned)
@@ -392,6 +402,8 @@ def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]
             suggested_g=line.grams,
             estimate_g=_estimate_of(line),
             origin=_origin_of(line),
+            provenance=line.provenance or (line.estimate.provenance if line.estimate else None),
+            line_id=getattr(line.saved, "line_id", None),
             shape_not_checked=line.estimate is not None
             and line.estimate.state is EstimateState.NOT_CONFIRMED,
             waste_missing=line.waste_missing
@@ -532,3 +544,35 @@ def _before(session: Session, attempt: Attempt, stock: SpoolStock) -> Decimal | 
     )
 
     return next((line.left_g for line in before), None)
+
+
+def quick_lines(
+    session: Session, attempt: Attempt, result: OwnerResult | None, *, is_draft: bool = False
+) -> tuple[UsageLine, ...]:
+    """The same suggestions as the sheet. A reservation is never a consumption figure."""
+    lines = draft_lines(session, attempt, is_draft=is_draft)
+    questions = questions_about(session, attempt, lines)
+    selected: list[UsageLine] = []
+
+    for line in lines:
+        spool_id = line.stock.spool_id if line.stock else None
+        grams = None
+        source = Provenance.MANUAL
+        if result is not None:
+            if line.is_measured or (line.saved and line.saved.provenance is Provenance.MANUAL):
+                grams = line.grams
+                source = line.provenance or source
+            if grams is None and result is OwnerResult.GOOD and line.estimate:
+                grams = _estimate_of(line)
+                source = line.estimate.provenance or source
+        selected.append(
+            UsageLine(
+                spool_id,
+                line.channel,
+                grams,
+                source,
+                part_after_unknown=spool_id is not None and spool_id in questions,
+            )
+        )
+
+    return tuple(selected)

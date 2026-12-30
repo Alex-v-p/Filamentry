@@ -216,6 +216,8 @@ class PrintPage(BaseModel):
     """One print. ``cost`` is in the currency of the settings."""
 
     attempt: AttemptView
+    # A running manual print shows the choices for Done from this same snapshot.
+    basis: str | None = None
     model_id: UUID | None
     model_name: str | None
     # How far it is, or how far it came, by the last status.

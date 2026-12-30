@@ -3942,6 +3942,18 @@
             ],
             "title": "Ended By"
           },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
           "form_is_folded": {
             "title": "Form Is Folded",
             "type": "boolean"
@@ -3974,6 +3986,13 @@
           "is_demo": {
             "title": "Is Demo",
             "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
           },
           "joined_late": {
             "title": "Joined Late",
@@ -4033,6 +4052,10 @@
           },
           "origin": {
             "$ref": "#/components/schemas/AttemptOrigin"
+          },
+          "outside_plan": {
+            "title": "Outside Plan",
+            "type": "boolean"
           },
           "owner_result": {
             "anyOf": [
@@ -4136,6 +4159,16 @@
             },
             "title": "Suggested Lines",
             "type": "array"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "undo_id": {
             "anyOf": [
@@ -7931,13 +7964,19 @@
             "title": "Basis"
           },
           "contents": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/ContentResultRequest"
-            },
-            "maxItems": 200,
-            "title": "Contents",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentResultRequest"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contents"
           },
           "corrects": {
             "anyOf": [
@@ -8014,6 +8053,19 @@
               }
             ],
             "title": "Outcome"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "patch": {
+            "default": false,
+            "title": "Patch",
+            "type": "boolean"
           },
           "photo": {
             "anyOf": [
@@ -8340,6 +8392,63 @@
           "copies"
         ],
         "title": "ContentCopies",
+        "type": "object"
+      },
+      "ContentResult": {
+        "properties": {
+          "failed": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "untested",
+                  "fit_confirmed",
+                  "poor_fit",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id"
+        ],
+        "title": "ContentResult",
         "type": "object"
       },
       "ContentResultRequest": {
@@ -15875,10 +15984,32 @@
             ],
             "title": "In Slot Until"
           },
+          "line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
+          },
           "origin": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/GramsOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
               },
               {
                 "type": "null"
@@ -21548,16 +21679,33 @@
         "type": "object"
       },
       "LogAttemptRequest": {
-        "description": "What was printed: a name, a plate, or ``copies`` of a revision.",
+        "description": "All subject fields may be left blank.",
         "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "contents": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/ContentResultRequest"
-            },
-            "maxItems": 200,
-            "title": "Contents",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentResultRequest"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contents"
           },
           "copies": {
             "default": 1,
@@ -21614,6 +21762,18 @@
             ],
             "title": "Lines"
           },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -21637,6 +21797,19 @@
               }
             ],
             "title": "Notes"
+          },
+          "outside_plan": {
+            "default": false,
+            "title": "Outside Plan",
+            "type": "boolean"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
           },
           "photo": {
             "anyOf": [
@@ -21733,6 +21906,17 @@
               }
             ],
             "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "title": "LogAttemptRequest",
@@ -33511,6 +33695,17 @@
           "attempt": {
             "$ref": "#/components/schemas/AttemptView"
           },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "cost": {
             "anyOf": [
               {
@@ -36915,6 +37110,159 @@
           "text"
         ],
         "title": "RecentSearch",
+        "type": "object"
+      },
+      "RecordRunRequest": {
+        "description": "The same optional evidence as the result form, with the run as the subject.",
+        "properties": {
+          "action": {
+            "enum": [
+              "started",
+              "good",
+              "failed",
+              "unknown"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "contents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContentResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contents"
+          },
+          "corrects": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UsageLine"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "patch": {
+            "default": false,
+            "title": "Patch",
+            "type": "boolean"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "RecordRunRequest",
         "type": "object"
       },
       "Refusal": {
@@ -49153,6 +49501,90 @@
         "title": "UploadedPicture",
         "type": "object"
       },
+      "UsageLine": {
+        "properties": {
+          "after_weigh_in_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Weigh In G"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
+          },
+          "part_after_unknown": {
+            "default": false,
+            "title": "Part After Unknown",
+            "type": "boolean"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance",
+            "default": "manual"
+          },
+          "spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Id"
+          }
+        },
+        "title": "UsageLine",
+        "type": "object"
+      },
       "UsageLineRequest": {
         "properties": {
           "after_weigh_in_g": {
@@ -49199,6 +49631,18 @@
               }
             ],
             "title": "Grams"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
           },
           "part_after_unknown": {
             "default": false,
@@ -49269,6 +49713,18 @@
               }
             ],
             "title": "Grams"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
           },
           "part_after_unknown": {
             "default": false,
@@ -51703,8 +52159,15 @@
             "type": "string"
           },
           "material": {
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           },
           "spool_id": {
             "format": "uuid",
@@ -76343,11 +76806,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
               }
             },
             "description": "Successful Response"

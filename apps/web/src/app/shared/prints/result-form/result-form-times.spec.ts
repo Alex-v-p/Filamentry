@@ -51,7 +51,7 @@ async function openChange(): Promise<void> {
 }
 
 async function saveChange() {
-  await press('Save changes');
+  await press('Save change');
   await answerPreviews();
 
   return saves();
@@ -103,7 +103,7 @@ it('saves no time that can’t be read or doesn’t exist', async () => {
 it('locks the times while saving', async () => {
   await openChange();
   await change(timeFields().endTime, '19:45');
-  await press('Save changes');
+  await press('Save change');
 
   expect(timeFields().endTime.readOnly).toBe(true);
 });
@@ -125,7 +125,7 @@ it('marks a future day and a future time beside their fields before saving', asy
   await change(endTime, '19:01');
   expect(feedback(endTime)).toContain('A print cannot be logged in the future.');
 
-  await press('Save print');
+  await press('Primary action');
   http.expectNone('/api/v1/printer/attempts');
   await change(endTime, '19:00');
   expect(endTime.getAttribute('aria-invalid')).toBeNull();
@@ -149,7 +149,7 @@ it('asks for the day beside the field when leaving a time without its day', asyn
 it('saves no print with the lines of an earlier draft', async () => {
   await open(log);
   await press('Still printing');
-  await press('Save print');
+  await press('Primary action');
   http.expectNone('/api/v1/printer/attempts');
 
   http.expectOne(DRAFT_FORM).flush(
@@ -160,13 +160,13 @@ it('saves no print with the lines of an earlier draft', async () => {
     },
   );
   await settle();
-  await press('Save print');
+  await press('Primary action');
   http.expectNone('/api/v1/printer/attempts');
   expect(button('Try again')).toBeDefined();
 
   await press('Try again');
   await answerFacts();
-  await press('Save print');
+  await press('Primary action');
   await answerPreviewsOfLog();
   http.expectOne('/api/v1/printer/attempts');
 });
@@ -185,7 +185,7 @@ it('asks for the lines of the kept answers when it is opened again', async () =>
   await open(log);
   await press('Still printing');
   await answerFacts();
-  await press('Save print');
+  await press('Primary action');
   await answerPreviewsOfLog();
   expect(http.match('/api/v1/printer/attempts')).toHaveLength(1);
 
@@ -199,7 +199,8 @@ it('asks for the lines of the kept answers when it is opened again', async () =>
   expect(draft.request.body).toMatchObject({ status: 'started' });
 });
 
-it('saves two colours without a known spool as one unknown line', async () => {
+// Quick plan §2 keeps each unallocated colour editable, including untouched blanks.
+it('saves both unknown colours with distinct IDs', async () => {
   const unknown = {
     ...facts().lines[0],
     spool: null,
@@ -209,14 +210,16 @@ it('saves two colours without a known spool as one unknown line', async () => {
   };
 
   await open(log, facts({ lines: [unknown, unknown] }));
-  await press('Save print');
+  await press('Primary action');
   await answerPreviewsOfLog();
 
   const save = http.expectOne('/api/v1/printer/attempts');
 
   expect(save.request.body.lines).toEqual([
-    expect.objectContaining({ spool_id: null, grams: null }),
+    expect.objectContaining({ spool_id: null, grams: null, line_id: expect.any(String) }),
+    expect.objectContaining({ spool_id: null, grams: null, line_id: expect.any(String) }),
   ]);
+  expect(save.request.body.lines[0].line_id).not.toBe(save.request.body.lines[1].line_id);
 });
 
 it('asks for the half that is missing, and allows both to be empty', () => {

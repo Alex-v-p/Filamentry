@@ -25,12 +25,12 @@ it('empties all answers with Don’t know yet', () => {
   });
 });
 
-it('asks for one good and one failed piece with Partly good', () => {
-  const problem = 'Choose which parts are good.';
-
-  expect(partsProblem('partly_good', parts, { hood: 1, rail: 2 })).toBe(problem);
-  expect(partsProblem('partly_good', parts, { hood: 0, rail: 0 })).toBe(problem);
+it('quick rule 2 allows absent partial counts and refuses impossible ones', () => {
+  expect(partsProblem('partly_good', parts, {})).toBeNull();
+  expect(partsProblem('partly_good', parts, { hood: 1, rail: null })).toBeNull();
   expect(partsProblem('partly_good', parts, { hood: 1, rail: 1 })).toBeNull();
+  expect(partsProblem('partly_good', parts, { rail: 3 })).toContain('0 to 2');
+  expect(partsProblem('partly_good', parts, { rail: -1 })).toContain('0 to 2');
 });
 
 it('follows the parts: all good is Good, some Partly good, none Failed', () => {

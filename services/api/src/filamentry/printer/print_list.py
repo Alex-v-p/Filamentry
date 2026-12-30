@@ -74,7 +74,7 @@ _LENGTH_S = func.coalesce(
 _HAS_CONTENTS = (
     select(AttemptContentRow.attempt_id).where(AttemptContentRow.attempt_id == Attempt.id).exists()
 )
-_WITHOUT_MODEL = and_(Attempt.plate_id.is_(None), ~_HAS_CONTENTS)
+_WITHOUT_MODEL = and_(Attempt.plate_id.is_(None), Attempt.logged_model_id.is_(None), ~_HAS_CONTENTS)
 _BY_HAND = Attempt.origin == AttemptOrigin.MANUAL
 
 # Partly good counts as good.
@@ -284,6 +284,7 @@ class _Around:
     models_of_plates: Mapping[UUID, tuple[UUID, str]]
     spools: Mapping[UUID, SpoolRef]
     costs: Mapping[UUID, AttemptCost]
+    models: Mapping[UUID, str]
     pictures: Mapping[UUID, UUID | None]
     waiting: Collection[UUID]
 
@@ -315,6 +316,9 @@ def _around(session: Session, rows: Sequence[Attempt]) -> _Around:
     model_ids = {ref.model_id for ref in revisions.values()}
     model_ids |= {model_id for model_id, _ in models_of_plates.values()}
 
+    model_ids |= {row.logged_model_id for row in rows if row.logged_model_id is not None}
+    models = library.model_summaries(session, sorted(model_ids))
+
     return _Around(
         contents=contents,
         revisions=revisions,
@@ -322,10 +326,8 @@ def _around(session: Session, rows: Sequence[Attempt]) -> _Around:
         costs=spools.attempt_costs(
             session, [row.id for row in rows if row.usage_confirmed], exact=True
         ),
-        pictures={
-            model.id: picture_of_model(model)
-            for model in library.model_summaries(session, sorted(model_ids))
-        },
+        models={model.id: model.name for model in models},
+        pictures={model.id: picture_of_model(model) for model in models},
         spools={
             stock.spool_id: spool_ref(stock)
             for stock in (spools.list_stock(session, sorted(spool_ids)) if spool_ids else ())
@@ -398,6 +400,9 @@ def _model_of(
         return None, contents[0].model_name
 
     if attempt.plate_id is None:
+        model_id = attempt.logged_model_id
+        if model_id is not None and model_id in around.models:
+            return model_id, around.models[model_id]
         return None, None
 
     return around.models_of_plates.get(attempt.plate_id, (None, None))

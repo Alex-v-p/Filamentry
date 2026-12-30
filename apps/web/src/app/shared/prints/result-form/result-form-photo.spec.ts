@@ -1,16 +1,22 @@
+import { TestBed } from '@angular/core/testing';
+import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import type { TestRequest } from '@angular/common/http/testing';
 
 import {
   answerPreviews,
   attempt,
   confirm,
+  DRAFT_FORM,
+  effect,
   element,
+  facts,
   fixture,
   gramsField,
   http,
   open,
   openInDrawer,
   press,
+  previews,
   saves,
   setUpResultForm,
   settle,
@@ -66,7 +72,7 @@ it('saves what was checked when a photo is still uploading', async () => {
 
   const upload = await choosePhoto();
 
-  await press('Confirm print');
+  await press('Primary action');
   expect(saves()).toEqual([]);
 
   gramsField().value = '';
@@ -89,7 +95,7 @@ it('saves nothing when the photo doesn’t arrive', async () => {
 
   const upload = await choosePhoto();
 
-  await press('Confirm print');
+  await press('Primary action');
   upload.flush(
     { code: 'disk_full', detail: 'The disk is full.' },
     { status: 507, statusText: 'Insufficient Storage' },
@@ -105,7 +111,7 @@ it('saves nothing after the form went away', async () => {
 
   const upload = await choosePhoto();
 
-  await press('Confirm print');
+  await press('Primary action');
   fixture.destroy();
   upload.flush({ id: 'photo' });
   await vi.advanceTimersByTimeAsync(20_000);
@@ -119,7 +125,7 @@ it('keeps the photo of a save that may still go through', async () => {
   await open(confirm);
   (await choosePhoto()).flush({ id: 'photo' });
   await settle();
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
   expect(saves()).toHaveLength(1);
   await settle(16_000);
@@ -133,7 +139,7 @@ it('keeps the photo when the form goes away while it saves', async () => {
   await open(confirm);
   (await choosePhoto()).flush({ id: 'photo' });
   await settle();
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
 
   const [save] = saves();
@@ -175,4 +181,65 @@ it('deletes the photo with the changes that are discarded', async () => {
   await press('Discard changes');
 
   http.expectOne(`${PHOTOS}/photo`);
+});
+
+it('1 confirmation + 1 retry of the photo + 1 save never duplicates the print', async () => {
+  await open(confirm);
+  const upload = await choosePhoto();
+  await press('Confirm good');
+  upload.flush(
+    { code: 'disk_full', detail: 'The disk is full.' },
+    {
+      status: 507,
+      statusText: 'Insufficient Storage',
+    },
+  );
+  await settle();
+  expect(saves()).toHaveLength(0);
+  await press('Retry photo');
+  const retry = http.expectOne(PHOTOS);
+  expect(retry.request.body.get('photo')).toEqual(upload.request.body.get('photo'));
+  retry.flush({ id: 'retry' });
+  await settle();
+  await press('Confirm good');
+  await answerPreviews();
+  const written = saves();
+  expect(written).toHaveLength(1);
+  expect(written[0].request.body.photo.upload_id).toBe('retry');
+});
+
+it('asks before recording a start without the uploaded photo', async () => {
+  await open({ use: 'log', about: { modelId: 'clip' } });
+  (await choosePhoto()).flush({ id: 'photo' });
+  await settle();
+  await press('Started');
+  const dialog = TestBed.inject(FakeSurfaces).current!;
+  expect(dialog.element.textContent).toContain('photo');
+  dialog.element.querySelector<HTMLElement>('[data-surface-focus]')!.click();
+  await settle();
+  expect(element.textContent).toContain('clip.jpg');
+  http.expectNone(PHOTOS + '/photo');
+  http.expectNone('/api/v1/printer/attempts');
+});
+
+it('can discard an unfinished upload without waiting for it or attaching it later', async () => {
+  await open({ use: 'log', about: { modelId: 'clip' } });
+  const upload = await choosePhoto();
+  await press('Started');
+  const dialog = TestBed.inject(FakeSurfaces).current!;
+  expect(dialog.element.textContent).toContain('photo');
+  [...dialog.element.querySelectorAll('button')]
+    .find((b) => b.textContent.includes('Discard'))!
+    .click();
+  await settle();
+  http.expectOne(DRAFT_FORM).flush(facts());
+  await settle();
+  previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
+  await settle();
+  const start = http.expectOne('/api/v1/printer/attempts');
+  expect(start.request.body.status).toBe('started');
+  expect(start.request.body.photo).toBeUndefined();
+  upload.flush({ id: 'late' });
+  await settle();
+  http.expectOne({ method: 'DELETE', url: PHOTOS + '/late' }).flush(null);
 });

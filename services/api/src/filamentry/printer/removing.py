@@ -124,7 +124,7 @@ def hide(
 
     Requires the locks on the print, its planned run and every spool.
     """
-    kept, was_counted = saved_form(session, attempt), is_counted(attempt)
+    kept, was_counted = saved_form(session, attempt, editable=True), is_counted(attempt)
     waited_because = attempt.waiting_because
     run_id = attempt.planned_run_id
     completion.take_back(session, actor, attempt, request_key, because)
@@ -183,7 +183,7 @@ def put_back(
         raise ConflictError("This print isn't removed.", code="not_removed")
 
     run_id = attempt.removed_from_run_id
-    form, because = waiting_form(attempt), attempt.waiting_because
+    form, because = waiting_form(attempt, editable=True), attempt.waiting_because
     attempt.removed_at = None
     attempt.removed_from_run_id = None
     drop_form(attempt)

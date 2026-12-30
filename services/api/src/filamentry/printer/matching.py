@@ -73,7 +73,7 @@ def planned_run_for(session: Session, attempt: Attempt, plate_id: UUID | None) -
     None for a print that ended before the plan was accepted: the plan was made to print the plate
     after that, so it stays planned and keeps its filament.
     """
-    if plate_id is None or attempt.origin == AttemptOrigin.IMPORTED:
+    if plate_id is None or attempt.outside_plan or attempt.origin == AttemptOrigin.IMPORTED:
         return None
 
     waiting = plan().planned_plates(session, [plate_id]).get(plate_id, ())
@@ -126,6 +126,7 @@ def link_run(session: Session, attempt: Attempt, planned_run_id: UUID) -> None:
     # First what kind of print it is, or spools can't tell that the plate is of the other kind.
     filament_use.report(session, attempt)
     attempt.planned_run_id = planned_run_id
+    attempt.outside_plan = False
     session.flush()
     spools.link_run(session, attempt.id, planned_run_id)
 
@@ -290,6 +291,9 @@ def link_by_itself(
     attempt = session.get(Attempt, attempt_id, with_for_update=True, populate_existing=True)
 
     if attempt is None or attempt.merged_into_id is not None or attempt.removed_at is not None:
+        return False
+
+    if attempt.outside_plan:
         return False
 
     if active_match(session, attempt.id) is not None or attempt.origin != AttemptOrigin.OBSERVED:

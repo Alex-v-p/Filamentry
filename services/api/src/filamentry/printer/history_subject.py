@@ -139,6 +139,8 @@ def _subject(
         model, has_several_parts = _model_without_known_part(session, plate.model_id)
     elif len(models) == 1:
         [model] = models.values()
+    elif not models and attempt.logged_model_id is not None:
+        model, has_several_parts = _model_without_known_part(session, attempt.logged_model_id)
 
     only = refs[0] if len(refs) == 1 and is_complete else None
     # A part of another model than the plate's own says nothing about that one.

@@ -64,22 +64,17 @@ export function resultAfterPart(
   return parts.every((part) => goods[part.id] === 0) ? 'failed' : 'partly_good';
 }
 
-/** Partly good needs at least one good and one failed piece. */
+/** Counts may be unknown. Only impossible quantities prevent saving. */
 export function partsProblem(
-  result: Choice | null,
+  _result: Choice | null,
   parts: readonly PartCount[],
   goods: Goods,
 ): string | null {
-  if (result !== 'partly_good') {
-    return null;
-  }
-
-  const hasGood = parts.some((part) => (goods[part.id] ?? 0) > 0);
-  const hasFailed = parts.some((part) => {
+  for (const part of parts) {
     const good = goods[part.id];
-
-    return good !== null && good !== undefined && good < part.copies;
-  });
-
-  return hasGood && hasFailed ? null : 'Choose which parts are good.';
+    if (good != null && (!Number.isInteger(good) || good < 0 || good > part.copies)) {
+      return `Enter 0 to ${part.copies} good pieces, or leave it blank.`;
+    }
+  }
+  return null;
 }

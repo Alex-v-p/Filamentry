@@ -1,6 +1,8 @@
 /** Prints to confirm, in two groups (D6, "Prints to confirm"). */
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { lineState } from '../../../shared/prints/result-form/line-values';
+import { QuickPrintActions } from '../../../shared/prints/result-form/quick-print-actions';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -32,7 +34,6 @@ import {
   acceptSentence,
   acceptWords,
   asksForGrams,
-  grams,
   reasonText,
   wasteWarning,
 } from './waiting-words';
@@ -45,6 +46,7 @@ const NAMES_ASKED = 5;
 
 interface Row {
   id: string;
+  quick: { use: 'confirm'; printId: string; version: number; basis: string } | null;
 
   name: string;
 
@@ -70,18 +72,34 @@ interface Row {
   button: string;
 }
 
+function stockReview({ attempt }: Waiting): boolean {
+  return !!attempt.owner_result && attempt.owner_result !== 'unknown' && !attempt.waiting_because;
+}
+
 function rowOf(print: Waiting): Row {
   const { attempt, reason } = print;
-  const hasEstimate = reason === null;
-  const isMeasured = print.lines.every((line) => line.origin === 'measured');
-  const amounts = print.lines.map((line) => {
-    const amount = grams(line.suggested_g);
-
+  const quick = !attempt.confirmed_at && !attempt.waiting_because;
+  // Eligibility for the group is stricter than the individual Good action.
+  const origins = new Set<string>();
+  const amounts = print.lines.map((line, index) => {
+    const state = lineState(
+      { key: String(index), server: line, saved: null, savedAt: null, estimateProvenance: null },
+      {},
+      'good',
+    );
+    if (state.note && state.grams) {
+      origins.add(state.note);
+    }
+    const amount = state.grams ? (state.isSlicerValue ? '≈' : '') + state.grams + ' g' : 'Unknown';
     return print.lines.length > 1 ? `${amount} ${line.spool?.label ?? 'Unknown'}` : amount;
   });
+  const reasonWords = reason === null ? '' : reasonText(reason, print);
 
   return {
     id: attempt.id,
+    quick: quick
+      ? { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis }
+      : null,
     name: attemptName(attempt),
     parts: attempt.contents
       .map((content) => content.part_name)
@@ -97,21 +115,21 @@ function rowOf(print: Waiting): Row {
       code: line.spool?.code ?? null,
       colour: line.spool?.colour_hex ?? null,
     })),
-    // Grams are shown only with where they come from; without that they are unknown.
-    used: hasEstimate ? amounts.join(', ') : 'Unknown',
-    under: hasEstimate
-      ? isMeasured
-        ? 'Measured'
-        : 'Estimated by the slicer'
-      : reasonText(reason, print),
-    waste: hasEstimate ? wasteWarning(print) : null,
-    button: reason !== null && asksForGrams(reason) ? 'Enter grams' : 'Confirm',
+    used: quick && origins.size ? 'If good · ' + amounts.join(', ') : 'Unknown',
+    under: quick ? [...origins, reasonWords].filter(Boolean).join(' · ') : reasonWords,
+    waste: quick ? wasteWarning(print) : null,
+    button: stockReview(print)
+      ? 'Review grams'
+      : reason !== null && asksForGrams(reason)
+        ? 'Enter grams'
+        : 'Confirm',
   };
 }
 
 @Component({
   selector: 'app-confirm-list',
   imports: [
+    QuickPrintActions,
     DemoMark,
     TimeText,
     EmptyState,
@@ -129,19 +147,12 @@ function rowOf(print: Waiting): Row {
     <div class="row g12 wrap">
       <div class="grow">
         <h1 class="t1" tabindex="-1">{{ heading() }}</h1>
-        <p class="m">
-          Filament is only taken off a spool when you confirm. Until then it stays reserved.
-        </p>
+        <p class="m">Save the result now. You can fill in missing grams later.</p>
       </div>
 
       <a class="btn" [routerLink]="links.prints">All prints</a>
 
-      <button
-        type="button"
-        class="btn"
-        [attr.aria-disabled]="offline() || null"
-        (click)="log($event)"
-      >
+      <button type="button" class="btn" (click)="log($event)">
         <app-icon name="plus" />
         Log a print
       </button>
@@ -230,15 +241,22 @@ function rowOf(print: Waiting): Row {
                       }
                     </span>
 
-                    <button
-                      type="button"
-                      class="btn sm"
-                      [attr.aria-label]="row.button + ' ' + row.name"
-                      [attr.aria-disabled]="offline() || null"
-                      (click)="confirm(row.id, $event)"
-                    >
-                      {{ row.button }}
-                    </button>
+                    @if (row.quick; as quick) {
+                      <app-quick-print-actions
+                        [input]="quick"
+                        [reported]="true"
+                        (changed)="list.reload()"
+                      />
+                    } @else {
+                      <button
+                        type="button"
+                        class="btn min-h-11"
+                        [attr.aria-label]="row.button + ' ' + row.name"
+                        (click)="confirm(row.id, $event)"
+                      >
+                        {{ row.button }}
+                      </button>
+                    }
                   </li>
                 }
               </ul>
@@ -259,6 +277,9 @@ function rowOf(print: Waiting): Row {
                     </p>
                   </div>
 
+                  @if (offline()) {
+                    <p class="s" role="status">Reconnect to accept these estimates.</p>
+                  }
                   <button
                     type="button"
                     class="btn pri"
@@ -324,7 +345,13 @@ export class ConfirmList {
 
   protected readonly heading = computed(() => {
     const data = this.list.data();
-    const count = data ? data.with_estimate.length + data.needs_number.length : null;
+    const count = data
+      ? data.with_estimate.length + data.needs_number.filter((print) => !stockReview(print)).length
+      : null;
+
+    if (!count && data?.needs_number.length) {
+      return 'Stock review';
+    }
 
     if (!count) {
       return 'Prints to confirm';
@@ -338,7 +365,16 @@ export class ConfirmList {
 
     return [
       { title: 'With an estimate', prints: data?.with_estimate ?? [], isEstimated: true },
-      { title: 'Needs a number from you', prints: data?.needs_number ?? [], isEstimated: false },
+      {
+        title: 'Open results',
+        prints: data?.needs_number.filter((print) => !stockReview(print)) ?? [],
+        isEstimated: false,
+      },
+      {
+        title: 'Stock review (optional)',
+        prints: data?.needs_number.filter(stockReview) ?? [],
+        isEstimated: false,
+      },
     ]
       .filter((group) => group.prints.length > 0)
       .map((group) => ({
@@ -364,18 +400,14 @@ export class ConfirmList {
   }
 
   protected log(event: Event): void {
-    if (!this.offline()) {
-      void this.forms.open({ use: 'log' }, event.currentTarget as HTMLElement);
-    }
+    void this.forms.open({ use: 'log' }, event.currentTarget as HTMLElement);
   }
 
   protected confirm(printId: string, event: Event): void {
     const button = event.currentTarget as HTMLElement;
 
-    if (!this.offline()) {
-      keepFocusNear(button);
-      void this.forms.open({ use: 'confirm', printId }, button);
-    }
+    keepFocusNear(button);
+    void this.forms.open({ use: 'confirm', printId }, button);
   }
 
   /** Sends exactly the rows that were shown, with their versions, as one request with one key. */
@@ -463,7 +495,7 @@ export class ConfirmList {
     const count = result.accepted.length;
     const skipped = result.skipped.length;
     const done = count === 1 ? '1 print confirmed' : `${count} prints confirmed`;
-    const left = skipped === 0 ? '' : `. ${skipped} not saved, see “Needs a number from you”`;
+    const left = skipped === 0 ? '' : `. ${skipped} not saved, check the open prints`;
 
     this.messages.withUndo(`${done}${left}`, 'the accepted estimates', result.undo_id ?? null);
   }

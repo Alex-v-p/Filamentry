@@ -87,7 +87,7 @@ import type { SpoolEffect } from './api-types';
 
       <button
         type="button"
-        class="btn quiet sm"
+        class="btn quiet min-h-11"
         data-change-spool
         [attr.aria-label]="
           spool() ? 'Change ' + spool()!.label + ' for another spool' : 'Choose the spool'
@@ -101,7 +101,7 @@ import type { SpoolEffect } from './api-types';
       @if (line().state.isAdded) {
         <button
           type="button"
-          class="btn icon quiet sm"
+          class="btn icon quiet min-h-11 min-w-11"
           [attr.aria-label]="'Take ' + (spool()?.label ?? 'this spool') + ' away'"
           [attr.aria-disabled]="locked() || null"
           (click)="removed.emit()"
@@ -118,37 +118,35 @@ import type { SpoolEffect } from './api-types';
 
       <div class="row g8">
         <div class="input grow gap-2" [class.err]="error()">
-          @if (line().state.isUnknown) {
-            <input [id]="id()" type="text" readonly value="Unknown" />
-          } @else {
-            <input
-              data-grams
-              [id]="id()"
-              type="text"
-              inputmode="decimal"
-              autocomplete="off"
-              [readOnly]="locked()"
-              [value]="line().state.grams"
-              [attr.aria-invalid]="error() ? true : null"
-              [attr.aria-describedby]="id() + '-help'"
-              (input)="type($event)"
-              (keydown.enter)="entered.emit($event)"
-            />
-
-            <span class="m">g</span>
+          @if (line().state.isSlicerValue) {
+            <span class="m" aria-label="Estimated">≈</span>
           }
+          <input
+            data-grams
+            [id]="id()"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="Unknown"
+            [readOnly]="locked()"
+            [value]="line().state.grams"
+            [attr.aria-describedby]="id() + '-help'"
+            (input)="type($event)"
+            (keydown.enter)="entered.emit($event)"
+          />
+          <span class="m">g</span>
         </div>
 
-        <button
-          type="button"
-          class="chip h-11"
-          data-unknown
-          [attr.aria-pressed]="line().state.isUnknown"
-          [attr.aria-disabled]="locked() || null"
-          (click)="toggleUnknown()"
-        >
-          Don’t know yet
-        </button>
+        @if (line().state.leftOut) {
+          <button
+            type="button"
+            class="btn min-h-11"
+            [attr.aria-disabled]="locked() || null"
+            (click)="toggleUnknown()"
+          >
+            {{ line().state.isUnknown ? 'Restore' : 'Clear earlier amount' }}
+          </button>
+        }
       </div>
     }
 
