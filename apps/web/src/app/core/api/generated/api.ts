@@ -9021,6 +9021,8 @@ export interface components {
             /** Outside Plan */
             outside_plan?: boolean;
             owner_result: components["schemas"]["OwnerResult"] | null;
+            /** Plan Changed At Start */
+            plan_changed_at_start?: boolean;
             /** Planned Run Id */
             planned_run_id: string | null;
             /** Plate Id */
@@ -11936,13 +11938,7 @@ export interface components {
             /** Net G */
             net_g: string | null;
         };
-        /**
-         * FilamentList
-         * @description At most 500 spools; ``total`` is how many match.
-         *
-         *     ``counts_own_only``: as soon as there is a spool of the owner's own, every count and total
-         *     leaves the samples out, and ``sample_spools`` says how many. The rows keep them.
-         */
+        /** FilamentList */
         FilamentList: {
             choices: components["schemas"]["ListChoices"];
             /** Counts Own Only */
@@ -11962,6 +11958,8 @@ export interface components {
             spools_in_use: number;
             /** Total */
             total: number;
+            /** Unassigned Print Ids */
+            unassigned_print_ids?: string[];
             /** Used Up */
             used_up: components["schemas"]["UsedUpRow"][];
             /** Used Up Count */
@@ -17509,6 +17507,8 @@ export interface components {
             /** In Use Label */
             in_use_label: string | null;
             kind: components["schemas"]["PartKind"];
+            /** Last Result */
+            last_result?: string | null;
             /** Name */
             name: string | null;
             /** Next Revision Label */
@@ -24845,6 +24845,8 @@ export interface components {
          * @description The spool was weighed during the print, or at a moment that may lie before its end.
          */
         WeighingQuestion: {
+            /** Counted After */
+            counted_after?: boolean;
             /**
              * Effective Weighed At
              * Format: date-time

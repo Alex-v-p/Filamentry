@@ -4222,6 +4222,10 @@
               }
             ]
           },
+          "plan_changed_at_start": {
+            "title": "Plan Changed At Start",
+            "type": "boolean"
+          },
           "planned_run_id": {
             "anyOf": [
               {
@@ -13385,7 +13389,6 @@
         "type": "object"
       },
       "FilamentList": {
-        "description": "At most 500 spools; ``total`` is how many match.\n\n``counts_own_only``: as soon as there is a spool of the owner's own, every count and total\nleaves the samples out, and ``sample_spools`` says how many. The rows keep them.",
         "properties": {
           "choices": {
             "$ref": "#/components/schemas/ListChoices"
@@ -13437,6 +13440,14 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "unassigned_print_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unassigned Print Ids",
+            "type": "array"
           },
           "used_up": {
             "items": {
@@ -29632,6 +29643,17 @@
           },
           "kind": {
             "$ref": "#/components/schemas/PartKind"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Result"
           },
           "name": {
             "anyOf": [
@@ -53284,6 +53306,10 @@
       "WeighingQuestion": {
         "description": "The spool was weighed during the print, or at a moment that may lie before its end.",
         "properties": {
+          "counted_after": {
+            "title": "Counted After",
+            "type": "boolean"
+          },
           "effective_weighed_at": {
             "format": "date-time",
             "title": "Effective Weighed At",
