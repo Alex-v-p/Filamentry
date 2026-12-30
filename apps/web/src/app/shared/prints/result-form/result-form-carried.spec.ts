@@ -3,6 +3,7 @@ import type { FormLine, ResultFormFacts, SpoolRef } from './api-types';
 import {
   answerFacts,
   answerPreviews,
+  attempt,
   blackC,
   chooseSpool,
   confirm,
@@ -16,6 +17,7 @@ import {
   http,
   open,
   press,
+  previews,
   refusal,
   saves,
   setUpResultForm,
@@ -219,10 +221,29 @@ it('refuses to drop 9 g on a new two-colour plate until explicitly discarded', a
   ).toHaveLength(0);
   await press('Save as good');
   http.expectNone('/api/v1/printer/attempts');
-  expect(element.querySelector('app-submit-summary')!.textContent).toContain('earlier grams');
+  const summary = element.querySelector('app-submit-summary')!;
+  const announcement = summary.querySelector('[aria-live]')!;
+  const firstAttempt = announcement.textContent;
+  expect(firstAttempt).toContain('earlier grams');
+  expect(summary.querySelector('button')!.textContent).toContain('earlier grams');
   expect(element.textContent).toContain('You entered 9 g for Unknown spool.');
   expect(button('Discard 9 g').getAttribute('aria-invalid')).toBe('true');
   await press('Discard 9 g');
   expect(element.textContent).not.toContain('You entered 9 g for Unknown spool.');
-  expect(element.querySelector('app-submit-summary')!.textContent).not.toContain('earlier grams');
+  // F2 announces once per attempt. Editing clears the visible error without repeating speech.
+  expect(announcement.textContent).toBe(firstAttempt);
+  expect(summary.textContent).toBe(firstAttempt);
+  expect(summary.querySelector('button')).toBeNull();
+
+  await press('Save as good');
+  previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
+  await settle();
+  const save = http.expectOne('/api/v1/printer/attempts');
+  expect(save.request.body.lines).toMatchObject([
+    { spool_id: spool.spool_id, channel: 1, grams: '21.54', provenance: 'slicer' },
+    { spool_id: white.spool_id, channel: 2, grams: '21.54', provenance: 'slicer' },
+  ]);
+  save.flush({ ...attempt, owner_result: 'good', settlement_complete: true });
+  await settle();
+  expect(summary.textContent).not.toContain('earlier grams');
 });

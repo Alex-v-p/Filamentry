@@ -572,19 +572,18 @@ describe('the previous print on a phone', () => {
       expect(element.querySelector('[data-saved-grams]')!.textContent).toContain('≈24 g');
       await tap(element, '[data-saved-grams]');
       http.expectOne(path).flush(saved);
-      http
-        .expectOne(path + '/form')
-        .flush({
-          ...shown,
-          version: 4,
-          saved: {
-            result: 'good',
-            parts: [],
-            lines: [usage],
-            saved_at: NOW,
-            before_the_end: false,
-          },
-        });
+      const form = http.expectOne(path + '/form');
+      form.flush({
+        ...shown,
+        version: 4,
+        saved: {
+          result: 'good',
+          parts: [],
+          lines: [usage],
+          saved_at: NOW,
+          before_the_end: false,
+        },
+      });
       await settle();
       const sheet = TestBed.inject(FakeSurfaces).current!.element;
       const field = sheet.querySelector<HTMLInputElement>('[data-grams]')!;
