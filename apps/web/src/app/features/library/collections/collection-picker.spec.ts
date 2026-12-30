@@ -55,6 +55,20 @@ describe('"New collection" inside the picker', () => {
 
   afterEach(cleanUpPage);
 
+  it('keeps checked collections when Enter is pressed in search', async () => {
+    await press('Cancel');
+    await type('app-collection-picker input[type="search"]', 'Stor');
+    const search = find('app-collection-picker input[type="search"]') as HTMLInputElement;
+    expect(search.form).toBeNull();
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    search.dispatchEvent(enter);
+    await settle();
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(ticked()).toEqual([true]);
+    http.expectNone('/api/v1/library/bulk/collections');
+  });
+
   it('comes back with the new one ticked and adds nothing yet', async () => {
     await type('app-new-collection-fields input', 'Garden');
     await press('Create');

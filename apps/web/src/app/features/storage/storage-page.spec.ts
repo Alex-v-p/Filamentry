@@ -241,4 +241,28 @@ describe('storage and backup', () => {
     sent.flush({ freed_bytes: 210_000_000, has_room_for_previews: true });
     await vi.waitFor(() => expect(document.body.textContent).toContain('210 MB freed'));
   });
+
+  it('explains a refused clear by the cache button and can retry from there', async () => {
+    const { http } = await openPage();
+    const url = '/api/v1/storage/cache/clear';
+
+    await press(button('Clear cache'));
+    http
+      .expectOne(url)
+      .flush(
+        { code: 'unavailable', detail: 'The cache can’t be reached.' },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+    await vi.waitFor(() =>
+      expect(document.querySelector('app-space-section')?.textContent).toContain(
+        'The cache can’t be reached.',
+      ),
+    );
+
+    const retry = [
+      ...document.querySelectorAll<HTMLButtonElement>('app-space-section button'),
+    ].find((item) => item.textContent?.trim() === 'Try again')!;
+    await press(retry);
+    http.expectOne(url);
+  });
 });

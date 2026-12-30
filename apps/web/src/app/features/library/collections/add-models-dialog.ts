@@ -1,11 +1,17 @@
 /** Board G51.7: the models that aren't in the collection yet, with a search and ticks. */
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { validate } from '@angular/forms/signals';
 import { Observable, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { SaveProblem, createEditForm } from '../../../shared/ui/forms';
+import {
+  EditFormDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+  createEditForm,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
@@ -28,27 +34,31 @@ const MODELS_PER_REQUEST = 200;
   selector: 'app-add-models-dialog',
   imports: [
     Button,
+    EditFormDirective,
     Icon,
     ModelPreview,
-    SaveProblem,
     ShowMore,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
   ],
   template: `
     <app-surface-frame [unsaved]="unsaved()">
-      <div class="col g12">
-        <label class="search">
+      <form class="col g12" #editor="appEditForm" [appEditForm]="form">
+        <label appSubmitField="add" class="search">
           <app-icon name="search" />
 
           <input
             #find
             type="search"
+            form=""
             aria-label="Find a model"
             placeholder="Find a model"
             [value]="search()"
             (input)="search.set(find.value)"
+            (keydown.enter)="$event.preventDefault()"
           />
         </label>
 
@@ -98,13 +108,9 @@ const MODELS_PER_REQUEST = 200;
         }
 
         <p class="s m">They also stay in the collections they’re in now.</p>
+      </form>
 
-        @if (hasNoTick()) {
-          <p class="s text-warn" role="alert">Tick a model first.</p>
-        }
-
-        <app-save-problem [form]="form" what="The models" />
-      </div>
+      <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}
@@ -116,7 +122,7 @@ const MODELS_PER_REQUEST = 200;
         kind="primary"
         busyText="Saving"
         [saving]="form.saving()"
-        (click)="save()"
+        (click)="editor.save()"
       >
         {{ buttonText() }}
       </button>
@@ -137,8 +143,6 @@ export class AddModelsDialog {
   /** A new search starts at the first 24; the ticks stay. */
   protected readonly limit = linkedSignal({ source: this.search, computation: () => AT_ONCE });
 
-  private readonly askedForTick = signal(false);
-
   private sent: BulkChange | null = null;
 
   /** Last opened first, without archived models and those that are in the collection. */
@@ -156,6 +160,10 @@ export class AddModelsDialog {
     id: `library-add-models-${this.data.collection.id}`,
     record: { values: { add: [] }, version: null },
     fields: { add: { label: 'Models', noun: 'the models', plural: true } },
+    rules: (path) =>
+      validate(path.add, ({ value }) =>
+        value().length ? null : { kind: 'required', message: 'Tick a model first.' },
+      ),
     send: (request) => {
       this.sent = this.change(request.values.add);
 
@@ -173,10 +181,6 @@ export class AddModelsDialog {
       this.report(answer);
     },
   });
-
-  protected readonly hasNoTick = computed(
-    () => this.askedForTick() && this.form.values().add.length === 0,
-  );
 
   protected readonly buttonText = computed(() => {
     const count = this.form.values().add.length;
@@ -206,15 +210,6 @@ export class AddModelsDialog {
       .value.update((ids) =>
         ids.includes(modelId) ? ids.filter((id) => id !== modelId) : [...ids, modelId],
       );
-  }
-
-  protected save(): void {
-    if (this.form.values().add.length === 0) {
-      this.askedForTick.set(true);
-      return;
-    }
-
-    void this.form.save();
   }
 
   private read(text: string, offset: number, before: ModelSummary[]): Observable<ModelSummary[]> {

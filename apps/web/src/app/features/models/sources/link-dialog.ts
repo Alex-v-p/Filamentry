@@ -8,7 +8,9 @@ import type { components } from '../../../core/api/generated/api';
 import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
-  SaveProblem,
+  RecordGone,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
   lengthRule,
@@ -48,7 +50,9 @@ const MOST_VERSION_CHARACTERS = 120;
     Button,
     EditFormDirective,
     FormField,
-    SaveProblem,
+    RecordGone,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -57,27 +61,49 @@ const MOST_VERSION_CHARACTERS = 120;
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-text-field label="Link" type="url" [formField]="form.fields.url" />
+        <app-text-field
+          appSubmitField="url"
+          label="Link"
+          type="url"
+          [formField]="form.fields.url"
+        />
 
-        <app-text-field label="Version" optional [formField]="form.fields.version" />
+        <app-text-field
+          appSubmitField="version"
+          label="Version"
+          optional
+          [formField]="form.fields.version"
+        />
 
-        <app-save-problem [form]="form" what="The link" />
+        @if (form.gone()) {
+          <app-record-gone
+            title="This link was removed"
+            [typedText]="form.typedText()"
+            (closed)="surface.close()"
+          />
+        }
       </form>
 
       <button surfaceOther appButton (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}
       </button>
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Saving"
-        [saving]="form.saving()"
-        (click)="editor.save()"
-      >
-        Save link
-      </button>
+      @if (!form.gone()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
+
+      @if (!form.gone()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          busyText="Saving"
+          [saving]="form.saving()"
+          (click)="editor.save()"
+        >
+          Save link
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -102,7 +128,7 @@ class LinkDialog {
         url: this.surface.data.link?.url ?? '',
         version: this.surface.data.link?.version_text ?? '',
       },
-      version: null,
+      version: this.surface.data.link ? 0 : null,
     },
     fields: {
       url: { label: 'Link', noun: 'the link' },

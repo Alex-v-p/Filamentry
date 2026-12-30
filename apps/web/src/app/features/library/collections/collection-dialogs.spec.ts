@@ -83,6 +83,16 @@ describe('the menu of a collection', () => {
     });
     find('input[type=checkbox]').click();
     await settle();
+    const search = find('app-add-models-dialog input[type="search"]') as HTMLInputElement;
+    expect(search.form).toBeNull();
+    search.value = 'clip';
+    search.dispatchEvent(new Event('input'));
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    search.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    http.expectNone('/api/v1/library/bulk/collections');
+    await answer(http, '/api/v1/catalogue/models', { items: [], total: 0, offset: 0, limit: 200 });
+
     await press('Add 1 model');
 
     expect(http.expectOne('/api/v1/library/bulk/collections').request.body).toEqual({
@@ -90,6 +100,38 @@ describe('the menu of a collection', () => {
       add: ['storage'],
       remove: [],
     });
+  });
+
+  it('explains an empty selection at Add and focuses the model search', async () => {
+    TestBed.inject(CollectionDialogs).addModels(STORAGE, find('#opener'));
+    await answer(http, '/api/v1/catalogue/models', {
+      items: [model({ id: 'comb', name: 'comb' })],
+      total: 1,
+      offset: 0,
+      limit: 200,
+    });
+
+    await press('Add models');
+
+    expect(find('app-add-models-dialog app-submit-summary').textContent).toContain(
+      'Tick a model first.',
+    );
+    expect(document.activeElement).toBe(find('app-add-models-dialog input[type="search"]'));
+    http.expectNone('/api/v1/library/bulk/collections');
+  });
+
+  it('explains the missing merge destination on the first tap', async () => {
+    const desk = { ...STORAGE, id: 'desk', name: 'Desk' };
+    TestBed.inject(NamedThings).merge('collection', STORAGE, [STORAGE, desk]);
+    await settle();
+
+    await press('Merge');
+
+    expect(find('app-merge-dialog app-submit-summary').textContent).toContain(
+      'Choose a collection.',
+    );
+    expect(document.activeElement).toBe(find('app-merge-dialog [aria-haspopup]'));
+    http.expectNone(`${COLLECTIONS}/storage/merge`);
   });
 
   it('merges into the chosen collection', async () => {

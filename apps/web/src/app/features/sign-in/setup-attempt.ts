@@ -9,7 +9,7 @@ import { SaveEnd, SaveWatcher, TrackedSave } from '../../core/saves/tracked-save
 const LOOK_UP_EVERY_MS = 10_000;
 
 /**
- * "Finish setup" from the first try until its result is known. It is a tracked save like every
+ * Setup from the first try until its result is known. It is a tracked save like every
  * other, but its look-up needs no session, so `PendingSaves` can't do it. Nothing of it is kept in
  * the browser. Call in an injection context.
  */

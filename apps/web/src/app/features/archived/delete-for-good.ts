@@ -2,20 +2,15 @@
  * The question before a model is deleted for good (board G70). It has no Undo, so it says what
  * goes and what stays, and a delete without an answer is looked up by its key.
  */
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 
 import { ApiClient } from '../../core/api/api-client';
 import { PendingSaves } from '../../core/saves/pending-saves';
 import { SaveEnd, TrackedSave } from '../../core/saves/tracked-save';
 import { Button } from '../../shared/ui/button/button';
+import { SubmitFeedback, SubmitSummary } from '../../shared/ui/forms';
 import { Icon } from '../../shared/ui/icon/icon';
-import {
-  SurfaceFrame,
-  SurfaceMain,
-  SurfaceOther,
-  SurfaceProblem,
-  injectSurface,
-} from '../../shared/ui/surface';
+import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../shared/ui/surface';
 import { Toasts } from '../../shared/ui/toast';
 import { DeletionPreview, deletedLines, keptLines } from './deletion-words';
 
@@ -30,9 +25,9 @@ export interface DeleteForGoodData {
 
 @Component({
   selector: 'app-delete-for-good',
-  imports: [Button, Icon, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, Icon, SubmitSummary, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
-    <app-surface-frame [problem]="problem()">
+    <app-surface-frame>
       @if (surface.saving()) {
         <p class="m" role="status">Deleting the model and its files.</p>
       } @else {
@@ -85,24 +80,21 @@ export interface DeleteForGoodData {
         {{ unanswered() ? 'Close' : 'Keep it in the archive' }}
       </button>
 
-      <!-- One element for both, because the frame takes only one main button. -->
-      <span surfaceMain class="contents">
-        @if (unanswered()) {
-          <button appButton kind="primary" [saving]="checking()" (click)="checkAgain()">
-            Check again
-          </button>
-        } @else {
-          <button
-            appButton
-            kind="danger"
-            busyText="Deleting"
-            [saving]="surface.saving()"
-            (click)="delete()"
-          >
-            {{ refusal() ? 'Try again' : 'Delete for good' }}
-          </button>
-        }
-      </span>
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
+      @if (!unanswered()) {
+        <button
+          surfaceMain
+          appButton
+          kind="danger"
+          class="min-h-11"
+          busyText="Deleting"
+          [saving]="surface.saving()"
+          (click)="feedback.submit()"
+        >
+          Delete for good
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -124,33 +116,18 @@ export class DeleteForGood {
   /** The delete that got no answer: nobody knows whether it worked. */
   protected readonly unanswered = signal<TrackedSave<unknown> | null>(null);
 
-  protected readonly checking = signal(false);
-
-  protected readonly refusal = signal<string | null>(null);
-
-  protected readonly problem = computed<SurfaceProblem | null>(() => {
-    if (this.surface.saving()) {
-      return null;
-    }
-
-    if (this.unanswered()) {
-      return {
-        title: 'No answer. It may have worked.',
-        text: 'The files may be gone. Filamentry looks it up as soon as the server answers.',
-        tone: 'no-answer',
-      };
-    }
-
-    const why = this.refusal();
-
-    return why ? { title: 'It wasn’t deleted', text: `${why} Everything is as it was.` } : null;
+  protected readonly feedback = new SubmitFeedback({
+    noAnswer: () => this.unanswered() !== null,
+    checkAgain: async () => {
+      const save = this.unanswered();
+      if (save) {
+        await this.pending.lookUp(save);
+      }
+    },
+    submit: () => this.delete(),
   });
 
-  protected async delete(): Promise<void> {
-    if (this.surface.saving()) {
-      return;
-    }
-
+  private async delete(): Promise<void> {
     const modelId = this.data.preview.model_id;
     const save = this.pending.start<unknown>({
       send: (idempotencyKey) =>
@@ -162,25 +139,14 @@ export class DeleteForGood {
 
     void save.ended.then((end) => this.settle(end));
 
-    this.refusal.set(null);
     this.surface.setSaving(true);
 
     const end = await save.send();
 
     this.surface.setSaving(false);
 
-    if (!end) {
+    if (!end && !save.hasEnded && !save.isForgotten) {
       this.unanswered.set(save);
-    }
-  }
-
-  protected async checkAgain(): Promise<void> {
-    const save = this.unanswered();
-
-    if (save && !this.checking()) {
-      this.checking.set(true);
-      await this.pending.lookUp(save);
-      this.checking.set(false);
     }
   }
 
@@ -197,7 +163,10 @@ export class DeleteForGood {
     }
 
     if (isOpen) {
-      this.refusal.set(end.problem.detail);
+      this.feedback.refuse(end.problem);
+      if (!this.feedback.busy()) {
+        this.feedback.present(false);
+      }
       return;
     }
 

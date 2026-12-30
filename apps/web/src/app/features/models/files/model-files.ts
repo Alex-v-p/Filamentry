@@ -335,30 +335,10 @@ export class ModelFiles {
   private forget(file: FileRow): void {
     this.removal(file, randomId()).subscribe({
       next: (done) => {
-        const eventId = done.event_id;
-
-        this.toasts.success('File forgotten', {
-          action: eventId ? { label: 'Undo', run: () => this.undo(eventId) } : undefined,
-        });
-        this.changes.note();
+        this.actions.savedFigureChange('File forgotten', done.event_id);
       },
       error: (error: unknown) => this.toasts.error(ApiProblem.from(error).detail),
     });
-  }
-
-  private undo(eventId: string): void {
-    this.api
-      .post('/api/v1/imports/figure-events/{event_id}/undo', {
-        path: { event_id: eventId },
-        idempotencyKey: randomId(),
-      })
-      .subscribe({
-        next: () => {
-          this.toasts.success('Undone');
-          this.changes.note();
-        },
-        error: (error: unknown) => this.toasts.error(ApiProblem.from(error).detail),
-      });
   }
 }
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
+from filamentry.core.errors import ConflictError, InvalidInputError, Issue, NotFoundError
 from filamentry.library import history_page_text
 from filamentry.library.contracts import RemovedFile
 from filamentry.library.files import hold_file
@@ -52,10 +52,17 @@ def _ending(name: str) -> str:
     return name[-len(".gcode.3mf") :] if is_sliced else path.suffix
 
 
+def _invalid_file_name(code: str, message: str) -> InvalidInputError:
+    return InvalidInputError(message, issues=[Issue(code=code, field="name", message=message)])
+
+
 def rename_file(session: Session, actor: Actor, model_file_id: UUID, name: str) -> UUID | None:
     """Only the name in Filamentry changes, never the content. The ending stays what it was."""
     reference = _lock_file(session, model_file_id)
-    name = clean_label(name, "A file name")
+    try:
+        name = clean_label(name, "A file name")
+    except InvalidInputError as invalid:
+        raise _invalid_file_name("file_name_missing", "Enter a file name.") from invalid
     old_name = reference.display_name
 
     if name == old_name:
@@ -67,13 +74,15 @@ def rename_file(session: Session, actor: Actor, model_file_id: UUID, name: str) 
         )
 
     if "/" in name or "\\" in name:
-        raise InvalidInputError("A name can't contain / or \\.")
+        raise _invalid_file_name("file_name_path", "A name can't contain / or \\.")
 
     if len(name) > _LONGEST_NAME:
-        raise InvalidInputError(f"At most {_LONGEST_NAME} characters.")
+        raise _invalid_file_name("file_name_length", f"Use at most {_LONGEST_NAME} characters.")
 
     if _ending(name).lower() != _ending(old_name).lower() or not PurePosixPath(name).stem:
-        raise InvalidInputError(f"The name has to end in {_ending(old_name)}.")
+        ending = _ending(old_name)
+        message = f"Keep the {ending} ending." if ending else "Use a name without an extension."
+        raise _invalid_file_name("file_extension", message)
 
     before = rows_of(session, [reference.model_id], tables=FILE_ROWS)
     reference.display_name = name

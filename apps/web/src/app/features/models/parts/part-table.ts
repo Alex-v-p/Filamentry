@@ -1,8 +1,8 @@
 /** The rows of parts that can be edited, on Q2 (saved in the draft) and in "Edit parts". */
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, booleanAttribute, computed, inject, input, output } from '@angular/core';
 
 import { Button } from '../../../shared/ui/button/button';
-import { SelectField, StepperField } from '../../../shared/ui/forms';
+import { SelectField, StepperField, SubmitFieldDirective } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import type { SurfaceOpener } from '../../../shared/ui/surface/surface-types';
@@ -29,7 +29,7 @@ export interface PartRowChange {
 
 @Component({
   selector: 'app-part-table',
-  imports: [Button, Icon, SelectField, StepperField],
+  imports: [Button, Icon, SelectField, StepperField, SubmitFieldDirective],
   host: { class: 'col g8' },
   template: `
     @for (row of rows(); track row.key) {
@@ -39,7 +39,7 @@ export interface PartRowChange {
         [attr.aria-label]="row.name || 'Part without a name'"
       >
         <div class="col g4 min-w-0">
-          <label class="field">
+          <label class="field" [appSubmitField]="'parts.' + row.key + '.name'">
             <span class="lab">Name</span>
 
             <span class="input">
@@ -47,7 +47,7 @@ export interface PartRowChange {
                 type="text"
                 maxlength="120"
                 [value]="row.name"
-                [attr.aria-invalid]="!row.name.trim() || null"
+                [attr.aria-invalid]="!sharedErrors() && !row.name.trim() ? true : null"
                 (input)="
                   changed.emit({ key: row.key, change: { name: $any($event.target).value } })
                 "
@@ -55,7 +55,7 @@ export interface PartRowChange {
             </span>
           </label>
 
-          @if (!row.name.trim()) {
+          @if (!row.name.trim() && !sharedErrors()) {
             <p class="err-t" role="alert">Give this part a name.</p>
           } @else if (takenNames().get(nameKey(row.name)); as taken) {
             <p class="err-t" role="alert">There is already a part called {{ taken }}.</p>
@@ -75,6 +75,8 @@ export interface PartRowChange {
         />
 
         <app-stepper-field
+          [appSubmitField]="'parts.' + row.key + '.quantity'"
+          submitTarget="input"
           label="Needed"
           [least]="1"
           [most]="999"
@@ -106,6 +108,8 @@ export class PartTable {
   readonly menu = input<((key: string) => MenuEntry[]) | null>(null);
 
   readonly changed = output<PartRowChange>();
+
+  readonly sharedErrors = input(false, { transform: booleanAttribute });
 
   private readonly surfaces = inject(Surfaces);
 

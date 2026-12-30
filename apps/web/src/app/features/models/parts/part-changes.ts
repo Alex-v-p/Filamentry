@@ -21,7 +21,7 @@ export function editOf(part: PartNow, change: Partial<PartEdit> = {}): PartEdit 
 }
 
 export function editsWith(
-  parts: readonly Part[],
+  parts: readonly PartNow[],
   partId: string,
   change: Partial<PartEdit>,
 ): PartEdit[] {

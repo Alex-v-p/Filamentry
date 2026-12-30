@@ -4,11 +4,12 @@
  * on, how many match and for how many nobody knows.
  */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, ElementRef, computed, inject, viewChild } from '@angular/core';
 
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
+import { SubmitFeedback, SubmitSummary } from '../../../shared/ui/forms';
 import { MovesFocusOn } from '../../../shared/ui/surface';
 import { QuestionFilters } from '../../ai/library/question-filters';
 import { LibraryAddress } from '../data/library-address';
@@ -36,6 +37,7 @@ import { FiltersInUse } from './filters-in-use';
     QuestionFilters,
     SearchHeading,
     SortMenu,
+    SubmitSummary,
   ],
   templateUrl: './filter-bar.html',
   host: { class: 'mb-5 block' },
@@ -124,14 +126,25 @@ export class FilterBar {
   protected readonly canSave = computed(() => {
     const isSavedSearch = this.address.place().kind === 'search';
 
-    return (
-      !isSavedSearch &&
-      !this.connection.isOffline() &&
-      !this.store.isOffline() &&
-      !this.store.list.outdated() &&
-      this.search.hasResults() &&
-      (this.applied().length > 0 || this.hasWords())
-    );
+    return !isSavedSearch && (this.applied().length > 0 || this.hasWords());
+  });
+
+  private readonly saveButton = viewChild<ElementRef<HTMLButtonElement>>('saveButton');
+
+  protected readonly saveFeedback = new SubmitFeedback({
+    validate: () => this.searchSaveProblems(),
+    submit: () => {
+      const question = this.address.question();
+      const button = this.saveButton()?.nativeElement;
+      if (question && button) {
+        this.saveSearch.save(question, button);
+      }
+    },
+  });
+
+  protected readonly changesFeedback = new SubmitFeedback({
+    validate: () => this.searchSaveProblems(),
+    submit: () => this.saveChanges(),
   });
 
   /** A saved search whose words, filters or sort differ from what was saved (board G52.8). */
@@ -154,19 +167,18 @@ export class FilterBar {
     () => this.hasSecondLine() || this.address.place().kind === 'all',
   );
 
-  protected save(event: Event): void {
-    const question = this.address.question();
-
-    if (question) {
-      this.saveSearch.save(question, event.currentTarget as HTMLElement);
+  private searchSaveProblems() {
+    if (this.connection.isOffline() || this.store.isOffline()) {
+      return [{ message: 'No connection. Reconnect to save this search.' }];
     }
+    return this.address.question() ? [] : [{ message: 'Enter search words or choose a filter.' }];
   }
 
   protected restoreSaved(): void {
     void this.address.restoreSaved();
   }
 
-  protected saveChanges(): void {
+  private saveChanges(): void {
     const search = this.address.savedSearch();
     const question = this.address.question();
 

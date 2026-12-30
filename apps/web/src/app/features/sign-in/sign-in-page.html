@@ -2,7 +2,7 @@
   @if (block(); as kind) {
     <app-server-block [kind]="kind" />
   } @else {
-    <form class="col g24" novalidate (submit)="submit($event)">
+    <form class="col g24" [appSubmitFeedback]="login.feedback">
       <h1 class="t1">Sign in</h1>
 
       @if (message(); as shown) {
@@ -16,21 +16,22 @@
       }
 
       <app-password-field
+        appSubmitField="password"
         label="Password"
-        [value]="login.password()"
-        (valueChange)="login.type($event)"
-        [mistake]="login.mistake()"
-        [disabled]="login.busy() || login.wait.isWaiting()"
+        [(value)]="login.password"
+        [disabled]="login.feedback.busy()"
       />
+
+      <app-submit-summary [feedback]="login.feedback" />
 
       <button
         #button
         appButton
         type="submit"
         kind="primary"
-        [busy]="login.busy()"
+        class="min-h-11"
+        [busy]="login.feedback.busy()"
         busyText="Signing in"
-        [unavailable]="login.wait.isWaiting()"
       >
         @if (login.wait.isWaiting()) {
           <!-- A name that changes every second would be read out every second. -->

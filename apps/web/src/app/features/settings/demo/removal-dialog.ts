@@ -8,6 +8,7 @@ import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
+import { SubmitFeedback, SubmitSummary } from '../../../shared/ui/forms';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -29,7 +30,16 @@ type RemovalDone = (demo: Demo | null) => void;
  */
 @Component({
   selector: 'app-removal-dialog',
-  imports: [Button, LoadContent, LoadState, Note, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    LoadContent,
+    LoadState,
+    Note,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame>
       <app-load-state
@@ -48,8 +58,6 @@ type RemovalDone = (demo: Demo | null) => void;
                 heading="No answer from the server"
                 body="The demo data may be removed already. Your own things stay either way."
               />
-            } @else if (problem(); as reason) {
-              <app-note kind="bad" heading="The demo data is still there" [body]="reason" />
             } @else if (isNewList()) {
               <app-note
                 kind="warn"
@@ -90,28 +98,19 @@ type RemovalDone = (demo: Demo | null) => void;
         {{ hasNoAnswer() ? 'Close' : 'Keep the demo' }}
       </button>
 
-      @if (hasNoAnswer()) {
-        <button
-          surfaceMain
-          appButton
-          kind="primary"
-          [busy]="isChecking()"
-          busyText="Checking"
-          (click)="checkAgain()"
-        >
-          Check again
-        </button>
-      } @else if (asksAboutOwn()) {
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
+      @if (asksAboutOwn()) {
         <button surfaceMain appButton kind="primary" (click)="hasAgreed.set(true)">Continue</button>
-      } @else if (removal.data()) {
+      } @else if (removal.data() && !hasNoAnswer()) {
         <button
           surfaceMain
           appButton
           kind="danger"
           [busy]="isRemoving()"
           busyText="Removing"
-          [unavailable]="connection.isOffline() || removal.busy()"
-          (click)="remove()"
+          class="min-h-11"
+          (click)="feedback.submit()"
         >
           Remove demo data
         </button>
@@ -126,7 +125,7 @@ export class RemovalDialog {
 
   protected readonly surface = injectSurface<RemovalDone>();
 
-  protected readonly connection = inject(Connection);
+  private readonly connection = inject(Connection);
 
   protected readonly removal = createResource({
     params: () => 'demo-removal',
@@ -140,11 +139,7 @@ export class RemovalDialog {
 
   protected readonly hasNoAnswer = signal(false);
 
-  protected readonly isChecking = signal(false);
-
   protected readonly isNewList = signal(false);
-
-  protected readonly problem = signal<string | null>(null);
 
   protected readonly ownLines = computed(() => addedLines(this.removal.data()?.added ?? []));
 
@@ -160,14 +155,32 @@ export class RemovalDialog {
 
   private save: TrackedSave<Demo> | null = null;
 
-  protected async remove(): Promise<void> {
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (this.connection.isOffline()) {
+        return [{ message: 'No connection. Reconnect to remove the demo data.' }];
+      }
+      if (this.removal.busy() || !this.removal.data()) {
+        return [{ message: 'Wait for the list of what will be removed.' }];
+      }
+      return [];
+    },
+    noAnswer: this.hasNoAnswer,
+    checkAgain: async () => {
+      if (this.save) {
+        await this.pending.lookUp(this.save);
+      }
+    },
+    submit: () => this.remove(),
+  });
+
+  private async remove(): Promise<void> {
     const list = this.removal.data();
 
     if (!list || this.save) {
       return;
     }
 
-    this.problem.set(null);
     this.isNewList.set(false);
     this.isRemoving.set(true);
 
@@ -179,14 +192,23 @@ export class RemovalDialog {
     this.save = save;
     this.surface.setSaving(true);
 
-    if (!(await save.send()) && !save.isForgotten) {
-      this.hasNoAnswer.set(true);
-    }
-
+    const end = await save.send();
     this.surface.setSaving(false);
 
-    const end = await save.ended;
+    if (end) {
+      this.finishAttempt(end);
+    } else if (!save.isForgotten) {
+      this.hasNoAnswer.set(true);
+      void save.ended.then((outcome) => {
+        this.finishAttempt(outcome);
+        if (this.surface.isOpen() && !this.feedback.busy()) {
+          this.feedback.present(false);
+        }
+      });
+    }
+  }
 
+  private finishAttempt(end: Awaited<TrackedSave<Demo>['ended']>): void {
     this.save = null;
     this.isRemoving.set(false);
     this.hasNoAnswer.set(false);
@@ -200,24 +222,14 @@ export class RemovalDialog {
     } else if (end.kind === 'refused' && end.problem.code === 'demo_not_loaded') {
       // Removed on another device.
       this.finish(null);
-    } else {
-      this.problem.set(
-        end.kind === 'refused' ? end.problem.detail : 'The request didn’t arrive. Try again.',
-      );
+    } else if (end.kind === 'refused' || end.kind === 'closed') {
+      this.feedback.refuse(end.problem);
     }
   }
 
   private finish(demo: Demo | null): void {
     this.surface.close();
     this.surface.data(demo);
-  }
-
-  protected async checkAgain(): Promise<void> {
-    if (this.save) {
-      this.isChecking.set(true);
-      await this.pending.lookUp(this.save);
-      this.isChecking.set(false);
-    }
   }
 }
 

@@ -15,6 +15,7 @@ import { StorageStatus } from '../../core/status/storage-status';
 import { sizeText } from '../../core/status/words';
 import { Button } from '../../shared/ui/button/button';
 import { LoadContent, LoadSkeleton, LoadState, Note, SkeletonRows } from '../../shared/ui/feedback';
+import { SubmitFeedback, SubmitSummary } from '../../shared/ui/forms';
 import { Surfaces } from '../../shared/ui/surface';
 import { ask } from '../settings/ask-dialog';
 import { BackupSection } from './backup-section';
@@ -44,6 +45,7 @@ type Cleared = components['schemas']['ClearedOut'];
     SkeletonRows,
     SpaceSection,
     StorageNav,
+    SubmitSummary,
   ],
   templateUrl: './storage-page.html',
   host: { class: 'block' },
@@ -94,7 +96,18 @@ export class StoragePage {
 
   protected readonly isChecking = signal(false);
 
-  protected readonly isOffline = this.connection.isOffline;
+  protected readonly checkFeedback = new SubmitFeedback({
+    validate: () =>
+      this.connection.isOffline()
+        ? [{ message: 'No connection. Reconnect to check system health.' }]
+        : [],
+    submit: () => this.checkNow(),
+  });
+
+  protected readonly clearFeedback = {
+    previews: this.feedbackForClear('previews'),
+    cache: this.feedbackForClear('cache'),
+  };
 
   protected readonly hasDemoData = computed(() => this.demo.strip() !== null);
 
@@ -118,7 +131,22 @@ export class StoragePage {
   }
 
   /** Clearing previews asks first; clearing the cache doesn't. */
-  protected async clear(what: Clearable): Promise<void> {
+  private feedbackForClear(what: Clearable): SubmitFeedback {
+    const feedback: SubmitFeedback = new SubmitFeedback({
+      validate: () => {
+        if (this.connection.isOffline()) {
+          return [{ message: 'No connection. Reconnect to clear space.' }];
+        }
+        return this.clearing() && this.clearing() !== what
+          ? [{ message: 'Another cleanup is still running. Try again when it finishes.' }]
+          : [];
+      },
+      submit: () => this.clear(what, feedback),
+    });
+    return feedback;
+  }
+
+  private async clear(what: Clearable, feedback: SubmitFeedback): Promise<void> {
     if (what === 'previews' && !(await this.askToClearPreviews())) {
       return;
     }
@@ -138,11 +166,17 @@ export class StoragePage {
 
         return { text: clearedText(what, cleared) };
       },
-      refused: () => this.clearing.set(null),
+      refused: (problem) => {
+        this.clearing.set(null);
+        feedback.refuse(problem);
+        if (!feedback.busy()) {
+          feedback.present(false);
+        }
+      },
     });
   }
 
-  protected async checkNow(): Promise<void> {
+  private async checkNow(): Promise<void> {
     const store = this.health.setter();
 
     this.isChecking.set(true);
@@ -164,7 +198,13 @@ export class StoragePage {
           ? { text: 'Everything works. Checked just now.' }
           : undefined;
       },
-      refused: () => this.isChecking.set(false),
+      refused: (problem) => {
+        this.isChecking.set(false);
+        this.checkFeedback.refuse(problem);
+        if (!this.checkFeedback.busy()) {
+          this.checkFeedback.present(false);
+        }
+      },
     });
   }
 

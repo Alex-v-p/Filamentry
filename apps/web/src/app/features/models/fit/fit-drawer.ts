@@ -8,7 +8,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { FormField, applyWhen, validate } from '@angular/forms/signals';
+import { FormField, applyWhen, required, validate } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -22,11 +22,11 @@ import {
   CurrentRecord,
   DateField,
   EditFormDirective,
-  MistakeSummary,
   RadioField,
   RecordGone,
-  SaveProblem,
   SegmentedField,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextAreaField,
   TextField,
   createEditForm,
@@ -101,11 +101,11 @@ const VERDICTS: readonly Choice<Verdict>[] = [
     DateField,
     EditFormDirective,
     FormField,
-    MistakeSummary,
     RadioField,
     RecordGone,
-    SaveProblem,
     SegmentedField,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -224,7 +224,8 @@ class FitDrawer {
     },
     groups: FIT_GROUPS,
     // "Not checked" shows and sends none of these fields, so a mistake in them can't stop it.
-    rules: (all) =>
+    rules: (all) => {
+      required(all.verdict, { message: 'Choose a result, or choose Not checked.' });
       applyWhen(
         all,
         ({ value }) => value().verdict !== 'untested',
@@ -241,7 +242,8 @@ class FitDrawer {
               : null;
           });
         },
-      ),
+      );
+    },
     send: (request) =>
       this.api.put('/api/v1/library/revisions/{revision_id}/fit', {
         path: { revision_id: this.revisionId },

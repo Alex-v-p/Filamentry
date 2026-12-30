@@ -73,6 +73,12 @@ describe('merging parts in "Edit parts"', () => {
     await settle();
 
     expect(document.body.textContent).toContain('There is already a part called Rail.');
+    await press('Save parts');
+
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'There is already a part called Rail.',
+    );
+    TestBed.inject(HttpTestingController).expectNone('/api/v1/catalogue/models/m1/parts');
   });
 });
 
@@ -161,6 +167,74 @@ describe('"Edit parts" after a change on another device', () => {
       name: 'Drive rail',
       version: 1,
     });
+  });
+
+  it('lists every invalid row at Save and focuses the first blank name without writing', async () => {
+    await openWith(part('l', 'Rail', 4), part('f', 'Frame', 1));
+    await typeName(0, '');
+    await typeName(1, '');
+    await press('Save parts');
+
+    const summary = document.querySelector('app-edit-parts app-submit-summary')!;
+    const names = document.querySelectorAll<HTMLInputElement>('app-part-table input[maxlength]');
+    expect(summary.textContent).toContain('Part 1 needs a name.');
+    expect(summary.textContent).toContain('Part 2 needs a name.');
+    expect(document.activeElement).toBe(names[0]);
+    http.expectNone(PARTS);
+  });
+
+  it('distinguishes a confirmed save without a receipt from closing without saving', async () => {
+    const page = await setUpWithHttp();
+    const http = TestBed.inject(HttpTestingController);
+    const closed = openEditParts(
+      TestBed.inject(Surfaces),
+      { modelId: 'm1', parts: [part('l', 'Rail', 4)] },
+      page.opener,
+    );
+    await settle();
+    await typeName(0, 'Drive rail');
+    await press('Save parts');
+
+    const sent = http.expectOne(PARTS);
+    const key = sent.request.headers.get('Idempotency-Key');
+    sent.error(new ProgressEvent('error'));
+    const lookup = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
+    lookup.flush({ state: 'done' });
+    await settle();
+
+    await expect(closed).resolves.toBeNull();
+    http.expectNone(PARTS);
+  });
+
+  it('restores both edited rows and checks the original save after reload', async () => {
+    const parts = [part('l', 'Rail', 4), part('f', 'Frame', 1)];
+    await openWith(...parts);
+    await typeName(0, 'Drive rail');
+    await typeName(1, 'Outer frame');
+    await press('Save parts');
+    const first = http.expectOne(PARTS);
+    const key = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+    const savedInTab = { ...sessionStorage };
+    expect(sessionStorage.getItem('filamentry.unsettled.edit-parts-m1')).toContain('#edit-parts');
+
+    cleanUpPage();
+    Object.entries(savedInTab).forEach(([name, value]) =>
+      sessionStorage.setItem(name, String(value)),
+    );
+    await openWith(...parts);
+    const lookup = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
+    lookup.flush({ state: 'closed' });
+    await settle();
+
+    const names = document.querySelectorAll<HTMLInputElement>('app-part-table input[maxlength]');
+    expect([...names].map((input) => input.value)).toEqual(['Drive rail', 'Outer frame']);
+    http.expectNone(PARTS);
+    await press('Save parts');
+    const retry = http.expectOne(PARTS);
+    expect(retry.request.body).toEqual(first.request.body);
+    expect(retry.request.headers.get('Idempotency-Key')).not.toBe(key);
   });
 });
 

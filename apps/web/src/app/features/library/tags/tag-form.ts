@@ -6,7 +6,12 @@ import { of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { EditFormDirective, SaveProblem, createEditForm } from '../../../shared/ui/forms';
+import {
+  EditFormDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+  createEditForm,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import {
   MovesFocusOn,
@@ -50,7 +55,8 @@ const MOST_NAMES = 5;
     FormField,
     Icon,
     MovesFocusOn,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -64,6 +70,7 @@ const MOST_NAMES = 5;
         }
 
         <app-tag-input
+          appSubmitField="word"
           label="Add tags"
           [formField]="form.fields.word"
           [tags]="tags.data()?.tags ?? []"
@@ -115,9 +122,9 @@ const MOST_NAMES = 5;
             <p class="s m">Removing one takes it off every selected model that has it.</p>
           }
         </div>
-
-        <app-save-problem [form]="form" what="The tags" />
       </form>
+
+      <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}

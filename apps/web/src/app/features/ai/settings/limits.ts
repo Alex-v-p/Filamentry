@@ -11,6 +11,10 @@ export const LIMITS = {
 } satisfies Record<keyof LimitValues, { label: string; min: number; max: number; unit: string }>;
 
 export function limitError(field: keyof LimitValues, typed: string): string | null {
+  if (!typed.trim()) {
+    return null;
+  }
+
   const { min, max, unit } = LIMITS[field];
   const value = Number(typed);
 

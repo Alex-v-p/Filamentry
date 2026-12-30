@@ -6,12 +6,14 @@ import { map, of } from 'rxjs';
 import type { AiSettings } from '../../../core/ai/ai-state';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ConflictChoice,
+  ConflictValues,
   EditFormDirective,
   FieldDescriptions,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
 } from '../../../shared/ui/forms';
@@ -30,10 +32,12 @@ import { settingsUpdate } from './settings-words';
 
 type Saved = components['schemas']['AiSettingsSaved'];
 
+const sameLimit = (typed: string, stored: string) => !typed.trim() || typed.trim() === stored;
+
 const FIELDS: FieldDescriptions<LimitValues> = {
-  waiting: { label: LIMITS.waiting.label, noun: 'the maximum waiting jobs' },
-  timeout: { label: LIMITS.timeout.label, noun: 'the time to give up after' },
-  dropAfter: { label: LIMITS.dropAfter.label, noun: 'the time to drop after' },
+  waiting: { label: LIMITS.waiting.label, noun: 'the maximum waiting jobs', same: sameLimit },
+  timeout: { label: LIMITS.timeout.label, noun: 'the time to give up after', same: sameLimit },
+  dropAfter: { label: LIMITS.dropAfter.label, noun: 'the time to drop after', same: sameLimit },
 };
 
 export function hours(seconds: number): number {
@@ -68,31 +72,37 @@ function checkLimit(
   selector: 'app-ai-limits-dialog',
   imports: [
     Button,
+    ConflictChoice,
+    ConflictValues,
     EditFormDirective,
     FormField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
     TextField,
   ],
   template: `
-    <form novalidate [appEditForm]="form" [saveUnavailable]="connection.isOffline()">
+    <form #editor="appEditForm" [appEditForm]="form">
       <app-surface-frame hasCross [unsaved]="unsaved()">
         <div class="col g16">
           <app-text-field
+            appSubmitField="waiting"
             [label]="limits.waiting.label"
             inputmode="numeric"
             [formField]="form.fields.waiting"
           />
 
           <app-text-field
+            appSubmitField="timeout"
             [label]="limits.timeout.label + ' (s)'"
             inputmode="numeric"
             [formField]="form.fields.timeout"
           />
 
           <app-text-field
+            appSubmitField="dropAfter"
             [label]="limits.dropAfter.label + ' (h)'"
             inputmode="numeric"
             [formField]="form.fields.dropAfter"
@@ -100,23 +110,28 @@ function checkLimit(
 
           <p class="s m">Lowering the maximum leaves the jobs already waiting in the queue.</p>
 
-          <app-save-problem what="Your limits" [form]="form" />
+          @if (form.question()) {
+            <app-conflict-values [form]="form" />
+          }
         </div>
 
         <button surfaceOther appButton (click)="surface.requestClose()">
           {{ form.noAnswer() ? 'Close' : 'Cancel' }}
         </button>
 
-        <button
-          surfaceMain
-          appButton
-          kind="primary"
-          type="submit"
-          [saving]="form.saving()"
-          [unavailable]="connection.isOffline()"
-        >
-          Save limits
-        </button>
+        @if (form.question()) {
+          <app-conflict-choice surfaceMain [form]="form" what="Your limits" />
+        }
+
+        @if (!form.question()) {
+          <app-submit-summary surfaceNote [feedback]="editor.submission" />
+        }
+
+        @if (!form.question()) {
+          <button surfaceMain appButton kind="primary" type="submit" [saving]="form.saving()">
+            Save limits
+          </button>
+        }
       </app-surface-frame>
     </form>
   `,
@@ -128,7 +143,6 @@ export class AiLimitsDialog {
   private readonly toasts = inject(Toasts);
 
   protected readonly surface = injectSurface<AiSettings>();
-  protected readonly connection = inject(Connection);
   protected readonly limits = LIMITS;
 
   private latest = this.surface.data;
@@ -147,12 +161,11 @@ export class AiLimitsDialog {
         {
           ...settingsUpdate(this.latest),
           version: version ?? this.latest.version,
-          queue_limit: Number(values.waiting),
-          run_timeout_s: Number(values.timeout),
-          background_expiry_s:
-            values.dropAfter === recordOf(this.latest).values.dropAfter
-              ? this.latest.background_expiry_s
-              : Number(values.dropAfter) * 3_600,
+          queue_limit: values.waiting.trim() ? Number(values.waiting) : this.latest.queue_limit,
+          run_timeout_s: values.timeout.trim() ? Number(values.timeout) : this.latest.run_timeout_s,
+          background_expiry_s: sameLimit(values.dropAfter, recordOf(this.latest).values.dropAfter)
+            ? this.latest.background_expiry_s
+            : Number(values.dropAfter) * 3_600,
         },
         idempotencyKey,
       ),
@@ -170,6 +183,7 @@ export class AiLimitsDialog {
       this.surface.close();
       this.toasts.success('AI limits saved');
     },
+    onKeptOther: () => this.surface.close(),
     whenClosed: {
       name: () => 'Your AI limits',
       about: 'AI limits',

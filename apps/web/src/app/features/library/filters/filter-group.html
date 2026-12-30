@@ -81,24 +81,19 @@
   }
 
   @case ('grams') {
-    <label class="col g4">
+    <label appSubmitField="maxg" [submitReveal]="reveal()" class="col g4">
       <span class="s b">Less than, per plate</span>
 
-      <span class="input" [class.err]="draft().mistakes().grams">
+      <span class="input">
         <input
           inputmode="decimal"
           [value]="draft().filters().maxg"
-          [attr.aria-invalid]="draft().mistakes().grams ? true : null"
           (input)="draft().change({ maxg: $any($event.target).value })"
         />
 
         <span class="m" aria-hidden="true">g</span>
       </span>
     </label>
-
-    @if (draft().mistakes().grams; as mistake) {
-      <app-error-text class="mt-1.5" role="alert">{{ mistake }}</app-error-text>
-    }
 
     <p class="s m mt-1.5">
       Without the spare. With colour or material picked, only that filament counts.
@@ -132,38 +127,37 @@
     </div>
 
     <div class="row g8 top mt-2">
-      <label class="col g4 grow">
-        <span class="s b">At least</span>
+      <div class="col g4 min-w-0 grow">
+        <label appSubmitField="minmm" [submitReveal]="reveal()" class="col g4">
+          <span class="s b">At least</span>
 
-        <span class="input">
-          <input
-            inputmode="decimal"
-            [value]="draft().filters().minmm"
-            (input)="draft().typeSize('minmm', $any($event.target).value)"
-          />
+          <span class="input">
+            <input
+              inputmode="decimal"
+              [value]="draft().filters().minmm"
+              (input)="draft().typeSize('minmm', $any($event.target).value)"
+            />
 
-          <span class="m" aria-hidden="true">mm</span>
-        </span>
-      </label>
+            <span class="m" aria-hidden="true">mm</span>
+          </span>
+        </label>
+      </div>
 
-      <label class="col g4 grow">
-        <span class="s b">At most</span>
+      <div class="col g4 min-w-0 grow">
+        <label appSubmitField="maxmm" [submitReveal]="reveal()" class="col g4">
+          <span class="s b">At most</span>
 
-        <span class="input" [class.err]="draft().mistakes().size">
-          <input
-            inputmode="decimal"
-            [value]="draft().filters().maxmm"
-            [attr.aria-invalid]="draft().mistakes().size ? true : null"
-            (input)="draft().typeSize('maxmm', $any($event.target).value)"
-          />
+          <span class="input">
+            <input
+              inputmode="decimal"
+              [value]="draft().filters().maxmm"
+              (input)="draft().typeSize('maxmm', $any($event.target).value)"
+            />
 
-          <span class="m" aria-hidden="true">mm</span>
-        </span>
-      </label>
+            <span class="m" aria-hidden="true">mm</span>
+          </span>
+        </label>
+      </div>
     </div>
-
-    @if (draft().mistakes().size; as mistake) {
-      <app-error-text class="mt-1.5" role="alert">{{ mistake }}</app-error-text>
-    }
   }
 }

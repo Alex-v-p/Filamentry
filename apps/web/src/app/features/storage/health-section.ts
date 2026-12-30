@@ -1,31 +1,28 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 
 import { Clock } from '../../core/format/clock';
 import { Button } from '../../shared/ui/button/button';
 import { Status } from '../../shared/ui/feedback/status';
+import { SubmitFeedback, SubmitSummary } from '../../shared/ui/forms';
 import { Icon } from '../../shared/ui/icon/icon';
 import { Health, HealthContext, healthRows } from './health-rows';
 
 /** Whether every part of Filamentry works. */
 @Component({
   selector: 'app-health-section',
-  imports: [Button, Icon, Status],
+  imports: [Button, Icon, Status, SubmitSummary],
   host: { class: 'col g12' },
   template: `
     <div class="row sp wrap">
       <h2 class="t2" tabindex="-1">System health</h2>
 
-      <button
-        appButton
-        [busy]="isChecking()"
-        busyText="Checking"
-        [unavailable]="isOffline()"
-        (click)="checkNow.emit()"
-      >
+      <button appButton [busy]="isChecking()" busyText="Checking" (click)="feedback().submit()">
         <app-icon name="reset" />
         Check now
       </button>
     </div>
+
+    <app-submit-summary [feedback]="feedback()" />
 
     <ul class="panel px-4 min-[900px]:px-5">
       @for (row of rows(); track row.name) {
@@ -55,9 +52,7 @@ export class HealthSection {
 
   readonly isChecking = input(false);
 
-  readonly isOffline = input(false);
-
-  readonly checkNow = output<void>();
+  readonly feedback = input.required<SubmitFeedback>();
 
   private readonly clock = inject(Clock);
 

@@ -1,20 +1,31 @@
 /** "Rename" and "Move to another revision" of a file (M28.10, M28.1). */
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import { FormField } from '@angular/forms/signals';
+import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { randomId } from '../../../core/api/random-id';
-import { ApiProblem } from '../../../core/api/problem';
+import type { components } from '../../../core/api/generated/api';
 import { Button } from '../../../shared/ui/button/button';
+import {
+  EditFormDirective,
+  RadioField,
+  RecordGone,
+  SubmitFieldDirective,
+  SubmitSummary,
+  TextField,
+  createEditForm,
+  nameRule,
+  requiredRule,
+} from '../../../shared/ui/forms';
 import {
   SurfaceFrame,
   SurfaceMain,
   SurfaceOther,
-  SurfaceProblem,
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
-import { Toasts } from '../../../shared/ui/toast';
-import { FileRow, ModelContentChanges } from './file-actions';
+import { ModelSaves } from '../data/model-saves';
+import { FileActions, FileRow, ModelContentChanges } from './file-actions';
 
 export interface RevisionChoice {
   id: string;
@@ -31,57 +42,73 @@ interface Data {
   revisions: readonly RevisionChoice[];
 }
 
+interface Values {
+  name: string;
+  revision_id: string | null;
+}
+
+type FileAction = components['schemas']['FileActionOut'];
+
 @Component({
   selector: 'app-file-dialog',
-  imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    EditFormDirective,
+    FormField,
+    RadioField,
+    RecordGone,
+    SubmitFieldDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    TextField,
+  ],
   template: `
-    <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
-      <form class="col g16" (submit)="$event.preventDefault(); save()">
+    <app-surface-frame [unsaved]="unsaved()">
+      <form class="col g16" #editor="appEditForm" [appEditForm]="form">
         @if (isMove) {
-          <fieldset class="col g8">
-            <legend class="lab">Which revision does it belong to?</legend>
-
-            @for (revision of others; track revision.id) {
-              <label class="radio">
-                <input
-                  type="radio"
-                  name="revision"
-                  [checked]="chosen() === revision.id"
-                  (change)="chosen.set(revision.id)"
-                />
-
-                <span>Revision {{ revision.label }}</span>
-              </label>
-            }
-          </fieldset>
+          <app-radio-field
+            appSubmitField="revision_id"
+            label="Which revision does it belong to?"
+            [choices]="destinations"
+            [formField]="form.fields.revision_id"
+          />
         } @else {
-          <label class="field">
-            <span class="lab">File name</span>
+          <app-text-field appSubmitField="name" label="File name" [formField]="form.fields.name" />
+        }
 
-            <input
-              class="input"
-              type="text"
-              maxlength="200"
-              [value]="name()"
-              (input)="name.set($any($event.target).value)"
-            />
-          </label>
+        @if (form.gone()) {
+          <app-record-gone
+            title="This file was removed"
+            [typedText]="form.typedText()"
+            (closed)="surface.close()"
+          />
         }
       </form>
 
-      <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+      @if (!form.gone()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Saving"
-        [saving]="isSaving()"
-        [unavailable]="!canSave()"
-        (click)="save()"
-      >
-        {{ isMove ? 'Move' : 'Rename' }}
-      </button>
+      @if (!form.gone()) {
+        <button surfaceOther appButton (click)="surface.requestClose()">
+          {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+        </button>
+      }
+
+      @if (!form.gone() && !form.noAnswer()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          class="min-h-11"
+          [saving]="form.saving()"
+          (click)="editor.save()"
+        >
+          {{ isMove ? 'Move' : 'Rename' }}
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -90,75 +117,84 @@ class FileDialog {
 
   private readonly api = inject(ApiClient);
 
-  private readonly toasts = inject(Toasts);
+  private readonly saves = inject(ModelSaves);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly changes = inject(ModelContentChanges);
+
+  private readonly actions = inject(FileActions);
 
   private readonly file = this.surface.data.file;
 
   protected readonly isMove = this.surface.data.revisions.length > 0;
 
-  protected readonly others = this.surface.data.revisions.filter(
-    (revision) => revision.id !== this.surface.data.file.revision_id,
-  );
+  protected readonly destinations = this.surface.data.revisions
+    .filter((revision) => revision.id !== this.file.revision_id)
+    .map((revision) => ({ value: revision.id, text: `Revision ${revision.label}` }));
 
-  protected readonly name = signal(this.surface.data.file.name);
-
-  protected readonly chosen = signal('');
-
-  protected readonly isSaving = signal(false);
-
-  protected readonly problem = signal<SurfaceProblem | null>(null);
-
-  protected readonly canSave = computed(() =>
-    this.isMove
-      ? this.chosen() !== ''
-      : this.name().trim() !== '' && this.name().trim() !== this.file.name,
-  );
+  protected readonly form = createEditForm<Values, FileAction>({
+    id: `file-${this.file.id}-${this.isMove ? 'move' : 'rename'}`,
+    item: { noun: 'model', id: this.surface.data.modelId },
+    record: {
+      values: { name: this.file.name, revision_id: null },
+      version: this.isMove ? null : 0,
+    },
+    fields: {
+      name: { label: 'File name', noun: 'the name', same: (a, b) => a.trim() === b.trim() },
+      revision_id: { label: 'Revision', noun: 'the destination' },
+    },
+    rules: (path) => {
+      if (this.isMove) {
+        requiredRule(path.revision_id, 'Choose a revision to move the file to.');
+      } else {
+        nameRule(path.name, 'Enter a file name.');
+      }
+    },
+    send: ({ values, idempotencyKey }) => this.send(values, idempotencyKey),
+    readStored: (result) => of(result as unknown as FileAction),
+    whenClosed: {
+      name: () => this.file.name,
+      about: this.isMove ? 'Move file' : 'Rename file',
+      reopen: () =>
+        openFileDialog(this.surfaces, this.surface.data, document.activeElement as HTMLElement),
+      saved: (result) => this.finish(result),
+    },
+    onSaved: (result) => {
+      this.surface.close();
+      this.finish(result);
+    },
+  });
 
   protected readonly unsaved = computed(() =>
-    !this.isMove && this.name() !== this.file.name ? 'The new name isn’t saved.' : null,
+    this.form.changed() && !this.form.noAnswer() ? 'The file change isn’t saved.' : null,
   );
 
-  protected save(): void {
-    if (!this.canSave() || this.isSaving()) {
-      return;
-    }
-
+  private send(values: Values, idempotencyKey: string) {
     const path = { model_id: this.surface.data.modelId, model_file_id: this.file.id };
-    const request = this.isMove
+    return this.isMove
       ? this.api.put('/api/v1/imports/models/{model_id}/files/{model_file_id}/revision', {
           path,
-          body: { revision_id: this.chosen() },
-          idempotencyKey: randomId(),
+          body: { revision_id: values.revision_id! },
+          idempotencyKey,
         })
       : this.api.put('/api/v1/imports/models/{model_id}/files/{model_file_id}/name', {
           path,
-          body: { name: this.name().trim() },
-          idempotencyKey: randomId(),
+          body: { name: values.name.trim() },
+          idempotencyKey,
         });
+  }
 
-    this.isSaving.set(true);
-    this.surface.setSaving(true);
-    request.subscribe({
-      next: () => {
-        this.surface.setSaving(false);
-        this.surface.close();
-        this.toasts.success(this.isMove ? 'File moved' : 'File renamed');
-        this.changes.note();
-      },
-      error: (error: unknown) => {
-        const problem = ApiProblem.from(error);
-
-        this.isSaving.set(false);
-        this.surface.setSaving(false);
-        this.problem.set(
-          problem.isConnectionProblem
-            ? { title: 'No answer. Try again.', tone: 'no-answer' }
-            : { title: 'This didn’t work.', text: problem.detail },
-        );
-      },
-    });
+  private finish(result: FileAction): void {
+    if (this.isMove) {
+      this.actions.savedFigureChange('File moved', result.event_id);
+    } else {
+      this.saves.saved(
+        { id: result.model_file_id, event_id: result.event_id },
+        'File renamed',
+        () => this.changes.note(),
+      );
+    }
   }
 }
 

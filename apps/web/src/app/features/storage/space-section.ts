@@ -1,8 +1,9 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 
 import type { components } from '../../core/api/generated/api';
 import { sizeText } from '../../core/status/words';
 import { Button } from '../../shared/ui/button/button';
+import { SubmitFeedback, SubmitSummary } from '../../shared/ui/forms';
 import { Backups, UsageRow, rowBackupText } from './backup-words';
 
 export type Storage = components['schemas']['StorageOut'];
@@ -48,7 +49,7 @@ const CLEAR_LABELS: Record<Clearable, string> = {
 /** What is where: each kind of data, its size, and whether a backup holds it or it can be cleared. */
 @Component({
   selector: 'app-space-section',
-  imports: [Button],
+  imports: [Button, SubmitSummary],
   host: { class: 'col g12' },
   template: `
     <div class="row sp wrap g8">
@@ -108,8 +109,7 @@ const CLEAR_LABELS: Record<Clearable, string> = {
                 appButton
                 [busy]="clearing() === what"
                 busyText="Clearing"
-                [unavailable]="isOffline() || (clearing() !== null && clearing() !== what)"
-                (click)="clear.emit(what)"
+                (click)="feedback()[what].submit()"
               >
                 {{ label(what) }}
               </button>
@@ -117,6 +117,10 @@ const CLEAR_LABELS: Record<Clearable, string> = {
               <p class="s m">{{ row.backup }}</p>
             }
           </div>
+
+          @if (row.clears; as what) {
+            <app-submit-summary class="col-span-full" [feedback]="feedback()[what]" />
+          }
         </li>
       }
     </ul>
@@ -137,11 +141,9 @@ export class SpaceSection {
 
   readonly clearing = input<Clearable | null>(null);
 
-  readonly isOffline = input(false);
-
   readonly hasDemoData = input(false);
 
-  readonly clear = output<Clearable>();
+  readonly feedback = input.required<Record<Clearable, SubmitFeedback>>();
 
   /**
    * The first count isn't done yet. The database is only counted together with the rest and can

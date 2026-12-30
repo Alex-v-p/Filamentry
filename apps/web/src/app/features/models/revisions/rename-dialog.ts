@@ -11,7 +11,8 @@ import {
   ConflictValues,
   EditFormDirective,
   RecordGone,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextAreaField,
   TextField,
   createEditForm,
@@ -53,7 +54,8 @@ const MOST_NOTE_CHARACTERS = 500;
     EditFormDirective,
     FormField,
     RecordGone,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -63,15 +65,19 @@ const MOST_NOTE_CHARACTERS = 500;
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-text-field label="Name" [formField]="form.fields.label" />
+        <app-text-field appSubmitField="label" label="Name" [formField]="form.fields.label" />
 
-        <app-text-area-field label="What changed" optional [formField]="form.fields.note" />
+        <app-text-area-field
+          appSubmitField="note"
+          label="What changed"
+          optional
+          [formField]="form.fields.note"
+        />
 
         @if (form.question()) {
           <app-conflict-values [form]="form" />
         } @else {
           <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
-          <app-save-problem [form]="form" [what]="what" />
         }
 
         @if (form.gone()) {
@@ -85,6 +91,10 @@ const MOST_NOTE_CHARACTERS = 500;
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" [what]="what" />
+      }
+
+      @if (!form.question() && !form.gone()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
       }
 
       @if (!form.question() && !form.gone()) {

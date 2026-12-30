@@ -19,10 +19,16 @@ import { PasswordField } from '../../core/auth/password-field';
 import { SIGN_IN_PATH } from '../../core/auth/return-url';
 import { SessionInfo, SessionStore, StartWith } from '../../core/auth/session-store';
 import { createWaitCountdown, inSeconds, waitSecondsOf } from '../../core/auth/wait-countdown';
-import type { ApiProblem } from '../../core/api/problem';
+import { ApiProblem } from '../../core/api/problem';
 import type { SaveEnd } from '../../core/saves/tracked-save';
 import { Button } from '../../shared/ui/button/button';
 import { Note } from '../../shared/ui/feedback/note';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../shared/ui/forms';
 import { FORM_CHECKS, FormChecks } from '../../shared/ui/forms/fields/field-base';
 import { TextField } from '../../shared/ui/forms/fields/text-field';
 import { Icon } from '../../shared/ui/icon/icon';
@@ -34,7 +40,6 @@ import { Entrance } from './entrance';
 import { ServerBlock, injectServerBlock } from './server-block';
 import { createSetupAttempt } from './setup-attempt';
 import { CODE_HINT, createSetupFields } from './setup-fields';
-import { StartChoice } from './start-choice';
 
 /**
  * - `form`: filling it in, also while finishing and while nobody knows whether it worked.
@@ -58,7 +63,9 @@ type Phase = 'form' | 'already' | 'saved' | 'loading' | 'not-loaded';
     Note,
     PasswordField,
     ServerBlock,
-    StartChoice,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
     TextField,
   ],
   providers: [{ provide: FORM_CHECKS, useExisting: SetupPage }],
@@ -96,33 +103,45 @@ export class SetupPage implements FormChecks {
 
   protected readonly codeHint = computed(() => CODE_HINT[this.codeKind()]);
 
-  protected readonly setup = createSetupFields(this.codeKind);
+  protected readonly setup = createSetupFields(this.codeKind, this.isReset);
 
   protected readonly phase = signal<Phase>('form');
 
   protected readonly demo = inject(DemoData);
 
   /** Only a first setup is asked, never a reset. */
-  protected readonly isDemoOffered = computed(() => this.asked()?.demo_offered ?? false);
-
-  protected readonly chosenStart = signal<StartWith>('demo');
-
-  private readonly startsWith = computed<StartWith>(() =>
-    this.isDemoOffered() ? this.chosenStart() : 'empty',
+  protected readonly isDemoOffered = computed(
+    () => !this.isReset() && !!this.asked()?.demo_offered,
   );
 
-  /** Why it isn't saved, when that is no mistake of one field. */
-  protected readonly problem = signal<string | null>(null);
+  private requestedStart: StartWith = 'empty';
+
+  private savedStart: StartWith = 'empty';
 
   protected readonly canRestore = hasGuideSection('new-server');
 
-  /** "Check again" is asking. */
-  protected readonly isChecking = signal(false);
-
-  readonly attempts = signal(0);
+  readonly attempts = computed(() => this.feedback.attempt());
 
   /** While finishing, and while nobody knows the result: a second try may not differ. */
-  readonly locked = computed(() => this.attempt.isPending() || this.wait.isWaiting());
+  readonly locked = computed(() => this.attempt.isPending());
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (this.wait.isWaiting()) {
+        return [{ message: 'Wait for the countdown, then try again.' }];
+      }
+
+      const { fields } = this.setup;
+      return (['code', 'password', 'repeat'] as const).flatMap((field) =>
+        fields[field]()
+          .errors()
+          .map((error) => ({ field, message: error.message ?? '' })),
+      );
+    },
+    noAnswer: this.attempt.hasNoAnswer,
+    checkAgain: this.attempt.checkAgain,
+    submit: () => this.sendSetup(),
+  });
 
   /**
    * A try of this page worked or may still. The session then says "signed in" before the result of
@@ -159,31 +178,27 @@ export class SetupPage implements FormChecks {
     });
   }
 
-  protected submit(event: Event): void {
-    event.preventDefault();
+  protected submitSample(): void {
+    this.requestedStart = 'demo';
+    void this.feedback.submit();
+  }
 
+  protected chooseEmpty(): void {
+    this.requestedStart = 'empty';
+  }
+
+  private async sendSetup(): Promise<void> {
     // Set up and signed in while the form is still here: the app's page didn't load.
     if (this.session.state() === 'signed_in') {
       void this.router.navigateByUrl('/');
       return;
     }
 
-    if (this.locked()) {
-      return;
-    }
-
-    this.attempts.update((count) => count + 1);
-    this.problem.set(null);
-
-    if (this.setup.fields().invalid()) {
-      afterNextRender(() => this.focusFirstMistake(), { injector: this.injector });
-      return;
-    }
-
     const { code, password } = this.setup.values();
 
+    this.savedStart = this.isDemoOffered() ? this.requestedStart : 'empty';
     this.hasTried = true;
-    void this.attempt.start(code.trim(), password, this.startsWith());
+    await this.attempt.start(code.trim(), password, this.savedStart);
   }
 
   /** "Try again" after the demo data didn't load. */
@@ -206,12 +221,6 @@ export class SetupPage implements FormChecks {
     } else if (this.demo.phase() === 'failed') {
       this.phase.set('not-loaded');
     }
-  }
-
-  protected async checkAgain(): Promise<void> {
-    this.isChecking.set(true);
-    await this.attempt.checkAgain();
-    this.isChecking.set(false);
   }
 
   /** The guard decides by the session as it was read last, so it is read again first. */
@@ -246,7 +255,14 @@ export class SetupPage implements FormChecks {
 
     if (end.kind === 'closed') {
       this.hasTried = false;
-      this.problem.set('It isn’t saved. Try again.');
+      this.showRefusal(
+        new ApiProblem({
+          kind: 'problem',
+          status: 0,
+          code: 'setup_not_saved',
+          detail: 'It isn’t saved. Try again.',
+        }),
+      );
       return;
     }
 
@@ -264,7 +280,7 @@ export class SetupPage implements FormChecks {
       this.toasts.success('New password saved. Every other device was signed out.');
     }
 
-    if (this.startsWith() === 'demo') {
+    if (this.savedStart === 'demo') {
       this.phase.set('loading');
       this.demo.follow();
       await this.watchLoading();
@@ -280,14 +296,28 @@ export class SetupPage implements FormChecks {
     if (seconds !== null) {
       this.wait.start(seconds);
     } else if (problem.code === 'wrong_setup_code') {
-      this.setup.refuseCode();
-      afterNextRender(() => this.focusFirstMistake(), { injector: this.injector });
+      this.showRefusal(
+        new ApiProblem({
+          kind: problem.kind,
+          status: problem.status,
+          code: problem.code,
+          detail: problem.detail,
+          fieldErrors: [{ field: 'code', message: this.setup.wrongCodeMessage() }],
+        }),
+      );
     } else if (problem.code === 'already_set_up') {
       this.phase.set('already');
       // Set up elsewhere, which this page didn't hear of.
       void this.session.load();
     } else {
-      this.problem.set(problem.detail);
+      this.showRefusal(problem);
+    }
+  }
+
+  private showRefusal(problem: ApiProblem): void {
+    this.feedback.refuse(problem);
+    if (!this.feedback.busy()) {
+      this.feedback.present(false);
     }
   }
 
@@ -299,9 +329,5 @@ export class SetupPage implements FormChecks {
       heading.tabIndex = -1;
       heading.focus();
     }
-  }
-
-  private focusFirstMistake(): void {
-    this.element.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
   }
 }

@@ -5,17 +5,26 @@ import { FilterDraft } from './filter-draft';
 const draftOf = (filters = {}) => new FilterDraft(question(filters).filters);
 
 describe('FilterDraft', () => {
+  it.each([
+    ['10001', 'Enter at most 10,000 g.'],
+    ['12.345', 'Use at most two decimal places for grams.'],
+  ])('explains the grams limit for %s without changing the typed value', (maxg, message) => {
+    const draft = draftOf({ maxg });
+
+    expect(draft.issues()).toEqual([{ field: 'maxg', message }]);
+    expect(draft.filters().maxg).toBe(maxg);
+    expect(draft.usable().maxg).toBe('');
+  });
   it('asks for grams above 0, and takes a comma for a point', () => {
     const draft = draftOf();
 
     draft.change({ maxg: '0' });
 
-    expect(draft.check()).toBe(false);
-    expect(draft.mistakes().grams).not.toBeNull();
+    expect(draft.issues()).toEqual([{ field: 'maxg', message: 'Enter grams above 0.' }]);
 
     draft.change({ maxg: '12,50' });
 
-    expect(draft.check()).toBe(true);
+    expect(draft.issues()).toEqual([]);
     expect(draft.usable().maxg).toBe('12.50');
   });
 
@@ -25,15 +34,18 @@ describe('FilterDraft', () => {
 
       draft.typeSize('minmm', size);
 
-      expect(draft.check()).toBe(false);
-      expect(draft.mistakes().size).not.toBeNull();
+      expect(draft.issues()).toEqual([
+        { field: 'minmm', message: expect.stringContaining('Enter a size') },
+      ]);
     }
   });
 
   it('refuses an "At most" below "At least"', () => {
     const draft = draftOf({ minmm: '120', maxmm: '50' });
 
-    expect(draft.check()).toBe(false);
+    expect(draft.issues()).toEqual([
+      { field: 'maxmm', message: expect.stringContaining('smaller') },
+    ]);
   });
 
   it('keeps quick sizes and typed sizes apart', () => {

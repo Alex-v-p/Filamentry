@@ -4,18 +4,9 @@
  */
 import { signal } from '@angular/core';
 
+import type { SubmitIssue } from '../../../shared/ui/forms';
 import { LibraryFilters, NARROWING_NAMES } from '../data/library-filters';
 import { FilterDefinition, ListField, clearedFilter } from './filter-catalogue';
-
-export interface DraftMistakes {
-  grams: string | null;
-
-  size: string | null;
-}
-
-const NO_MISTAKES: DraftMistakes = { grams: null, size: null };
-
-const GRAMS_MISTAKE = 'Enter grams above 0.';
 
 const SIZE_MISTAKE = '“At most” is smaller than “At least”. Change one of them.';
 
@@ -31,15 +22,12 @@ function withPoint(text: string): string {
 export class FilterDraft {
   readonly filters;
 
-  readonly mistakes = signal<DraftMistakes>(NO_MISTAKES);
-
   constructor(applied: LibraryFilters) {
     this.filters = signal<LibraryFilters>(applied);
   }
 
   change(changes: Partial<LibraryFilters>): void {
     this.filters.update((filters) => ({ ...filters, ...changes }));
-    this.mistakes.set(NO_MISTAKES);
   }
 
   isTicked(field: ListField, value: string): boolean {
@@ -114,24 +102,25 @@ export class FilterDraft {
     return Object.fromEntries(NARROWING_NAMES.map((name) => [name, filters[name]]));
   }
 
-  /** Called by the main button. False when something typed has to be changed first. */
-  check(): boolean {
+  issues(): SubmitIssue[] {
     const { maxg, minmm, maxmm } = this.filters();
     const least = amount(minmm, 1);
     const most = amount(maxmm, 1);
-    const isUnusable = (text: string) => !!text.trim() && !amount(text, 1);
-    const isTurnedAround = !!least && !!most && Number(most) < Number(least);
-    let size = isTurnedAround ? SIZE_MISTAKE : null;
+    const issues: SubmitIssue[] = [];
 
-    if (isUnusable(minmm) || isUnusable(maxmm)) {
-      size = SIZE_UNUSABLE_MISTAKE;
+    if (maxg.trim() && !amount(maxg, 2)) {
+      issues.push({ field: 'maxg', message: gramsMistake(maxg) });
+    }
+    if (minmm.trim() && !least) {
+      issues.push({ field: 'minmm', message: SIZE_UNUSABLE_MISTAKE });
+    }
+    if (maxmm.trim() && !most) {
+      issues.push({ field: 'maxmm', message: SIZE_UNUSABLE_MISTAKE });
+    } else if (least && most && Number(most) < Number(least)) {
+      issues.push({ field: 'maxmm', message: SIZE_MISTAKE });
     }
 
-    const mistakes = { grams: maxg.trim() && !amount(maxg, 2) ? GRAMS_MISTAKE : null, size };
-
-    this.mistakes.set(mistakes);
-
-    return !mistakes.grams && !mistakes.size;
+    return issues;
   }
 
   private setFit(fit: LibraryFilters['fit']): void {
@@ -139,6 +128,24 @@ export class FilterDraft {
 
     this.change({ proven: isProvenOnly, fit: isProvenOnly ? [] : fit });
   }
+}
+
+function gramsMistake(text: string): string {
+  const written = withPoint(text);
+
+  if (!/^-?\d+(\.\d+)?$/.test(written)) {
+    return 'Enter a number in grams, like 24 or 12.5.';
+  }
+  if (Number(written) > MOST_AMOUNT) {
+    return 'Enter at most 10,000 g.';
+  }
+  if (Number(written) <= 0) {
+    return 'Enter grams above 0.';
+  }
+  if (/\.\d{3,}$/.test(written)) {
+    return 'Use at most two decimal places for grams.';
+  }
+  return 'Enter grams without extra leading zeros.';
 }
 
 /** A number above 0 up to 10,000 with at most `decimals` decimals, else empty. */

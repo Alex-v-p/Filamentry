@@ -54,8 +54,29 @@ describe('naming the filament of a plate', () => {
     await press('Save');
 
     expect(openPanes()).toHaveLength(1);
+    expect(find('app-submit-summary').textContent).toContain('Enter at least one material.');
+    http.expectNone(NAMES);
 
     await type('input[type=text]', 'PETG');
+    await press('Save');
+
+    expect(http.expectOne(NAMES).request.body).toEqual({
+      channels: [{ channel: 1, material: 'PETG' }],
+    });
+  });
+
+  it('saves one supplied material while the other channel stays unknown', async () => {
+    TestBed.inject(FilamentNaming).open('plate-1', 'material', 'Cable comb', find('#opener'));
+    const channel = { ...plate.channels[0], material: null };
+    await answer(http, PLATE, {
+      ...plate,
+      channels: [
+        { ...channel, channel: 1 },
+        { ...channel, channel: 2 },
+      ],
+    });
+
+    await type('app-filament-name-dialog input[type=text]', 'PETG');
     await press('Save');
 
     expect(http.expectOne(NAMES).request.body).toEqual({
@@ -88,7 +109,8 @@ describe('naming the filament of a plate', () => {
     await answer(http, NAMES, refusal(code, detail, 409), 409);
 
     expect(dialogText()).toContain(detail);
-    expect(button('Save').hasAttribute('disabled')).toBe(true);
+    expect(() => button('Save')).toThrow();
+    http.expectNone(NAMES);
   });
 
   it('asks before closing with a choice that isn’t saved', async () => {
@@ -134,7 +156,9 @@ describe('naming the filament of a plate', () => {
     await answer(http, PLATE, { total_grams: null, channels: [] });
 
     expect(document.querySelectorAll('[role=radiogroup]')).toHaveLength(0);
-    expect(button('Save').hasAttribute('disabled')).toBe(true);
+    expect(() => button('Save')).toThrow();
+    expect(dialogText()).toContain('This plate has no estimate yet.');
+    http.expectNone(NAMES);
   });
 
   async function open(fact: 'colour' | 'material' = 'colour'): Promise<void> {
@@ -163,7 +187,7 @@ describe('naming the filament of a plate', () => {
     expect(dialogText()).toContain('Leave without saving?');
   });
 
-  it('sends the same request on a second try after a reload', async () => {
+  it('checks the original key after a reload without sending another write', async () => {
     await chooseBlack();
     const first = http.expectOne(NAMES);
     first.error(new ProgressEvent('error'));
@@ -175,18 +199,16 @@ describe('naming the filament of a plate', () => {
     cleanUpPage();
     sessionStorage.clear();
     Object.entries(kept).forEach(([key, value]) => sessionStorage.setItem(key, String(value)));
-    http = await setUpOrganise(fakeSaving().providers);
+    const { lookUps, providers } = fakeSaving();
+    http = await setUpOrganise(providers);
 
     // The plate hasn't loaded yet.
     TestBed.inject(FilamentNaming).open('plate-1', 'colour', 'Cable comb', find('#opener'));
     await settle();
-    await press('Save');
+    await press('Check again');
 
-    const second = http.expectOne(NAMES).request;
-
-    expect(second.body).toEqual(first.request.body);
-    expect(second.headers.get('Idempotency-Key')).toBe(
-      first.request.headers.get('Idempotency-Key'),
-    );
+    expect(lookUps.asked).toContain(first.request.headers.get('Idempotency-Key'));
+    expect(first.request.body.channels[0].colour_name).toBe('Black');
+    http.expectNone(NAMES);
   });
 });

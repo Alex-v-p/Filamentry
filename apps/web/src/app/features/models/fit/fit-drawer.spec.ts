@@ -34,6 +34,20 @@ describe('"Did it fit?"', () => {
     document.body.replaceChildren();
   });
 
+  it('explains a missing result in one tap and focuses the result choices', async () => {
+    const { element, http } = await openFitOfA();
+
+    await press(element(), 'Save result');
+
+    expect(element().querySelector('app-submit-summary')?.textContent).toContain(
+      'Choose a result, or choose Not checked.',
+    );
+    expect(element().querySelector('app-segmented-field')?.contains(document.activeElement)).toBe(
+      true,
+    );
+    http.expectNone(SAVE_URL);
+  });
+
   it('keeps the note and the sizes when the page is read again', async () => {
     const { element, readAgain } = await openFitOfA();
 

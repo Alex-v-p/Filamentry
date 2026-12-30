@@ -77,7 +77,7 @@
       </div>
     </div>
   } @else {
-    <form class="col g32" novalidate (submit)="submit($event)">
+    <form class="col g24" [appSubmitFeedback]="feedback">
       <div class="col g8">
         @if (isReset()) {
           <h1 class="t1">Choose a new password</h1>
@@ -94,11 +94,11 @@
 
       <div class="col g8">
         <app-text-field
+          appSubmitField="code"
           label="Setup code"
           autocomplete="one-time-code"
           verbatim
           [hint]="codeHint()"
-          [mistake]="setup.codeMistake()"
           [formField]="setup.fields.code"
         />
 
@@ -111,6 +111,7 @@
 
       <div class="col g16">
         <app-password-field
+          appSubmitField="password"
           autocomplete="new-password"
           [label]="isReset() ? 'New password' : 'Choose a password'"
           [hint]="
@@ -121,24 +122,23 @@
           [formField]="setup.fields.password"
         />
 
-        <app-password-field
-          label="Type it again"
-          autocomplete="new-password"
-          [formField]="setup.fields.repeat"
-        />
+        @if (isReset()) {
+          <app-password-field
+            appSubmitField="repeat"
+            label="Type it again"
+            autocomplete="new-password"
+            [formField]="setup.fields.repeat"
+          />
 
-        @if (setup.areBothTheSame()) {
-          <p class="st ok" role="status">
-            <app-icon name="check" />
+          @if (setup.areBothTheSame()) {
+            <p class="st ok" role="status">
+              <app-icon name="check" />
 
-            Both are the same
-          </p>
+              Both are the same
+            </p>
+          }
         }
       </div>
-
-      @if (isDemoOffered()) {
-        <app-start-choice [(chosen)]="chosenStart" [isLocked]="locked()" />
-      }
 
       <div class="col g12">
         @if (wait.isWaiting()) {
@@ -151,48 +151,41 @@
           />
         }
 
-        @if (problem(); as reason) {
-          <app-note kind="bad" [heading]="reason" />
-        }
+        <app-submit-summary [feedback]="feedback" />
 
-        @if (attempt.hasNoAnswer()) {
-          <app-note
-            kind="warn"
-            icon="nolink"
-            heading="No answer from the server"
-            body="It may have worked. What you typed is still here."
-          />
-
-          <button
-            appButton
-            type="button"
-            kind="primary"
-            [busy]="isChecking()"
-            busyText="Checking"
-            (click)="checkAgain()"
-          >
-            <app-icon name="reset" />
-
-            Check again
-          </button>
-        } @else {
+        @if (!attempt.hasNoAnswer()) {
           <button
             #button
             appButton
             type="submit"
             kind="primary"
-            [busy]="attempt.isPending()"
-            busyText="Setting up"
-            [unavailable]="wait.isWaiting()"
+            class="min-h-11"
+            [saving]="feedback.busy()"
+            (click)="chooseEmpty()"
           >
             @if (wait.isWaiting()) {
               <!-- A name that changes every second would be read out every second. -->
               <span aria-hidden="true">Finish setup in {{ wait.secondsLeft() }} s</span>
-              <span class="sr-only">{{ isReset() ? 'Save new password' : 'Finish setup' }}</span>
+              <span class="sr-only">
+                {{ isReset() ? 'Save new password' : 'Start using Filamentry' }}
+              </span>
             } @else {
-              {{ isReset() ? 'Save new password' : 'Finish setup' }}
+              {{ isReset() ? 'Save new password' : 'Start using Filamentry' }}
             }
           </button>
+
+          @if (isDemoOffered()) {
+            <button
+              appButton
+              type="button"
+              data-sample-setup
+              class="min-h-11"
+              [saving]="feedback.busy()"
+              (click)="submitSample()"
+            >
+              Try sample data
+            </button>
+          }
         }
 
         @if (!isReset()) {

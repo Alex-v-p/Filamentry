@@ -165,11 +165,16 @@ describe('sign-in page', () => {
     http.expectNone('/api/v1/auth/sign-in');
   });
 
-  it('sends nothing without a password', async () => {
-    const { http, submit } = await openSignIn();
+  it('explains a missing password on the first tap without sending anything', async () => {
+    const { element, fixture, http } = await openSignIn();
 
-    submit();
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
 
+    expect(element.querySelector('app-submit-summary')?.textContent).toContain(
+      'Type your password first.',
+    );
+    expect(document.activeElement).toBe(element.querySelector('input'));
     http.expectNone('/api/v1/auth/sign-in');
   });
 

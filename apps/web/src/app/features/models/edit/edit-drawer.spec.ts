@@ -39,6 +39,28 @@ describe('Edit', () => {
     document.body.replaceChildren();
   });
 
+  it('closes an unchanged edit with one tap and no write', async () => {
+    const { http, isOpen, save } = await openEdit();
+
+    await save();
+
+    expect(isOpen()).toBe(false);
+    http.expectNone({ url: SAVE_URL, method: 'PUT' });
+  });
+
+  it('keeps the stored model name when the name is cleared while editing another field', async () => {
+    const { element, request, save } = await openEdit();
+
+    await type(element(), 'Name', '   ');
+    await type(element(), 'Notes', 'Push the collar in');
+    await save();
+
+    expect(request(SAVE_URL, 'PUT').request.body).toMatchObject({
+      name: 'Sleeve',
+      notes: 'Push the collar in',
+    });
+  });
+
   it('keeps what is typed when the page is read again', async () => {
     const { element, readAgain } = await openEdit();
 

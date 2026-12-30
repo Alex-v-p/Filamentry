@@ -18,6 +18,7 @@ import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import type { SaveEnd } from '../../../core/saves/tracked-save';
 import { Button } from '../../../shared/ui/button/button';
+import { SubmitFeedback, SubmitSummary } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import {
   SurfaceFrame,
@@ -49,7 +50,7 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
 
 @Component({
   selector: 'app-undo-dialog',
-  imports: [Button, Icon, Reason, Sentence, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, Icon, Reason, Sentence, SubmitSummary, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [heading]="heading()">
       @switch (view()) {
@@ -73,21 +74,6 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
           </dl>
 
           <p class="s m">{{ words().note }}</p>
-        }
-
-        @case ('unanswered') {
-          <div class="note warn" role="alert">
-            <app-icon name="nolink" />
-
-            <div class="grow">
-              <p class="b">No answer from the server</p>
-
-              <p class="s">
-                It may have worked. Filamentry looks up whether it did as soon as the server
-                answers.
-              </p>
-            </div>
-          </div>
         }
 
         @case ('not-undone') {
@@ -117,11 +103,9 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
             }
           }
         }
-
-        @case ('failed') {
-          <p role="alert">{{ failure() }}</p>
-        }
       }
+
+      <app-submit-summary surfaceNote [feedback]="feedback" />
 
       <button
         appButton
@@ -142,32 +126,16 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
               kind="primary"
               busyText="Undoing"
               [saving]="surface.saving()"
-              (click)="undo()"
+              (click)="feedback.submit()"
             >
               {{ words().confirm }}
             </button>
           }
 
           @case ('not-undone') {
-            <button appButton kind="primary" busyText="Undoing" (click)="undo()">Try again</button>
-          }
-
-          @case ('unanswered') {
-            <button
-              appButton
-              kind="primary"
-              data-check-again
-              [saving]="checking()"
-              [busyText]="null"
-              (click)="checkAgain()"
-            >
-              <app-icon name="reset" />
-              Check again
+            <button appButton kind="primary" busyText="Undoing" (click)="feedback.submit()">
+              Try again
             </button>
-          }
-
-          @case ('failed') {
-            <button appButton kind="primary" (click)="loadPreview()">Try again</button>
           }
 
           @case ('refused') {
@@ -188,10 +156,6 @@ export class UndoDialog {
   protected readonly entry = this.surface.data.entry;
 
   protected readonly view = signal<View>('loading');
-
-  protected readonly checking = signal(false);
-
-  protected readonly failure = signal('');
 
   protected readonly refusal = signal<Refusal | null>(null);
 
@@ -227,6 +191,12 @@ export class UndoDialog {
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  protected readonly feedback = new SubmitFeedback({
+    noAnswer: () => this.view() === 'unanswered',
+    checkAgain: () => this.checkAgain(),
+    submit: () => (this.view() === 'failed' ? this.loadPreview() : this.undo()),
+  });
+
   constructor() {
     const waiting = this.undos.waitingFor(this.entry.id);
 
@@ -238,7 +208,7 @@ export class UndoDialog {
     }
   }
 
-  protected async loadPreview(): Promise<void> {
+  private async loadPreview(): Promise<void> {
     this.view.set('loading');
 
     try {
@@ -249,11 +219,7 @@ export class UndoDialog {
     }
   }
 
-  protected async undo(): Promise<void> {
-    if (this.surface.saving()) {
-      return;
-    }
-
+  private async undo(): Promise<void> {
     const save: UndoSave = this.undos.start(this.entry.id);
 
     void save.ended.then((end) => this.settle(end));
@@ -265,22 +231,18 @@ export class UndoDialog {
 
     this.surface.setSaving(false);
 
-    if (!end) {
+    if (!end && !save.hasEnded && !save.isForgotten) {
       this.view.set('unanswered');
-      this.focusAfterRender('[data-check-again]');
+      this.focusAfterRender('app-submit-summary button');
     }
   }
 
-  protected async checkAgain(): Promise<void> {
+  private async checkAgain(): Promise<void> {
     const save = this.undos.waitingFor(this.entry.id);
 
-    if (!save || this.checking()) {
-      return;
+    if (save) {
+      await this.pending.lookUp(save);
     }
-
-    this.checking.set(true);
-    await this.pending.lookUp(save);
-    this.checking.set(false);
   }
 
   protected async leaveFor(page: string): Promise<void> {
@@ -334,9 +296,12 @@ export class UndoDialog {
   }
 
   private showProblem(problem: ApiProblem): void {
-    if (problem.status !== 409) {
-      this.failure.set(problem.detail);
+    if (problem.status !== 409 || problem.code === 'disk_full') {
+      this.feedback.refuse(problem);
       this.view.set('failed');
+      if (!this.feedback.busy()) {
+        this.feedback.present(false);
+      }
       return;
     }
 

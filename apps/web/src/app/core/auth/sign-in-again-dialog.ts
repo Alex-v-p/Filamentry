@@ -3,6 +3,11 @@ import { Component, ElementRef, afterRenderEffect, inject, viewChild } from '@an
 import { GuideLink } from '../../features/guide/guide-link';
 import { Button } from '../../shared/ui/button/button';
 import { Note } from '../../shared/ui/feedback/note';
+import {
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../shared/ui/forms';
 import { injectSurface } from '../../shared/ui/surface/open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from '../../shared/ui/surface/surface-frame';
 import { PasswordField } from './password-field';
@@ -25,11 +30,22 @@ const TRIES_WITH_BOTH = 2;
 
 @Component({
   selector: 'app-sign-in-again',
-  imports: [Button, GuideLink, Note, PasswordField, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    GuideLink,
+    Note,
+    PasswordField,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   // On a phone a sheet has a cross of its own, which would do nothing here.
   host: { class: 'block [&_[aria-label=Close]]:hidden' },
   template: `
-    <form novalidate (submit)="submit($event)">
+    <form [appSubmitFeedback]="login.feedback">
       <app-surface-frame>
         <div class="col g16">
           @if (signInAgain.mayHaveChangedPassword()) {
@@ -62,11 +78,10 @@ const TRIES_WITH_BOTH = 2;
           }
 
           <app-password-field
+            appSubmitField="password"
             label="Password"
-            [value]="login.password()"
-            (valueChange)="login.type($event)"
-            [mistake]="login.mistake()"
-            [disabled]="login.busy() || login.wait.isWaiting()"
+            [(value)]="login.password"
+            [disabled]="login.feedback.busy()"
           />
 
           @if (signInAgain.mayHaveChangedPassword() && login.wrongTries() >= triesWithBoth) {
@@ -77,15 +92,17 @@ const TRIES_WITH_BOTH = 2;
           }
         </div>
 
+        <app-submit-summary surfaceNote [feedback]="login.feedback" />
+
         <button
           #button
           surfaceMain
           appButton
           type="submit"
           kind="primary"
-          [busy]="login.busy()"
+          class="min-h-11"
+          [busy]="login.feedback.busy()"
           busyText="Signing in"
-          [unavailable]="login.wait.isWaiting()"
         >
           @if (login.wait.isWaiting()) {
             <!-- A name that changes every second would be read out every second. -->
@@ -121,24 +138,12 @@ export class SignInAgainDialog {
   protected readonly login = createPasswordSignIn({
     field: () => this.field(),
     waitIsOver: () => this.button()?.nativeElement.focus(),
+    resetRequired: () => this.signInAgain.leave(SETUP_PATH),
   });
 
   constructor() {
     // The surface focuses its first field, which is this one; this also covers a slow render.
     afterRenderEffect(() => this.field()?.focus());
-  }
-
-  protected async submit(event: Event): Promise<void> {
-    event.preventDefault();
-
-    // A reset on the server left no password to sign in with.
-    if (this.session.state() !== 'setup_required') {
-      await this.login.submit();
-    }
-
-    if (this.session.state() === 'setup_required') {
-      await this.signInAgain.leave(SETUP_PATH);
-    }
   }
 
   protected leave(): void {

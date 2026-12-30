@@ -8,7 +8,10 @@
   <app-filter-chips class="min-w-0 grow basis-0" [applied]="applied()" />
 
   @if (canSave()) {
-    <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+    <button #saveButton type="button" class="btn sm min-h-11" (click)="saveFeedback.submit()">
+      Save this search
+    </button>
+    <app-submit-summary [feedback]="saveFeedback" />
   }
 
   @if (!viewport.isPhone() && !viewport.isCompact() && hasSort()) {
@@ -72,11 +75,17 @@
 }
 
 <ng-template #changedSearch>
-  @if (!connection.isOffline()) {
-    <button appButton small [saving]="isSavingChanges()" (click)="saveChanges()">
-      Save changes
-    </button>
-  }
+  <button
+    appButton
+    small
+    class="min-h-11"
+    [saving]="isSavingChanges()"
+    (click)="changesFeedback.submit()"
+  >
+    Save changes
+  </button>
+
+  <app-submit-summary [feedback]="changesFeedback" />
 
   <button
     type="button"
