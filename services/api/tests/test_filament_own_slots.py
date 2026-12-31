@@ -3,6 +3,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -469,7 +470,13 @@ def _plan(session: Session, spool_ids: dict[str, UUID]) -> StoredPlan:
     return plan_views.not_stored(plan, None, utc_now())
 
 
-def test_start_now_never_takes_an_unknown_slot_for_a_loaded_or_an_empty_one(owner: Owner) -> None:
+def test_start_now_never_takes_an_unknown_slot_for_a_loaded_or_an_empty_one(
+    owner: Owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Late in the evening the plate no longer fits in the day, which isn't what this test is about.
+    noon = (utc_now() + timedelta(days=1)).replace(hour=11, minute=0)
+    monkeypatch.setattr("filamentry.planner.start_now.planner_now", lambda _session: noon)
+
     with owner.factory.begin() as session:
         planner.load_sample_hours(session)
         _add_black_plate(session)

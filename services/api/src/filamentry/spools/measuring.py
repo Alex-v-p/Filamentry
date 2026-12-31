@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.idempotency import fingerprint
-from filamentry.spools.administration import UnconfirmedPrint, UsageSuggestion
+from filamentry.spools.administration import UnconfirmedPrint, UsageSuggestion, WeighedWhen
 from filamentry.spools.attempts import active_lines
 from filamentry.spools.books import counts, in_order, load_books, to_anchor
 from filamentry.spools.free_filament import what_is_free
@@ -52,11 +52,29 @@ def weighing_id_at(session: Session, spool_id: UUID, measured_at: datetime) -> U
 def weighing_outside_print(
     session: Session, weighing_id: UUID, started_at: datetime | None, ended_at: datetime | None
 ) -> bool:
-    """A corrected time can put an inherited split outside the print."""
+    """A corrected time can put an inherited split outside the print.
+
+    Not when another weighing that counts lies during it: then the split stays unknown, instead of
+    a new question that keeps the owner from saving the times.
+    """
+
+    def is_outside(reading: WeighIn) -> bool:
+        return (started_at is not None and started_at >= reading.place_at) or (
+            ended_at is not None and ended_at <= reading.place_at
+        )
+
+    def may_be_during(reading: WeighIn) -> bool:
+        # "After it started" also counts for a weighing from before the start that was given.
+        return reading.relation == WeighedWhen.AFTER_START or not is_outside(reading)
+
     reading = session.get(WeighIn, weighing_id)
-    return reading is not None and (
-        (started_at is not None and started_at >= reading.place_at)
-        or (ended_at is not None and ended_at <= reading.place_at)
+    if reading is None or not is_outside(reading):
+        return False
+
+    return not any(
+        may_be_during(other)
+        for other in counted_readings(session, reading.spool_id)
+        if other.id != reading.id
     )
 
 
