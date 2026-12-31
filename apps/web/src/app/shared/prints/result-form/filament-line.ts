@@ -1,12 +1,23 @@
-import { Component, computed, input, output } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 
+import { Clock } from '../../../core/format/clock';
 import { formatTime } from '../../../core/format/instant';
 import { ErrorText } from '../../ui/forms';
 import { FilamentDot } from '../../ui/filament';
 import { Icon } from '../../ui/icon/icon';
 import type { WeighedAnswer } from './answers';
 import type { LineEntry } from './form-state';
-import { gramsLabel, wholePrint } from './line-values';
+import { weighingKey, wholePrint } from './line-values';
 import {
   leftOutSentence,
   lineSubtitle,
@@ -15,7 +26,7 @@ import {
   weighedIntro,
   wholePrintText,
 } from './words';
-import type { SpoolEffect } from './api-types';
+import type { SpoolEffect, WeighingQuestion } from './api-types';
 
 /** One spool of the print: the question about a weighing, and its grams. */
 @Component({
@@ -23,12 +34,6 @@ import type { SpoolEffect } from './api-types';
   imports: [ErrorText, FilamentDot, Icon],
   host: { class: 'col g8 border-t border-line py-3.5' },
   template: `
-    @if (line().state.countedAfter; as moment) {
-      <p class="s m">
-        Counted after your weighing of {{ time(moment) }} ·
-        <button type="button" class="link" (click)="changeTime.emit()">Change</button>
-      </p>
-    }
     @if (question(); as question) {
       <fieldset class="col g4 pb-2" [attr.aria-describedby]="id() + '-asked'">
         <legend class="sr">Weighed during the print</legend>
@@ -48,13 +53,13 @@ import type { SpoolEffect } from './api-types';
             <input
               type="radio"
               [name]="id() + '-weighed'"
-              [checked]="line().state.weighed === option.value"
+              [checked]="selected() === option.value"
               [disabled]="
                 line().state.timedAnswer !== null && line().state.timedAnswer !== option.value
               "
               [attr.aria-disabled]="locked() || null"
               (change)="answered.emit(option.value)"
-              (click)="holdWhileLocked($event)"
+              (click)="onOptionClick($event, option.value)"
             />
 
             <span>
@@ -71,6 +76,13 @@ import type { SpoolEffect } from './api-types';
           <app-error-text role="alert">{{ weighingError() }}</app-error-text>
         }
       </fieldset>
+    } @else if (line().state.countedAfter; as reading) {
+      <p class="s m">
+        Counted after your weighing of {{ time(reading.weighed_at) }} ·
+        <button type="button" class="link" [disabled]="locked()" (click)="showQuestion(reading)">
+          Change
+        </button>
+      </p>
     }
 
     <div class="row g12">
@@ -208,7 +220,7 @@ export class FilamentLine {
   readonly over = input<SpoolEffect | null>(null);
 
   protected readonly time = formatTime;
-  readonly changeTime = output<void>();
+
   readonly manual = input(false);
   readonly typed = output<string>();
 
@@ -226,7 +238,20 @@ export class FilamentLine {
 
   protected readonly subtitle = computed(() => lineSubtitle(this.line()));
 
-  protected readonly question = computed(() => this.line().state.question);
+  private readonly clock = inject(Clock);
+  private readonly injector = inject(Injector);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly expanded = signal<string | null>(null);
+
+  protected readonly question = computed(() => {
+    const { countedAfter, question } = this.line().state;
+    return countedAfter && this.expanded() === weighingKey(countedAfter) ? countedAfter : question;
+  });
+
+  // "Counted after" implies No, but opening the question isn't an edit.
+  protected readonly selected = computed(() =>
+    this.line().state.countedAfter ? 'no' : this.line().state.weighed,
+  );
 
   protected readonly intro = computed(() => {
     const question = this.question()!;
@@ -235,6 +260,7 @@ export class FilamentLine {
       this.spool()?.label ?? 'this spool',
       question.weighed_at,
       question.seen_running,
+      this.clock.now(),
     );
   });
 
@@ -278,10 +304,20 @@ export class FilamentLine {
 
   protected readonly sentenceForOver = overSentence;
 
-  /** A method, because a handler in the template that gives false stops every click. */
-  protected holdWhileLocked(event: Event): void {
+  protected showQuestion(reading: WeighingQuestion): void {
+    this.expanded.set(weighingKey(reading));
+    afterNextRender(
+      () => this.element.querySelector<HTMLInputElement>('input[type=radio]:checked')?.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  protected onOptionClick(event: Event, answer: WeighedAnswer): void {
     if (this.locked()) {
       event.preventDefault();
+    } else if (this.line().state.countedAfter && answer === 'no') {
+      // Clicking an already checked radio doesn't fire a change event.
+      this.answered.emit(answer);
     }
   }
 

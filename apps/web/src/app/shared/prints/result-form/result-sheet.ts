@@ -126,6 +126,11 @@ export class ResultSheet implements OnInit {
 
   private readonly surface = inject(OpenSurface, { optional: true });
 
+  protected readonly pinSave = computed(() => {
+    const { input } = this.context();
+    return this.surface?.form() === 'page' && input.use === 'log' && !!input.about?.modelId;
+  });
+
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly weighPanel = viewChild(WeighPanel);

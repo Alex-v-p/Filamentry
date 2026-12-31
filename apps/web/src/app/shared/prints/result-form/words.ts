@@ -1,5 +1,5 @@
 /** The sentences of the form and its messages (D6, "Result form" and "Exact copy"). */
-import { formatTime } from '../../../core/format/instant';
+import { calendarDay, formatTime } from '../../../core/format/instant';
 import { toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
 import { planMessage, planSentences, stillToDo } from './plan-words';
@@ -268,12 +268,17 @@ export function lineSubtitle({ state, source }: LineEntry): string {
   return [...times, before].filter(Boolean).join('. ');
 }
 
-export function weighedIntro(spoolName: string, weighedAt: string, seenRunning: boolean): string {
-  const time = formatTime(weighedAt);
+export function weighedIntro(
+  spoolName: string,
+  weighedAt: string,
+  seenRunning: boolean,
+  nowMs = Date.now(),
+): string {
+  const day = calendarDay(weighedAt, nowMs);
+  const prefix = day && day !== 'today' ? day[0].toUpperCase() + day.slice(1) + ' · ' : '';
+  const running = seenRunning ? ', while this print was running' : '';
 
-  return seenRunning
-    ? `You weighed ${spoolName} at ${time}, while this print was running.`
-    : `You weighed ${spoolName} at ${time}.`;
+  return `${prefix}You weighed ${spoolName} at ${formatTime(weighedAt)}${running}.`;
 }
 
 /** "Whole print: 18 g." after "No" (J35.15, J35.16). */

@@ -141,3 +141,25 @@ it('stays open while it saves, and closes with the result', async () => {
 
   expect(outcomes).toMatchObject([{ kind: 'saved' }]);
 });
+
+it('keeps Save as good outside the scrolling fields and messages on a model’s phone log', async () => {
+  await openInDrawer({ use: 'log', outsidePlan: true, about: { modelId: 'clip' } }, true);
+  http.expectOne('/api/v1/library/models/clip').flush({ name: 'Clip', parts: [] });
+  http.expectOne('/api/v1/imports/models/clip/plates').flush({
+    plates: Array.from({ length: 10 }, (_, i) => ({ name: 'Clip ' + i, plate_id: String(i) })),
+  });
+  await settle();
+
+  const body = element.querySelector('[data-surface-content]')!.parentElement!;
+  const footer = button('Save as good').closest('[data-surface-buttons]')!;
+  expect(body.classList).toContain('overflow-y-auto');
+  expect(body.classList).toContain('min-h-0');
+  expect(footer.parentElement).toBe(body.parentElement);
+  expect(footer.classList).toContain('shrink-0');
+
+  await type('12,,5');
+  await press('Save as good');
+  expect(body.contains(gramsField())).toBe(true);
+  expect(body.textContent).toContain('Enter a number');
+  expect(document.activeElement).toBe(gramsField());
+});

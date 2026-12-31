@@ -65,7 +65,8 @@ export interface LineState {
 
   timedAnswer: 'yes' | 'no' | null;
 
-  countedAfter?: string;
+  /** The untimed default is shown without recording an answer. */
+  countedAfter?: WeighingQuestion;
   canKeepTotal?: boolean;
   retainedProvenance?: Provenance;
   retainedTotal?: string | null;
@@ -146,15 +147,15 @@ export function lineState(
       ? question?.weigh_in_id === saved?.weigh_in_id
       : true;
   const savedWeighed = isOtherSpool || !sameReading ? null : savedAnswer(saved);
+  const answered =
+    question && answer.weighed?.weighedAt === weighingKey(question) ? answer.weighed.answer : null;
   const countedAfter =
-    question?.counted_after && !timedAnswer && savedWeighed === null
-      ? question.weighed_at
+    question?.counted_after && !timedAnswer && savedWeighed === null && answered === null
+      ? question
       : undefined;
   if (countedAfter) question = null;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
 
-  const answered =
-    question && answer.weighed?.weighedAt === weighingKey(question) ? answer.weighed.answer : null;
   // What was saved before this weighing, or about another one, answers nothing about it.
   const isOldAnswer =
     !!question &&

@@ -9,6 +9,7 @@ import {
   button,
   chooseSpool,
   confirm,
+  effect,
   element,
   facts,
   gramsField,
@@ -23,6 +24,7 @@ import {
   type,
   typeIn,
 } from './result-form-testing';
+import requests from './weighing-requests.json';
 
 setUpResultForm();
 
@@ -591,4 +593,152 @@ it('keeps the whole 12.7 g through Change, No, unknown split and Save change in 
   const [change] = saves();
   expect(Number(change.request.body.lines[0].grams)).toBe(12.7);
   expect(change.request.body.lines[0].part_after_unknown).toBe(true);
+});
+
+const counted = {
+  ...question(AT_18_12),
+  weigh_in_id: 'scale',
+  counted_after: true,
+  first_part_g: null,
+};
+
+async function openCounted(use: 'log' | 'change') {
+  const shown = facts({
+    said: 'by_hand',
+    end: { ended_by: null, earliest_at: null, is_seen: false },
+    lines: [{ ...line, question: counted, line_id: use === 'change' ? 'allocation' : null }],
+  });
+
+  if (use === 'log') {
+    await open(log, shown);
+    await settle(AFTER_TYPING_MS);
+    const [initial] = previews(LOG + '/preview');
+    initial.flush(effect());
+    await settle();
+    expect(element.textContent).toContain('Black A goes from 183 g to 179 g.');
+  } else {
+    const saved = loggedWithAnswer.saved!;
+    await open(
+      { use, printId: 'print' },
+      {
+        ...shown,
+        saved: {
+          ...saved,
+          lines: [
+            { ...saved.lines[0], line_id: 'allocation', grams: '12.7', after_weigh_in_g: null },
+          ],
+        },
+      },
+      { ...byHand, started_at: null, ended_after: null },
+    );
+  }
+
+  expect(radios()).toHaveLength(0);
+  const grams = gramsField().value;
+  element.querySelector<HTMLButtonElement>('app-filament-line .link')!.click();
+  await settle();
+  expect(element.textContent).toContain('Was the print done when you weighed it?');
+  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
+  expect(document.activeElement).toBe(radios()[1]);
+  expect(element.querySelector('app-times-fields')!.closest('details')!.open).toBe(false);
+  expect(gramsField().value).toBe(grams);
+}
+
+it.each(['log', 'change'] as const)(
+  'Change focuses the counted weighing inline and previews and saves its answer in %s',
+  async (use) => {
+    await openCounted(use);
+    radios()[0].click();
+    await settle(AFTER_TYPING_MS);
+    expect(radios().map((radio) => radio.checked)).toEqual([true, false, false]);
+    const [preview] = use === 'log' ? previews(LOG + '/preview') : previews();
+    const [sent] = preview.request.body.lines;
+    expect(sent).toMatchObject({
+      grams: use === 'log' ? '4.00' : '12.70',
+      weigh_in_id: 'scale',
+      after_weigh_in_g: '0',
+      part_after_unknown: false,
+    });
+    const result = effect();
+    result.spools[0].after_g = '183';
+    preview.flush(result);
+    await settle();
+    expect(element.textContent).toContain('Black A stays at 183 g.');
+    await press(use === 'log' ? 'Save as good' : 'Save change');
+    const saved = use === 'log' ? http.expectOne(LOG) : saves()[0];
+    expect(saved.request.body.lines).toStrictEqual([sent]);
+  },
+);
+
+it('opening Change without answering leaves the logged line and its estimate untouched', async () => {
+  await openCounted('log');
+  await settle(AFTER_TYPING_MS);
+  expect(previews(LOG + '/preview')).toEqual([]);
+  await press('Save as good');
+  previews(LOG + '/preview').forEach((request) => request.flush(effect()));
+  await settle();
+  expect(http.expectOne(LOG).request.body.lines).toStrictEqual([
+    { spool_id: 'black-a', channel: 1, grams: '4.00', provenance: 'slicer' },
+  ]);
+});
+
+it('opening the counted weighing alone leaves a saved print unchanged', async () => {
+  await openCounted('change');
+  await settle(AFTER_TYPING_MS);
+  expect(previews()).toEqual([]);
+  await press('Save change');
+  expect(saves()).toEqual([]);
+});
+
+it('accepts an explicit tap on the preselected No and keeps the saved total', async () => {
+  await openCounted('change');
+  radios()[1].click();
+  await settle(AFTER_TYPING_MS);
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('Used after 18:12');
+  const [preview] = previews();
+  expect(preview.request.body.lines).toStrictEqual([requests.lines['without-no']]);
+  preview.flush(effect());
+  await settle();
+  await press('Save change');
+  expect(saves()[0].request.body.lines).toStrictEqual([requests.lines['without-no']]);
+});
+
+it('opens only the chosen line and sends I don’t know only for its weighing', async () => {
+  await open(
+    log,
+    facts({
+      said: 'by_hand',
+      lines: [
+        { ...line, question: counted },
+        { ...line, spool: blackC, question: { ...counted, weigh_in_id: 'scale-c' } },
+      ],
+    }),
+  );
+  const [first, second] = element.querySelectorAll('app-filament-line');
+  second.querySelector<HTMLButtonElement>('.link')!.click();
+  await settle();
+  expect(first.querySelector('fieldset')).toBeNull();
+  expect(second.contains(document.activeElement)).toBe(true);
+  radios()[2].click();
+  await settle(AFTER_TYPING_MS);
+  const [preview] = previews(LOG + '/preview');
+  const [untouched, changed] = preview.request.body.lines;
+  expect(untouched).toStrictEqual({
+    spool_id: 'black-a',
+    channel: 1,
+    grams: '4.00',
+    provenance: 'slicer',
+  });
+  expect(changed).toMatchObject({
+    spool_id: 'black-c',
+    grams: '4.00',
+    weigh_in_id: 'scale-c',
+    after_weigh_in_g: null,
+    part_after_unknown: true,
+  });
+  preview.flush(effect());
+  await settle();
+  await press('Save as good');
+  expect(http.expectOne(LOG).request.body.lines).toStrictEqual([untouched, changed]);
 });

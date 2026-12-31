@@ -1,5 +1,6 @@
+import { vi } from 'vitest';
 import type { AttemptView, ResultEffect, SpoolEffect } from './api-types';
-import { effectSentences, savedMessage } from './words';
+import { effectSentences, savedMessage, weighedIntro } from './words';
 
 function spool(changes: Partial<SpoolEffect> = {}): SpoolEffect {
   return {
@@ -67,4 +68,22 @@ it('keeps "Don’t know yet" from reading as confirmed', () => {
   const open = { ...view, owner_result: 'unknown' } as AttemptView;
 
   expect(savedMessage({ ...message, view: open })).toBe('Saved, the result is still open');
+});
+
+it('dates both weighing introductions by the Brussels day and keeps today time-only', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-01-15T23:05:00Z'));
+    expect(weighedIntro('Black A', '2026-01-15T23:01:00Z', false)).toBe(
+      'You weighed Black A at 00:01.',
+    );
+    expect(weighedIntro('Black A', '2026-01-15T11:21:00Z', false)).toBe(
+      'Yesterday · You weighed Black A at 12:21.',
+    );
+    expect(weighedIntro('Black A', '2026-01-12T11:21:00Z', true)).toBe(
+      'Mon 12 Jan · You weighed Black A at 12:21, while this print was running.',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -87,6 +87,9 @@ export class SurfaceFrame {
   /** Popovers about one thing start with the main button (P2.5). */
   readonly mainFirst = input(false, { transform: booleanAttribute });
 
+  /** Let long forms scroll independently of their actions on a phone. */
+  readonly keepPageActionsVisible = input(false);
+
   /** On a phone the focus starts on the title, so that filters don't open the keyboard. */
   readonly titleFirst = input(false, { transform: booleanAttribute });
 
@@ -141,7 +144,11 @@ export class SurfaceFrame {
 
   protected readonly boxClass = computed(() => BOX[this.form()]);
 
-  protected readonly bodyClass = computed(() => BODY[this.form()]);
+  private readonly pinned = computed(() => this.form() === 'page' && this.keepPageActionsVisible());
+
+  protected readonly bodyClass = computed(() =>
+    this.pinned() ? BODY.page + ' min-h-0 flex-1 overflow-y-auto' : BODY[this.form()],
+  );
 
   protected readonly isFullHeight = computed(() => ['drawer', 'page'].includes(this.form()));
 
@@ -151,6 +158,8 @@ export class SurfaceFrame {
   );
 
   protected readonly buttonsClass = computed(() => {
+    if (this.pinned()) return BUTTONS.page + ' shrink-0 pt-2';
+
     const isStackedQuestion = this.isAsking() && this.form() === 'sheet';
 
     return this.isStacked() || isStackedQuestion ? STACKED_BUTTONS : BUTTONS[this.form()];

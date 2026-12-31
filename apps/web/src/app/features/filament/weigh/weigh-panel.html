@@ -132,6 +132,7 @@
       <div
         class="col g4"
         role="status"
+        [class.max-md:order-last]="!print()"
         [class.invisible]="!state.view().result"
         [class.max-md:hidden]="!state.view().result"
         [attr.aria-hidden]="state.view().result ? null : true"

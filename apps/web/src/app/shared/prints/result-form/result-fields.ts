@@ -216,29 +216,25 @@ export class ResultFields implements FormChecks {
     this.changeAmount(entry, { isUnknown });
   }
 
-  protected focusTime(more: HTMLDetailsElement): void {
-    more.querySelector<HTMLInputElement>('app-times-fields input')?.focus();
-  }
-
   /** Typed grams of the whole print fill the field for "Yes" and "I don't know" only. */
   protected chooseWeighed(entry: LineEntry, answer: WeighedAnswer): void {
     const { state } = entry;
+    const question = state.question ?? state.countedAfter;
 
-    if (!state.question) {
+    if (!question) {
       return;
     }
 
     const line = this.answerOf(entry);
     const prior = line?.amount;
     const alternate = line?.otherAmount;
-    const after = answer === 'no' ? weighingKey(state.question) : null;
+    const after = answer === 'no' ? weighingKey(question) : null;
     // Keep independent entries for the whole and the part. A measured whole can
     // fill an empty field while the typed part stays available if No is restored.
     const restore = alternate && alternate.after === after;
-    const measured =
-      answer === 'yes' && state.question.first_part_g !== null && prior?.after != null;
+    const measured = answer === 'yes' && question.first_part_g !== null && prior?.after != null;
     this.changeLine(entry, {
-      weighed: { answer, weighedAt: weighingKey(state.question) },
+      weighed: { answer, weighedAt: weighingKey(question) },
       ...(restore || measured
         ? { amount: restore ? alternate : undefined, otherAmount: prior }
         : {}),

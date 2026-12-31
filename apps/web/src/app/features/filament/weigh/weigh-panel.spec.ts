@@ -20,6 +20,23 @@ describe('WeighPanel', () => {
 
   afterEach(cleanUpWeighing);
 
+  it('puts Filament left after the same Save buttons on a phone as the weight changes', async () => {
+    await page.answerFacts('200');
+    const actions = page.element.querySelector('app-submit-summary')!.parentElement!;
+    const buttons = [...actions.querySelectorAll('button')];
+    expect(buttons).toHaveLength(2);
+
+    for (const weight of ['355', '356']) {
+      await page.weigh(weight);
+      const result = page.element.querySelector('[role="status"] .t1')!.parentElement!;
+      expect(result.textContent).toContain('Filament left');
+      expect(result.parentElement).toBe(actions.parentElement);
+      expect(result.classList).toContain('max-md:order-last');
+      expect([...actions.querySelectorAll('button')]).toEqual(buttons);
+      expect(actions.querySelector('button')).toBe(buttons[0]);
+    }
+  });
+
   it('sends the answer together with the prints that the page showed', async () => {
     const running = print();
 

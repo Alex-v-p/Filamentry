@@ -130,8 +130,25 @@
     </div>
   </ng-template>
 
+  <ng-template #saveButton>
+    <button
+      appButton
+      kind="primary"
+      data-result-save
+      [busyText]="busyText()"
+      [saving]="form.isBusy()"
+      (click)="save()"
+    >
+      {{ mainLabel() }}
+    </button>
+  </ng-template>
+
   @if (host() === 'drawer') {
-    <app-surface-frame [heading]="title()" [unsaved]="unsaved()">
+    <app-surface-frame
+      [heading]="title()"
+      [unsaved]="unsaved()"
+      [keepPageActionsVisible]="pinSave()"
+    >
       <ng-container [ngTemplateOutlet]="body" />
 
       @if (weighing() === undefined) {
@@ -177,18 +194,15 @@
             {{ secondLabel() }}
           </button>
 
-          <button
-            surfaceMain
-            appButton
-            kind="primary"
-            data-result-save
-            [busyText]="busyText()"
-            [saving]="form.isBusy()"
-            (click)="save()"
-          >
-            {{ mainLabel() }}
-          </button>
+          @if (!pinSave()) {
+            <ng-container surfaceMain [ngTemplateOutlet]="saveButton" />
+          }
         }
+      }
+
+      <!-- A single root lets Angular project the action into the frame's footer. -->
+      @if (pinSave() && weighing() === undefined) {
+        <ng-container surfaceMain [ngTemplateOutlet]="saveButton" />
       }
     </app-surface-frame>
   } @else {
@@ -210,16 +224,7 @@
           <ng-container [ngTemplateOutlet]="note" />
 
           <div class="col g8">
-            <button
-              appButton
-              kind="primary"
-              data-result-save
-              [busyText]="busyText()"
-              [saving]="form.isBusy()"
-              (click)="save()"
-            >
-              {{ mainLabel() }}
-            </button>
+            <ng-container [ngTemplateOutlet]="saveButton" />
 
             <button
               type="button"
