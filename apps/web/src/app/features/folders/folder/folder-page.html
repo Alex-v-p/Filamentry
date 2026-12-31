@@ -1,0 +1,206 @@
+<a class="link self-start" routerLink="/folders">Watched folders</a>
+
+<app-load-state
+  [resource]="folder"
+  variant="part"
+  failedTitle="This folder didn’t load"
+  safeText="Nothing was changed."
+  what="Loading the folder"
+>
+  <ng-template appLoadSkeleton>
+    <p class="s m">Loading</p>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @let item = folder.data()!;
+
+    <div class="col g24">
+      <div class="row wrap sp g12">
+        <div class="col g4 min-w-0">
+          <h1 class="t1 [overflow-wrap:anywhere]" data-page-title>{{ item.name }}</h1>
+
+          <p class="s m">
+            @if (item.path !== '.') {
+              {{ item.path }}.
+            }
+            {{ checked() }}
+          </p>
+        </div>
+
+        <app-status [kind]="status()!.kind" [icon]="status()!.icon" [words]="status()!.word" pill />
+
+        <div class="row wrap g8">
+          @if (item.first_look && item.first_look !== 'done') {
+            <a class="btn pri" [routerLink]="['/folders', item.id, 'first-look']">Review</a>
+          } @else if (item.state === 'checking') {
+            <button type="button" class="btn" (click)="cancelCheck()">Cancel this check</button>
+          } @else {
+            <button type="button" class="btn pri" (click)="check()">Check now</button>
+          }
+        </div>
+      </div>
+
+      @if (item.state === 'checking') {
+        <app-progress-bar
+          label="Checking the folder"
+          [percent]="
+            item.files_checked !== null && item.files_to_check
+              ? (item.files_checked / item.files_to_check) * 100
+              : null
+          "
+        />
+      }
+
+      @if (item.is_paused) {
+        <app-note heading="Watching is paused" body="“Check now” still works.">
+          <button noteAction type="button" class="btn sm" (click)="setPaused(false)">Resume</button>
+        </app-note>
+      }
+
+      <app-folder-questions [folder]="item" (changed)="reload()" />
+
+      @if (item.missing_files > 0) {
+        <app-note
+          kind="warn"
+          [heading]="item.missing_files + ' files are missing from this folder'"
+          body="Your library keeps its own copies."
+        />
+      }
+
+      @if (item.skipped_links.length > 0) {
+        <p class="s m">
+          {{ item.skipped_links.length }} links that point outside were skipped:
+          {{ item.skipped_links.slice(0, 20).join(', ') }}
+        </p>
+      }
+
+      @if (item.other_files > 0) {
+        <p class="s m">{{ item.other_files }} other files skipped</p>
+      }
+
+      @for (
+        section of [
+          { list: 'new', title: 'New', data: newFiles.data() },
+          { list: 'known', title: 'Already in your library', data: known.data() },
+        ];
+        track section.list
+      ) {
+        @if (section.data && section.data.total > 0) {
+          <section class="col g8">
+            <h2 class="t2">{{ section.title }}, {{ section.data.total }}</h2>
+
+            <ul class="panel col">
+              @for (file of section.data.items; track file.id) {
+                <li class="row wrap sp g12 border-line px-5 py-3 not-first:border-t">
+                  <span class="[overflow-wrap:anywhere]">
+                    <b class="block">{{ file.file_name }}</b>
+
+                    <span class="s m">{{ file.path }}, {{ when(file.seen_at) }}</span>
+                  </span>
+
+                  @if (linkOf(file); as link) {
+                    <a class="btn sm" [routerLink]="link.to">{{ link.words }}</a>
+                  }
+                </li>
+              }
+            </ul>
+
+            @if (section.data.total > section.data.items.length) {
+              <button type="button" class="btn sm self-start" (click)="more($any(section.list))">
+                Show more
+              </button>
+            }
+          </section>
+        }
+      }
+
+      @if (leftOut.data(); as page) {
+        @if (page.total > 0) {
+          <section class="col g8">
+            <h2 class="t2">Left out, {{ page.total }}</h2>
+
+            <ul class="panel col">
+              @for (file of page.items; track file.id) {
+                <li class="row wrap sp g12 border-line px-5 py-3 not-first:border-t">
+                  <span class="[overflow-wrap:anywhere]">
+                    <b class="block">{{ file.file_name }}</b>
+
+                    <span class="s m">{{ words(file) }}, {{ when(file.left_out_at) }}</span>
+                  </span>
+
+                  @if (!file.is_gone) {
+                    <button type="button" class="btn sm" (click)="bringBack(file)">
+                      Bring back
+                    </button>
+                  }
+                </li>
+              }
+            </ul>
+
+            @if (page.total > page.items.length) {
+              <button type="button" class="btn sm self-start" (click)="more('leftOut')">
+                Show more
+              </button>
+            }
+          </section>
+        }
+      }
+
+      <section class="panel col g12 p-5">
+        <h2 class="t2">Folder settings</h2>
+
+        <form class="row wrap g8" (submit)="rename($event)">
+          <label class="field grow">
+            <span class="lab">Name</span>
+
+            <span class="input">
+              <input name="name" type="text" maxlength="120" [value]="item.name" />
+            </span>
+          </label>
+
+          <button type="submit" class="btn self-end">Rename</button>
+        </form>
+
+        <label class="field">
+          <span class="lab">How often to check</span>
+
+          <span class="input">
+            <select (change)="setInterval($event)">
+              @for (interval of intervals; track interval) {
+                <option [value]="interval" [selected]="item.interval === interval">
+                  {{ intervalWords[interval] }}
+                </option>
+              }
+            </select>
+          </span>
+        </label>
+
+        <div class="row wrap g8">
+          @if (!item.is_paused) {
+            <button type="button" class="btn" (click)="setPaused(true)">Pause watching</button>
+          }
+
+          <button type="button" class="btn quiet" (click)="isStopping.set(true)">
+            Stop watching
+          </button>
+        </div>
+
+        @if (isStopping()) {
+          <app-note
+            kind="warn"
+            heading="Stop watching this folder?"
+            body="Your models and open imports stay. The list of files you left out is forgotten."
+          >
+            <div noteAction class="row g8">
+              <button type="button" class="btn sm danger" (click)="stopWatching()">
+                Stop watching
+              </button>
+
+              <button type="button" class="btn sm" (click)="isStopping.set(false)">Keep</button>
+            </div>
+          </app-note>
+        }
+      </section>
+    </div>
+  </ng-template>
+</app-load-state>

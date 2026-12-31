@@ -1,0 +1,242 @@
+@if (controller(); as form) {
+  <ng-template #body>
+    @if (weighing() !== undefined) {
+      <app-weigh-panel
+        [spoolId]="weighing()!"
+        [print]="{ attemptId: context().attempt!.id }"
+        [buttonWords]="weighWords"
+        (finished)="closeWeighing(true)"
+        (cancelled)="closeWeighing(false)"
+      />
+    }
+
+    <!-- Hidden, not removed: everything typed is there again after weighing. -->
+    <div
+      class="col g16"
+      [appSubmitFeedback]="log"
+      [hidden]="weighing() !== undefined"
+      (input)="mergeQuestion()?.answer(false)"
+    >
+      <p class="m">{{ subtitle() }}</p>
+      @if (form.input.repairReason) {
+        <p class="note warn" role="alert">{{ form.input.repairReason }}</p>
+      }
+      @if (countConflict()) {
+        <p role="alert">{{ countConflict() }}</p>
+      }
+      @if (context().facts.reviews?.length) {
+        <button appButton type="button" class="min-h-11 self-start" (click)="reviewSwap($event)">
+          Review swaps
+        </button>
+      }
+
+      @if (samePrint(); as question) {
+        <app-same-print-question
+          [question]="question"
+          [attempt]="context().attempt!"
+          [name]="form.name"
+          [error]="form.problems()?.samePrint ?? null"
+          [mayMerge]="mayMerge"
+          (keptApart)="keptApart($event)"
+          (merged)="showMerged($event)"
+        />
+      }
+
+      @if (otherActions().length && !confirmedAt() && !mergeQuestion()) {
+        <div class="row g8 flex-wrap">
+          @for (choice of otherActions(); track choice) {
+            <button type="button" class="btn min-h-11 grow" (click)="choose(choice)">
+              {{ actionLabel(choice) }}
+            </button>
+          }
+          @if (
+            form.input.use === 'log' &&
+            form.input.about?.modelId &&
+            form.state().result !== 'running'
+          ) {
+            <button type="button" class="btn min-h-11 grow" (click)="choose('running')">
+              Started
+            </button>
+          }
+        </div>
+
+        <details>
+          <summary class="btn min-h-11">Other</summary>
+          <div class="row g8 flex-wrap pt-2">
+            <button type="button" class="btn min-h-11" (click)="choose('partly_good')">
+              Partly good
+            </button>
+            <button type="button" class="btn min-h-11" (click)="choose('cancelled')">
+              Cancelled
+            </button>
+            @if (form.input.use === 'log' && !form.input.about?.modelId) {
+              <button type="button" class="btn min-h-11" (click)="choose('running')">
+                Started
+              </button>
+            }
+          </div>
+        </details>
+      }
+
+      <app-result-fields [form]="form" (weighAsked)="weighing.set($event)" (saveAsked)="save()" />
+
+      @if (requestedStart()) {
+        <p role="status">Checking the plate before recording the start…</p>
+      }
+      @if (factsState() === 'failed') {
+        <div class="col g8" role="alert">
+          <p class="st bad"><app-icon name="warn" />The spools didn’t load</p>
+
+          @if (factsProblem()) {
+            <p class="s">{{ factsProblem() }}</p>
+          }
+
+          <button type="button" class="btn sm self-start" (click)="reload.emit()">Try again</button>
+        </div>
+      }
+
+      @if (sentences().length) {
+        <div class="col g4" role="status">
+          @for (sentence of sentences(); track sentence) {
+            <p class="s">{{ sentence }}</p>
+          }
+
+          @if (overSpool(); as name) {
+            <p class="s m">
+              Check the number, or weigh the spool. If you save it, {{ name }} shows “Probably
+              empty”.
+            </p>
+          }
+        </div>
+      }
+    </div>
+  </ng-template>
+
+  <ng-template #note>
+    @for (line of discrepancies(); track $index) {
+      <p class="s b" role="alert">{{ line }}</p>
+    }
+    <app-submit-summary [feedback]="log" />
+  </ng-template>
+
+  <ng-template #confirmed>
+    <div class="note" role="status">
+      <app-icon name="info" />
+
+      <div class="grow">
+        <p class="b">You already confirmed this print at {{ confirmedAt() }}</p>
+        <p class="s">Nothing was taken off again.</p>
+      </div>
+    </div>
+  </ng-template>
+
+  <ng-template #saveButton>
+    <button
+      appButton
+      kind="primary"
+      data-result-save
+      [busyText]="busyText()"
+      [saving]="form.isBusy()"
+      (click)="save()"
+    >
+      {{ mainLabel() }}
+    </button>
+  </ng-template>
+
+  @if (host() === 'drawer') {
+    <app-surface-frame
+      [heading]="title()"
+      [unsaved]="unsaved()"
+      [keepPageActionsVisible]="pinSave()"
+    >
+      <ng-container [ngTemplateOutlet]="body" />
+
+      @if (weighing() === undefined) {
+        @if (mergeQuestion(); as question) {
+          <div surfaceNote class="w-full">
+            <p class="b">Leave without saving?</p>
+            <p class="s">{{ question.sentence }}</p>
+          </div>
+
+          <button surfaceOther type="button" class="btn" (click)="question.answer(true)">
+            Discard changes
+          </button>
+
+          <button
+            surfaceMain
+            type="button"
+            class="btn pri"
+            data-keep-editing
+            (click)="keepEditing()"
+          >
+            Keep editing
+          </button>
+        } @else if (confirmedAt() !== null) {
+          <div surfaceMain class="col g8 w-full">
+            <ng-container [ngTemplateOutlet]="confirmed" />
+
+            <button type="button" class="btn" (click)="changeAsked.emit(form.answers())">
+              Change what I confirmed
+            </button>
+          </div>
+        } @else {
+          <div surfaceNote class="w-full empty:hidden">
+            <ng-container [ngTemplateOutlet]="note" />
+          </div>
+
+          <button
+            surfaceOther
+            type="button"
+            class="btn"
+            [attr.aria-disabled]="form.isBusy() || null"
+            (click)="leave()"
+          >
+            {{ secondLabel() }}
+          </button>
+
+          @if (!pinSave()) {
+            <ng-container surfaceMain [ngTemplateOutlet]="saveButton" />
+          }
+        }
+      }
+
+      <!-- A single root lets Angular project the action into the frame's footer. -->
+      @if (pinSave() && weighing() === undefined) {
+        <ng-container surfaceMain [ngTemplateOutlet]="saveButton" />
+      }
+    </app-surface-frame>
+  } @else {
+    <section class="col g16" [class]="host() === 'panel' ? 'panel p-5' : ''">
+      @if (host() === 'panel') {
+        <h2 class="t2">{{ title() }}</h2>
+      }
+
+      <ng-container [ngTemplateOutlet]="body" />
+
+      @if (weighing() === undefined) {
+        @if (confirmedAt() !== null) {
+          <ng-container [ngTemplateOutlet]="confirmed" />
+
+          <button type="button" class="btn self-start" (click)="changeAsked.emit(form.answers())">
+            Change what I confirmed
+          </button>
+        } @else {
+          <ng-container [ngTemplateOutlet]="note" />
+
+          <div class="col g8">
+            <ng-container [ngTemplateOutlet]="saveButton" />
+
+            <button
+              type="button"
+              class="btn quiet"
+              [attr.aria-disabled]="form.isBusy() || null"
+              (click)="leave()"
+            >
+              {{ secondLabel() }}
+            </button>
+          </div>
+        }
+      }
+    </section>
+  }
+}

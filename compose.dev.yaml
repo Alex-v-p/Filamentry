@@ -1,0 +1,8 @@
+# Publishes the web app and the API on this machine only.
+services:
+  web:
+    ports:
+      - '127.0.0.1:${WEB_PORT:-4600}:8080'
+  api:
+    ports:
+      - '127.0.0.1:${API_PORT:-8600}:8000'

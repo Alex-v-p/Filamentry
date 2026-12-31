@@ -1,0 +1,204 @@
+<app-entrance [width]="480">
+  @if (block(); as kind) {
+    <app-server-block [kind]="kind" />
+  } @else if (phase() === 'already') {
+    <div class="panel col g16 p-6">
+      <h1 class="t3">Filamentry is already set up</h1>
+
+      <p class="s m">Sign in with your password. Forgot it? Run the reset command on the server.</p>
+
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
+
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
+      </div>
+    </div>
+  } @else if (phase() === 'saved') {
+    <div class="panel col g16 p-6">
+      <!-- A note of its own, because its heading is the title of the page. -->
+      <div class="note ok" role="status">
+        <app-icon name="check" />
+
+        <div class="grow">
+          <h1 class="b">Your password was already saved</h1>
+
+          <p class="s">Sign in with it.</p>
+        </div>
+      </div>
+
+      <div class="col g8">
+        @if (isAway()) {
+          <p class="s" role="status">Filamentry isn’t answering. Try again.</p>
+        }
+
+        <div>
+          <button type="button" class="btn pri" (click)="goToSignIn()">Go to sign-in</button>
+        </div>
+      </div>
+    </div>
+  } @else if (phase() === 'loading') {
+    <div class="panel col g16 p-6">
+      <h1 class="t3">Setting up Filamentry</h1>
+
+      <app-load-steps [demo]="demo.demo()" afterSetup />
+
+      @if (demo.phase() === 'no_answer') {
+        <app-note
+          kind="warn"
+          icon="nolink"
+          heading="No answer from the server"
+          body="It may have worked. Filamentry goes on asking."
+        />
+      }
+
+      <p class="s m">You can close this page. The server goes on.</p>
+    </div>
+  } @else if (phase() === 'not-loaded') {
+    <div class="panel col g16 p-6">
+      <div class="note warn" role="status">
+        <app-icon name="warn" />
+
+        <div class="grow">
+          <h1 class="b">You’re set up, but the demo data didn’t load</h1>
+
+          <p class="s">{{ demo.problem() }}</p>
+        </div>
+      </div>
+
+      <p class="s m">You can also start empty, and load it later from the settings.</p>
+
+      <div class="row g8 wrap">
+        <button type="button" class="btn pri" (click)="loadDemoAgain()">Try again</button>
+        <button type="button" class="btn" (click)="startEmpty()">Start empty</button>
+      </div>
+    </div>
+  } @else {
+    <form class="col g24" (keydown.enter)="chooseEmpty()" [appSubmitFeedback]="feedback">
+      <div class="col g8">
+        @if (isReset()) {
+          <h1 class="t1">Choose a new password</h1>
+
+          <p class="m">
+            Your library, settings and history stay the same. Every device was signed out.
+          </p>
+        } @else {
+          <h1 class="t1">Set up Filamentry</h1>
+
+          <p class="m">You do this once. There is one account, yours.</p>
+        }
+      </div>
+
+      <div class="col g8">
+        <app-text-field
+          appSubmitField="code"
+          label="Setup code"
+          autocomplete="one-time-code"
+          verbatim
+          [hint]="codeHint()"
+          [formField]="setup.fields.code"
+        />
+
+        @if (!isReset()) {
+          <p class="s">
+            <app-guide-link section="sign-in">How do I find it?</app-guide-link>
+          </p>
+        }
+      </div>
+
+      <div class="col g16">
+        <app-password-field
+          appSubmitField="password"
+          autocomplete="new-password"
+          [label]="isReset() ? 'New password' : 'Choose a password'"
+          [hint]="
+            isReset()
+              ? 'At least 10 characters.'
+              : 'At least 10 characters. A short sentence works well.'
+          "
+          [formField]="setup.fields.password"
+        />
+
+        @if (isReset()) {
+          <app-password-field
+            appSubmitField="repeat"
+            label="Type it again"
+            autocomplete="new-password"
+            [formField]="setup.fields.repeat"
+          />
+
+          @if (setup.areBothTheSame()) {
+            <p class="st ok" role="status">
+              <app-icon name="check" />
+
+              Both are the same
+            </p>
+          }
+        }
+      </div>
+
+      <div class="col g12">
+        @if (wait.isWaiting()) {
+          <app-note
+            kind="warn"
+            icon="clock"
+            [heading]="'Wait ' + inSeconds(wait.secondsLeft())"
+            [quiet]="true"
+            body="Too many wrong codes. What you typed stays."
+          />
+        }
+
+        <app-submit-summary [feedback]="feedback" />
+
+        @if (!attempt.hasNoAnswer()) {
+          <button
+            #button
+            appButton
+            type="submit"
+            kind="primary"
+            class="min-h-11"
+            [saving]="feedback.busy()"
+            (click)="chooseEmpty()"
+          >
+            @if (wait.isWaiting()) {
+              <!-- A name that changes every second would be read out every second. -->
+              <span aria-hidden="true">Finish setup in {{ wait.secondsLeft() }} s</span>
+              <span class="sr-only">
+                {{ isReset() ? 'Save new password' : 'Start using Filamentry' }}
+              </span>
+            } @else {
+              {{ isReset() ? 'Save new password' : 'Start using Filamentry' }}
+            }
+          </button>
+
+          @if (isDemoOffered()) {
+            <button
+              appButton
+              type="button"
+              data-sample-setup
+              class="min-h-11"
+              [saving]="feedback.busy()"
+              (click)="submitSample()"
+            >
+              Try sample data
+            </button>
+          }
+        }
+
+        @if (!isReset()) {
+          <p class="s m">
+            You don’t need a printer, a network folder or AI to start.
+
+            @if (canRestore) {
+              Moving from another server?
+              <app-guide-link section="new-server">Restore your backup</app-guide-link> instead.
+            }
+          </p>
+        }
+      </div>
+    </form>
+  }
+</app-entrance>

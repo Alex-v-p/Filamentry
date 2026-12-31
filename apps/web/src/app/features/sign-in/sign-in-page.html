@@ -1,0 +1,52 @@
+<app-entrance>
+  @if (block(); as kind) {
+    <app-server-block [kind]="kind" />
+  } @else {
+    <form class="col g24" [appSubmitFeedback]="login.feedback">
+      <h1 class="t1">Sign in</h1>
+
+      @if (message(); as shown) {
+        <app-note
+          [kind]="shown.kind"
+          [icon]="shown.icon"
+          [heading]="shown.heading"
+          [body]="shown.body"
+          [quiet]="!!shown.isCountingDown"
+        />
+      }
+
+      <app-password-field
+        appSubmitField="password"
+        label="Password"
+        [(value)]="login.password"
+        [disabled]="login.feedback.busy()"
+      />
+
+      <app-submit-summary [feedback]="login.feedback" />
+
+      <button
+        #button
+        appButton
+        type="submit"
+        kind="primary"
+        class="min-h-11"
+        [busy]="login.feedback.busy()"
+        busyText="Signing in"
+      >
+        @if (login.wait.isWaiting()) {
+          <!-- A name that changes every second would be read out every second. -->
+          <span aria-hidden="true">Try again in {{ login.wait.secondsLeft() }} s</span>
+          <span class="sr-only">Sign in</span>
+        } @else {
+          Sign in
+        }
+      </button>
+
+      <p class="s m">
+        Forgot it? Run the reset command on the server. The
+        <app-guide-link section="reset">setup guide</app-guide-link> shows how. It signs out every
+        device.
+      </p>
+    </form>
+  }
+</app-entrance>

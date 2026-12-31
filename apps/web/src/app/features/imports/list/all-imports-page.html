@@ -1,0 +1,222 @@
+<div class="col g16">
+  <div class="row wrap sp g12">
+    <h1 class="t1" data-page-title>All imports</h1>
+
+    <div class="row wrap g8">
+      <app-add-files-button />
+      <a class="btn min-h-11" routerLink="/add">More ways to add</a>
+    </div>
+  </div>
+
+  <app-upload-transfers />
+
+  <app-search-field
+    label="Search file names"
+    placeholder="Search file names"
+    [value]="filters.values().q"
+    (searched)="filters.set({ q: $event })"
+  />
+
+  <div class="row wrap g8" role="group" aria-label="Show">
+    @for (status of statuses; track status) {
+      <button
+        type="button"
+        class="chip"
+        [attr.aria-pressed]="filters.values().status === status"
+        (click)="filters.set({ status })"
+      >
+        {{ chips[status] }}
+
+        @if (countOf(status) !== null) {
+          {{ countOf(status) }}
+        }
+      </button>
+    }
+  </div>
+
+  <div class="row wrap g12">
+    <label class="field">
+      <span class="lab">From</span>
+
+      <span class="input">
+        <select [value]="filters.values().from" (change)="choose('from', $event)">
+          <option value="any">Anywhere</option>
+          <option value="computer">A computer</option>
+          <option value="phone">A phone</option>
+          <option value="folder">A watched folder</option>
+        </select>
+      </span>
+    </label>
+
+    <label class="field">
+      <span class="lab">When</span>
+
+      <span class="input">
+        <select [value]="filters.values().within" (change)="choose('within', $event)">
+          <option value="any">Any time</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+        </select>
+      </span>
+    </label>
+
+    <label class="field">
+      <span class="lab">Order</span>
+
+      <span class="input">
+        <select [value]="filters.values().sort" (change)="choose('sort', $event)">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="name">Name</option>
+        </select>
+      </span>
+    </label>
+
+    @if (isFiltered()) {
+      <button type="button" class="btn sm quiet self-end" (click)="filters.clear()">
+        Clear filters
+      </button>
+    }
+  </div>
+
+  <app-load-state
+    [resource]="list"
+    variant="part"
+    failedTitle="Your imports didn’t load"
+    safeText="Your files are safe."
+    what="Loading imports"
+  >
+    <ng-template appLoadSkeleton>
+      <p class="s m">Loading</p>
+    </ng-template>
+
+    <ng-template appLoadContent>
+      @if (rows().length === 0) {
+        <div class="col g12 items-start">
+          @if (isFiltered()) {
+            <p class="b">No imports match.</p>
+
+            <button type="button" class="btn" (click)="filters.clear()">Clear filters</button>
+          } @else {
+            <p class="b">No imports yet.</p>
+
+            <a class="btn pri" routerLink="/add">Add files</a>
+            <a class="link" routerLink="/folders">Watch a folder</a>
+          }
+        </div>
+      } @else {
+        <div class="col g12">
+          <div class="row wrap g12 min-h-11">
+            <label class="check">
+              <input type="checkbox" [checked]="allTicked()" (change)="tickAll()" />
+
+              <span>Select all shown</span>
+            </label>
+
+            @if (selected().length > 0) {
+              <span class="s">{{ selected().length }} selected</span>
+
+              @if (toReview().length > 0) {
+                <button
+                  type="button"
+                  class="btn sm pri"
+                  [disabled]="toReview().length > mostToReview"
+                  (click)="review()"
+                >
+                  Review {{ toReview().length }} together
+                </button>
+              }
+
+              <button type="button" class="btn sm" (click)="discardSelected()">Discard</button>
+              <button type="button" class="btn sm quiet" (click)="clearSelection()">Clear</button>
+            }
+
+            @if (toReview().length > mostToReview) {
+              <span class="s m">Review at most {{ mostToReview }} at once.</span>
+            }
+          </div>
+
+          <ul class="panel col">
+            @for (entry of rows(); track entry.row.id) {
+              <li class="row wrap g12 border-line px-5 py-3 not-first:border-t">
+                <input
+                  type="checkbox"
+                  class="size-5"
+                  [disabled]="!entry.canTick"
+                  [checked]="entry.canTick && selected().includes(entry.row)"
+                  [attr.aria-label]="'Select ' + entry.row.file_name"
+                  (change)="tick(entry.row.id)"
+                />
+
+                <span class="min-w-48 grow [overflow-wrap:anywhere]">
+                  <b class="block">{{ entry.row.file_name }}</b>
+
+                  <span class="s m block">{{ entry.facts }}</span>
+                </span>
+
+                <app-status
+                  [kind]="entry.status.kind"
+                  [icon]="entry.status.icon"
+                  [words]="entry.status.word"
+                />
+
+                <span class="s min-w-40 grow">{{ entry.found }}</span>
+
+                @switch (entry.action) {
+                  @case ('Open') {
+                    <a class="btn sm quiet" [routerLink]="['/models', entry.row.model_id]">Open</a>
+                  }
+                  @case (null) {
+                    @if (entry.isBeingRead) {
+                      <button
+                        type="button"
+                        class="btn sm quiet"
+                        (click)="discard([entry.row], entry.row.file_name + ' was cancelled')"
+                      >
+                        Cancel
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="btn sm quiet"
+                        [attr.aria-expanded]="openReason() === entry.row.id"
+                        (click)="openReason.set(openReason() === entry.row.id ? '' : entry.row.id)"
+                      >
+                        Why
+                      </button>
+
+                      <button
+                        type="button"
+                        class="btn sm quiet"
+                        (click)="
+                          discard([entry.row], entry.row.file_name + ' was removed from the list')
+                        "
+                      >
+                        Remove from list
+                      </button>
+                    }
+                  }
+                  @default {
+                    <a class="btn sm" [routerLink]="['/add', entry.row.id]">{{ entry.action }}</a>
+                  }
+                }
+
+                @if (openReason() === entry.row.id) {
+                  <p class="s w-full">{{ reasonOf(entry.row) }}</p>
+                }
+              </li>
+            }
+          </ul>
+
+          <app-pager
+            noun="files"
+            [page]="filters.values().page"
+            [total]="list.data()!.total"
+            [pageSize]="step"
+          />
+        </div>
+      }
+    </ng-template>
+  </app-load-state>
+</div>

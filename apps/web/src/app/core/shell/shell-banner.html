@@ -1,0 +1,108 @@
+@switch (banner()) {
+  @case ('unreachable') {
+    <!-- Stays at the top while scrolling; on a phone under the title bar, which is 60 px. -->
+    <div class="sticky z-20" [class]="underTitleBar() ? 'top-[60px]' : 'top-0'">
+      <app-page-banner announcesItself kind="warn" icon="nolink">
+        <span [id]="reasonId">
+          <!-- Only this sentence is announced; the age beside it keeps changing. -->
+          <span role="status"><b>Can’t reach Filamentry.</b></span>
+
+          @if (loaded(); as age) {
+            You see what was loaded at {{ age }}.
+          }
+
+          You can look around, but changes can’t be saved. Trying again every 10 s.
+        </span>
+
+        <button bannerAction type="button" class="btn sm" (click)="tryNow.emit()">Try now</button>
+      </app-page-banner>
+    </div>
+  }
+
+  @case ('back-online') {
+    <app-page-banner kind="none" icon="check">
+      <b>Back online.</b>
+
+      @if (!hasUnsaved()) {
+        Everything is up to date.
+      }
+    </app-page-banner>
+  }
+
+  @case ('files-lost') {
+    <!-- On Storage and backup this is a note in the page. -->
+    @if (!pageTellsDisk()) {
+      <app-page-banner kind="bad" icon="nolink">
+        <b>Your files can’t be reached.</b> Nothing was deleted.
+
+        <a bannerAction class="btn sm" routerLink="/storage">See what works</a>
+      </app-page-banner>
+    }
+  }
+
+  @case ('cannot-save') {
+    <app-page-banner kind="bad" icon="warn">
+      <b>The disk is completely full.</b> Nothing can be saved, also no weights. Clear the cache, or
+      free space on the server.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
+  @case ('disk-full') {
+    <app-page-banner kind="bad" icon="warn">
+      <b>The disk is full.</b> New files can’t be added. Weighing, planning and signing in still
+      work.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
+  @case ('disk-low') {
+    <app-page-banner kind="warn" icon="warn">
+      <b>The disk is almost full.</b> New models get no pictures.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
+  @case ('not-private') {
+    <app-page-banner kind="warn" icon="lock">
+      <b>This connection isn’t private.</b> Others on your network could read what you send.
+
+      <app-guide-link bannerAction section="https" look="small">How to fix this</app-guide-link>
+    </app-page-banner>
+  }
+}
+
+@if (line(); as pageLine) {
+  <app-page-banner kind="none" [icon]="pageLine.icon">
+    <b>{{ pageLine.lead }}</b> {{ pageLine.text }}
+
+    <ng-container ngProjectAs="[bannerAction]">
+      @if (pageLine.action; as action) {
+        <button
+          appButton
+          small
+          [reasonId]="reasonId"
+          [unavailable]="lineUnavailable()"
+          (click)="action.run()"
+        >
+          {{ action.label }}
+        </button>
+      }
+    </ng-container>
+  </app-page-banner>
+}

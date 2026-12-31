@@ -1,0 +1,167 @@
+<app-surface-frame>
+  @if (camera; as checks) {
+    <div class="col g16 [overflow-wrap:anywhere]">
+      <div class="row wrap g8">
+        <p class="b">{{ status(checks) }}</p>
+
+        @if (checks.sample) {
+          <app-sample-mark />
+        }
+      </div>
+
+      @if (progress(checks); as text) {
+        <p>{{ text }}</p>
+      }
+
+      <dl class="col g8">
+        <div class="row sp g12 border-b border-line pb-2">
+          <dt class="m">Task</dt>
+          <dd class="b r">{{ task[checks.sort] }}</dd>
+        </div>
+
+        <div class="row sp g12 border-b border-line pb-2">
+          <dt class="m">Started</dt>
+          <dd class="b r">{{ dateTime(checks.started_at) ?? 'Unknown' }}</dd>
+        </div>
+      </dl>
+    </div>
+  } @else {
+    <app-load-state
+      variant="part"
+      [resource]="details"
+      failedTitle="The run details didn’t load"
+      safeText="You can try opening this run again."
+      what="Loading run details"
+    >
+      <ng-template appLoadSkeleton>
+        <app-skeleton-rows [count]="5" />
+      </ng-template>
+
+      <ng-template appLoadContent>
+        @if (details.data(); as run) {
+          <div class="col g16 [overflow-wrap:anywhere]">
+            <div class="row g8 wrap">
+              <span class="b">{{ status(run) }}</span>
+
+              @if (run.sample) {
+                <app-sample-mark />
+              }
+            </div>
+
+            @if (progress(run); as text) {
+              <p>{{ text }}</p>
+            }
+
+            <dl class="col g8">
+              <div class="row sp g12 border-b border-line pb-2">
+                <dt class="m">Task</dt>
+                <dd class="b r">
+                  {{ task[run.sort] }}
+                  @if (run.subject?.name; as name) {
+                    <span class="block s m">{{ name }}</span>
+                  }
+                </dd>
+              </div>
+
+              <div class="row sp g12 border-b border-line pb-2">
+                <dt class="m">Started</dt>
+                <dd class="b r">
+                  {{ started(run) }}
+
+                  @if (run.started_by === 'import') {
+                    <span class="block s m">after adding models</span>
+                  }
+                </dd>
+              </div>
+
+              <div class="row sp g12 border-b border-line pb-2">
+                <dt class="m">Model</dt>
+                <dd class="b r">{{ run.model_name || 'Unknown' }}</dd>
+              </div>
+
+              <div class="row sp g12 border-b border-line pb-2">
+                <dt class="m">What it used</dt>
+                <dd class="b r">{{ used(run.used) ?? 'Unknown' }}</dd>
+              </div>
+
+              <div class="row sp g12 border-b border-line pb-2">
+                <dt class="m">Took</dt>
+                <dd class="b r">{{ duration(run.took_s) ?? 'Unknown' }}</dd>
+              </div>
+
+              @if (run.place !== null) {
+                <div class="row sp g12 border-b border-line pb-2">
+                  <dt class="m">Place in the queue</dt>
+                  <dd class="b r">{{ run.place }}</dd>
+                </div>
+              }
+
+              @if (dateTime(run.drops_at); as drops) {
+                <div class="row sp g12 border-b border-line pb-2">
+                  <dt class="m">Drops after</dt>
+                  <dd class="b r">{{ drops }}</dd>
+                </div>
+              }
+
+              @if (outcome(run.came_of_it); as text) {
+                <div class="row sp g12 border-b border-line pb-2">
+                  <dt class="m">What came of it</dt>
+                  <dd class="b r">{{ text }}</dd>
+                </div>
+              }
+            </dl>
+
+            @if (run.first_try_id; as first) {
+              <button type="button" class="link self-start" (click)="showFirstTry(first)">
+                See the first try
+              </button>
+            }
+
+            @if (run.items.length) {
+              <ul class="col g8" aria-label="Models in this run">
+                @for (item of run.items; track item.model_id) {
+                  <li class="row sp g12 border-b border-line pb-2">
+                    <span>{{ item.name ?? 'Unknown model' }}</span>
+                    <span class="s m r">
+                      @switch (item.state) {
+                        @case ('done') {
+                          Done
+                        }
+                        @case ('waiting') {
+                          Waiting
+                        }
+                        @case ('not_done') {
+                          {{ stopReason(item.reason) ?? 'Not done' }}
+                        }
+                      }
+                    </span>
+                  </li>
+                }
+              </ul>
+            }
+
+            @if (run.sort === 'question' && (run.result === 'answer' || run.result === 'change')) {
+              <p class="s m">The question and answer aren’t in Activity.</p>
+            }
+          </div>
+        }
+      </ng-template>
+    </app-load-state>
+  }
+
+  @if (camera?.subject; as print) {
+    <button appButton surfaceMain kind="primary" (click)="showPrint(print.id)">
+      Show the print
+    </button>
+  }
+
+  @if (actionRun(); as run) {
+    <app-ai-run-action surfaceMain [inDetails]="true" [run]="run" />
+  } @else if (result()) {
+    <button appButton surfaceMain kind="primary" (click)="showResult()">Show result</button>
+  }
+
+  @if (details.data()) {
+    <button appButton surfaceOther (click)="showActivity()">Show in Activity</button>
+  }
+</app-surface-frame>

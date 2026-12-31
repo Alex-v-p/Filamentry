@@ -1,0 +1,131 @@
+<h2 class="t2">A0, A0b: Look and building blocks</h2>
+
+<section class="col g16">
+  <h3 class="t2">Spool, the signature mark</h3>
+
+  <div class="row wrap g32 top">
+    <app-spool-line layout="below" colour="#E0682A" onSpoolGrams="612" [size]="132" />
+    <app-spool-line
+      layout="below"
+      colour="#F7F7F4"
+      onSpoolGrams="584"
+      reservedGrams="565"
+      [size]="132"
+    />
+    <app-spool-line
+      layout="below"
+      colour="#2A2D2B"
+      onSpoolGrams="192"
+      reservedGrams="174"
+      [size]="132"
+    />
+    <app-spool-line layout="below" colour="#93AD8C" [onSpoolGrams]="null" [size]="132" />
+  </div>
+
+  <div class="row wrap g32 top">
+    <app-spool-line name="Black B" colour="#2A2D2B" onSpoolGrams="158" />
+    <app-spool-line name="Orange 1" colour="#E0682A" [onSpoolGrams]="null" />
+    <app-spool-line name="Spool 7" [colour]="null" onSpoolGrams="300" />
+  </div>
+
+  <div class="row wrap g32 top">
+    <app-spool-line picture="dot" name="Black B" colour="#2A2D2B" onSpoolGrams="158" />
+    <app-spool-line picture="dot" name="Orange 1" colour="#E0682A" [onSpoolGrams]="null" />
+    <app-spool-line picture="dot" name="Spool 7" [colour]="null" onSpoolGrams="300" />
+  </div>
+
+  <ul class="row wrap g16">
+    @for (colour of colours; track colour.name) {
+      <li class="row g6 s">
+        <app-filament-dot [size]="18" [colour]="colour.hex" />
+        {{ colour.name }}
+      </li>
+    }
+
+    <li class="row g6 s">
+      <app-filament-dot [size]="18" [colour]="null" />
+      Colour unknown
+    </li>
+  </ul>
+</section>
+
+<section class="col g12">
+  <h3 class="t2">Chips and tags</h3>
+
+  <div class="row wrap g8">
+    <app-toggle-chip label="Proven fit" [on]="true" />
+    <app-toggle-chip label="Fits filament on hand" />
+    <app-filter-chip label="Material" />
+    <app-filter-chip label="Material" [values]="['PETG']" />
+    <app-filter-chip label="Material" [values]="['PETG', 'PLA']" />
+    <app-filter-chip label="Material" [values]="['PETG', 'PLA', 'TPU']" />
+  </div>
+
+  <app-tag-list [tags]="['two halves']" [suggested]="['cable management']" />
+</section>
+
+<section class="col g12">
+  <h3 class="t2">Status: icon and words, never colour alone</h3>
+
+  <div class="row wrap g8">
+    <app-status pill kind="ok" icon="check" words="Fits" />
+    <app-status pill kind="warn" icon="warn" words="Poor fit" />
+    <app-status pill kind="bad" icon="x" words="Failed" />
+    <app-status pill kind="none" icon="q" words="Not weighed" />
+    <app-status pill kind="warn" icon="clock" words="Old reading" />
+  </div>
+
+  <p class="row g12">
+    <span class="m w-20">Unknown</span>
+    <app-hatch />
+    <span class="font-medium">Always the word, never 0</span>
+  </p>
+</section>
+
+<section class="col g12">
+  <h3 class="t2">Every list has these four</h3>
+
+  <div class="grid gap-5 md:grid-cols-4">
+    <div class="panel col g12 p-5">
+      <p class="s m">Loading</p>
+      <span class="skel block h-23"></span>
+      <app-skeleton-text />
+    </div>
+
+    <div class="panel col g12 p-5">
+      <p class="s m">Empty</p>
+
+      <app-empty-state
+        heading="No models yet"
+        text="Add an STL or 3MF file, or save a link to look at later."
+      >
+        <button type="button" class="btn sm pri">
+          <app-icon name="plus" />
+          Add model
+        </button>
+      </app-empty-state>
+    </div>
+
+    <div class="panel col g12 items-start p-5">
+      <p class="s m">Couldn’t load</p>
+      <app-status kind="bad" icon="warn" words="The library didn’t load" />
+      <p class="s m">The app can’t reach its database. Your files are safe.</p>
+
+      <button type="button" class="btn sm">
+        <app-icon name="reset" />
+        Try again
+      </button>
+    </div>
+
+    <div class="panel col g12 p-5">
+      <p class="s m">No results</p>
+
+      <app-empty-state
+        heading="Nothing matches “bracket”"
+        text="One suggested tag does: NAS drive rail. Accept it to find the model by this word."
+      >
+        <button type="button" class="btn sm">Clear filters</button>
+      </app-empty-state>
+    </div>
+  </div>
+</section>

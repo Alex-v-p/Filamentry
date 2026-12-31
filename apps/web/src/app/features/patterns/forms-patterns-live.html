@@ -1,0 +1,47 @@
+<section>
+  <h1 class="t1">Try a whole form</h1>
+  <p class="m mt-1.5 max-w-190">Example data. Nothing leaves this page.</p>
+
+  <div class="panel mt-6 flex max-w-120 flex-col gap-5.5 p-6">
+    <app-select-field
+      label="The server"
+      failedText="The choices didn’t load"
+      [options]="answers"
+      [(value)]="answer"
+    />
+
+    <form class="flex flex-col gap-4" [appEditForm]="form" #editor="appEditForm">
+      <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
+
+      <app-text-field
+        appSubmitField="name"
+        label="Name"
+        hint="A name you can write on the spool"
+        [formField]="form.fields.name"
+      />
+      <app-grams-field
+        appSubmitField="weight"
+        big
+        label="Weight on the scale"
+        hint="Spool and filament together"
+        [formField]="form.fields.weight"
+      />
+      <app-text-area-field
+        appSubmitField="notes"
+        label="Notes"
+        optional
+        [formField]="form.fields.notes"
+      />
+
+      <app-submit-summary [feedback]="editor.submission" />
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button appButton kind="primary" type="submit" [saving]="form.saving()">Save</button>
+        <button appButton [unavailable]="form.saving()" (click)="cancel()">
+          {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+        </button>
+        <app-save-status [form]="form" />
+      </div>
+    </form>
+  </div>
+</section>

@@ -1,0 +1,238 @@
+@if (state().shown.printed) {
+  <app-printed-field
+    appSubmitField="name"
+    [chosen]="form().answers().printed"
+    [startModelId]="startModelId()"
+    [locked]="isLocked()"
+    (changed)="choosePrinted($event)"
+  />
+}
+
+@if (form().input.use === 'change' && form().context().attempt?.origin === 'manual') {
+  <label class="field" appSubmitField="name"
+    >Print name
+    <input
+      class="input"
+      type="text"
+      maxlength="300"
+      [readOnly]="isLocked()"
+      [value]="form().answers().printed?.name ?? form().context().attempt?.label ?? ''"
+      (input)="choosePrinted({ name: $any($event.target).value, detail: '' })"
+    />
+  </label>
+}
+<div class="field">
+  <span class="lab">{{ state().shown.spoolOnly ? 'Spool in use' : 'Filament used' }}</span>
+
+  @if (swap(); as swap) {
+    <div class="note">
+      <app-icon name="info" />
+
+      <div class="grow">
+        <p class="b">{{ swap.title }}</p>
+        <p class="s">{{ swap.text }}</p>
+      </div>
+    </div>
+  }
+
+  <ul #list>
+    @for (entry of state().lines; track entry.state.key; let index = $index) {
+      <li
+        [appSubmitField]="'lines.' + (entry.state.lineId ?? entry.state.key) + '.weighing'"
+        submitTarget="input[type=radio]"
+      >
+        <app-filament-line
+          [appSubmitField]="'lines.' + (entry.state.lineId ?? entry.state.key) + '.grams'"
+          [submitTarget]="state().shown.spoolOnly ? '[data-change-spool]' : '[data-grams]'"
+          [line]="entry"
+          [manual]="facts().said === 'by_hand'"
+          [id]="'result-grams-' + index"
+          [spoolOnly]="state().shown.spoolOnly"
+          [locked]="isLocked()"
+          [over]="overOf(entry)"
+          (typed)="typeGrams(entry, $event)"
+          (unknownChosen)="chooseUnknown(entry, $event)"
+          (answered)="chooseWeighed(entry, $event)"
+          (spoolAsked)="pickSpool(entry, $event)"
+          (removed)="removeLine(entry.state.key)"
+          (entered)="goOn($event, list)"
+        />
+        @if (entry.state.isAdded) {
+          <label class="field"
+            >Channel (optional)
+            <input
+              type="number"
+              min="1"
+              max="64"
+              [value]="entry.state.channel ?? ''"
+              [readOnly]="isLocked()"
+              (input)="channel(entry, $any($event.target).value)"
+            />
+          </label>
+        }
+      </li>
+    }
+  </ul>
+  @if (removed(); as line) {
+    <button class="btn" type="button" (click)="restore(line)">
+      Restore {{ line.spool?.label ?? 'unknown spool' }} {{ line.amount?.grams }}
+    </button>
+  }
+
+  @if (leftOver().length) {
+    <div class="col g8" appSubmitField="kept" submitTarget="button">
+      @for (sentence of leftOver(); track $index) {
+        <div class="row g8 wrap">
+          <p class="s m">{{ sentence }}</p>
+          <button
+            type="button"
+            class="btn min-h-11"
+            [disabled]="isLocked()"
+            (click)="discardEarlier($index)"
+          >
+            Discard {{ state().leftOver[$index].grams }} g
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  @if (proposalNote()) {
+    <p class="s m">{{ proposalNote() }}</p>
+  }
+
+  @if (waste(); as waste) {
+    <div class="note warn">
+      <app-icon name="warn" />
+
+      <div class="grow">
+        <p class="b">Colour-change waste probably not included</p>
+        <p class="s">{{ waste }}</p>
+      </div>
+    </div>
+  }
+</div>
+
+<details class="group" [open]="form().input.focus === 'pieces'">
+  <summary class="btn min-h-11 w-full">More</summary>
+
+  <div class="col g16 pt-3">
+    <app-result-question
+      appSubmitField="result"
+      [result]="state().result"
+      [hasSeveral]="hasSeveral()"
+      [isLog]="form().input.use === 'log'"
+      [locked]="isLocked()"
+      (chosen)="chooseResult($event)"
+    />
+
+    @if (state().shown.parts) {
+      <app-parts-question
+        appSubmitField="contents"
+        submitTarget="input, button"
+        [parts]="state().parts"
+        [unrecognised]="facts().unrecognised_objects"
+        [locked]="isLocked()"
+        (answered)="answerPart($event)"
+        (fitted)="chooseFit($event.revisionId, $event.fit)"
+      />
+    }
+
+    @if (state().shown.fit) {
+      <app-fit-question
+        [fit]="state().parts[0].fit"
+        [locked]="isLocked()"
+        (chosen)="chooseFit(state().parts[0].line.revision_id, $event)"
+      />
+    }
+
+    @if (state().shown.times) {
+      <app-times-fields
+        [times]="times()"
+        [latestStart]="form().latestStart()"
+        [latestEnd]="form().latestEnd()"
+        [hasEnd]="state().result !== 'running'"
+        [startedProblem]="form().problems()?.started ?? null"
+        [endedProblem]="form().problems()?.ended ?? null"
+        (changed)="changeTime($event)"
+      />
+    }
+
+    <div class="row g8 flex-wrap">
+      @if (canAddLine()) {
+        <button
+          type="button"
+          class="btn min-h-11"
+          [attr.aria-disabled]="isLocked() || null"
+          (click)="addLine($any($event.currentTarget))"
+        >
+          <app-icon name="plus" />
+          Add another spool
+        </button>
+      }
+
+      @if (state().shown.weigh) {
+        <button
+          type="button"
+          class="btn min-h-11"
+          data-weigh
+          [attr.aria-disabled]="isLocked() || null"
+          (click)="isLocked() || weigh()"
+        >
+          <app-icon name="scale" />
+          Weigh a spool
+        </button>
+      }
+    </div>
+
+    <div class="field">
+      <label for="result-note">{{ noteLabel() }}</label>
+
+      <textarea
+        appSubmitField="notes"
+        id="result-note"
+        class="input block h-auto min-h-18 resize-y py-2.5"
+        rows="2"
+        maxlength="4000"
+        [readOnly]="isLocked()"
+        [value]="note()"
+        (input)="typeNote($event)"
+      ></textarea>
+
+      @if (noteCount()) {
+        <span class="s m">{{ noteCount() }}</span>
+      }
+    </div>
+
+    @if (state().shown.photo) {
+      <app-photo-field
+        appSubmitField="photo"
+        submitTarget="button"
+        [photo]="form().answers().photo"
+        [hasCamera]="state().shown.cameraPicture"
+        [cameraPicture]="facts().camera_picture"
+        [locked]="isLocked()"
+        [isUploading]="form().photo.isUploading()"
+        [problem]="attempts() ? null : form().photo.problem()"
+        (picked)="form().photo.add($event)"
+        (cameraChosen)="useCameraPicture()"
+        (removed)="form().photo.remove()"
+      />
+      @if (form().photo.problem() && !form().photo.failed()) {
+        <button type="button" class="btn min-h-11" (click)="form().photo.clearFailure()">
+          Leave photo out
+        </button>
+      }
+      @if (form().photo.failed(); as file) {
+        <div class="row g8 flex-wrap">
+          <button type="button" class="btn min-h-11" (click)="form().photo.add(file)">
+            Retry photo
+          </button>
+          <button type="button" class="btn min-h-11" (click)="form().photo.clearFailure()">
+            Leave photo out
+          </button>
+        </div>
+      }
+    }
+  </div>
+</details>

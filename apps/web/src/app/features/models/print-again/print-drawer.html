@@ -1,0 +1,613 @@
+<app-surface-frame [heading]="title()" [unsaved]="unsaved()" [extraChoice]="extraChoice()">
+  @if (added(); as done) {
+    <div class="col g16">
+      <app-note
+        kind="ok"
+        heading="Added to your planning list"
+        body="Nothing is reserved until you accept a plan."
+      />
+
+      @if (done.answer.lines.length > 0) {
+        <p class="s">
+          {{ done.answer.revision.label ? 'Revision ' + done.answer.revision.label : '' }},
+          {{ done.answer.copies }} {{ done.answer.copies === 1 ? 'copy' : 'copies' }}
+        </p>
+      }
+
+      <app-print-files [answer]="done.answer" />
+
+      @if (times().length > 0) {
+        <section class="col g4">
+          <h3 class="t3">What to do when</h3>
+
+          @for (row of times(); track $index) {
+            <p class="s">{{ row.label }}: {{ row.text }}</p>
+          }
+        </section>
+      }
+    </div>
+  } @else if (answer(); as answer) {
+    <!-- Without an answer to a save what was chosen can be read, not changed. -->
+    <fieldset
+      class="col g16 m-0 min-w-0 border-0 p-0"
+      [appSubmitFeedback]="feedback"
+      [disabled]="!!unanswered()"
+      [attr.aria-busy]="isWaiting()"
+    >
+      @if (figuresChanged()) {
+        <app-note
+          kind="warn"
+          heading="This changed while you were typing. Check your figures."
+          body="Nothing is saved until you have checked them."
+        >
+          <button noteAction type="button" class="btn sm" (click)="acceptFigures()">
+            I checked them
+          </button>
+        </app-note>
+      } @else if (isStale()) {
+        <app-note
+          kind="warn"
+          heading="This changed while you were looking"
+          body="Look at it again."
+        >
+          <button noteAction type="button" class="btn sm" (click)="lookAgain()">
+            Work it out again
+          </button>
+        </app-note>
+      }
+
+      @if (problem(); as problem) {
+        <app-note kind="bad" heading="Couldn’t work this out" [body]="problem">
+          <button noteAction type="button" class="btn sm" (click)="ask()">Try again</button>
+        </app-note>
+      }
+
+      <p class="sr" role="status">
+        {{ isWaiting() ? '' : title() + (answer.can_add ? ', ready to add' : '') }}
+      </p>
+
+      @if (answer.revisions.length > 1 || !answer.revision.is_in_use) {
+        <p class="row g8 wrap">
+          <span>Revision {{ answer.revision.label }}</span>
+
+          @if (answer.revisions.length > 1) {
+            <button type="button" class="link" (click)="chooseRevision($event.currentTarget)">
+              Change revision
+            </button>
+          }
+        </p>
+      }
+
+      <app-print-files [answer]="answer" (chooseFile)="chooseFile($event)" />
+
+      @if (since(); as since) {
+        <section class="col g4">
+          <h3 class="t3">{{ since.title }}</h3>
+
+          <dl class="col g4 s">
+            @for (fact of since.facts; track $index) {
+              <div class="flex gap-3">
+                <dt class="m w-24 flex-none">{{ fact.name }}</dt>
+
+                <dd class="min-w-0 [overflow-wrap:anywhere]">
+                  {{ fact.sentence }}
+                </dd>
+              </div>
+            }
+          </dl>
+        </section>
+      }
+
+      <div class="row g8">
+        <span class="lab grow" id="print-copies">Copies</span>
+
+        <button
+          type="button"
+          class="btn icon"
+          aria-label="One copy less"
+          [attr.aria-disabled]="choices().copies <= 1 || null"
+          (click)="setCopies(choices().copies - 1)"
+        >
+          −
+        </button>
+
+        <input
+          class="input w-16 text-center"
+          inputmode="numeric"
+          aria-labelledby="print-copies"
+          [value]="choices().copies"
+          (change)="setCopies(+$any($event.target).value)"
+        />
+
+        <button
+          type="button"
+          class="btn icon"
+          aria-label="One copy more"
+          [attr.aria-disabled]="choices().copies >= mostCopies || null"
+          (click)="setCopies(choices().copies + 1)"
+        >
+          +
+        </button>
+      </div>
+
+      @if (isUnchecked()) {
+        <p class="s text-warn">Nobody checked if this one fits.</p>
+      }
+
+      @for (plate of answer.plates; track plate.plate_id) {
+        <section
+          class="col g8 border-line border-t pt-4"
+          [appSubmitField]="timeFieldId(plate)"
+          [submitTarget]="'#' + timeFieldId(plate)"
+          [submitReveal]="revealTime(plate)"
+        >
+          @if (answer.plates.length > 1) {
+            <label class="check">
+              <input
+                type="checkbox"
+                [checked]="plate.is_ticked"
+                (click)="$event.preventDefault(); toggleChoice(plate)"
+              />
+
+              <span class="b">{{ words.plateTitle(plate) }}</span>
+            </label>
+          } @else {
+            <h3 class="t3">Estimate</h3>
+          }
+
+          @if (plate.is_ticked) {
+            @if (plate.state && plate.state !== 'current') {
+              <p class="s text-warn b">
+                {{
+                  plate.state === 'incomplete'
+                    ? words.incompleteWords(plate)
+                    : words.stateWords(plate.state).word
+                }}
+              </p>
+            }
+
+            @if (plate.figures; as figures) {
+              @for (line of words.verdictLines(figures.verdict); track line) {
+                <p class="s">{{ line }}</p>
+              }
+
+              @if (plate.state === 'not_confirmed') {
+                <button
+                  appButton
+                  small
+                  class="self-start"
+                  [busy]="isSaving()"
+                  [unavailable]="isPlateSaving(plate.plate_id)"
+                  (click)="confirmFigures(plate)"
+                >
+                  I sliced it as it is now
+                </button>
+              }
+            }
+
+            @for (row of rowsOf(plate); track row.key) {
+              <div class="col g8">
+                @if (questionOf(row, plate); as question) {
+                  <div class="panel col g8 p-4">
+                    @if (!question.is_approved) {
+                      <p class="b">
+                        Print it in {{ question.to_colour ?? 'this colour' }}
+                        {{ question.to_material ?? 'Material unknown' }}, not
+                        {{ question.from_colour ?? 'the colour it was sliced in' }}
+                        {{ question.from_material }}?
+                      </p>
+
+                      <p class="s">
+                        {{
+                          question.kind === 'material'
+                            ? 'Another material needs a new sliced file.'
+                            : 'Another colour needs new figures.'
+                        }}
+                      </p>
+
+                      <div class="row wrap g8">
+                        <button type="button" class="btn sm pri" (click)="approve(row, question)">
+                          Use
+                          {{ question.to_colour ?? question.to_material ?? question.spool.label }}
+                        </button>
+
+                        <button type="button" class="btn sm" (click)="approve(row, null)">
+                          Keep {{ question.from_colour ?? question.from_material }}
+                        </button>
+                      </div>
+                    } @else {
+                      <p class="s">
+                        {{ question.to_colour ?? question.to_material ?? question.spool.label }}
+                        instead of {{ question.from_colour ?? question.from_material }}, approved by
+                        you.
+                        @if (question.old_grams) {
+                          The figures for the old filament were
+                          {{ words.grams(question.old_grams) }}.
+                        }
+                      </p>
+
+                      <button type="button" class="link self-start" (click)="approve(row, null)">
+                        Back to {{ question.from_colour ?? question.from_material }}
+                      </button>
+                    }
+                  </div>
+                }
+
+                @if (isFormOpen(plate)) {
+                  <div class="row wrap g12">
+                    <span class="min-w-32 grow [overflow-wrap:anywhere]">{{ row.title }}</span>
+
+                    @if (row.notUsed) {
+                      <span class="s m">Not used here</span>
+
+                      <button type="button" class="btn sm quiet" (click)="setNotUsed(row, false)">
+                        Use it
+                      </button>
+                    } @else {
+                      <span class="row g4">
+                        <input
+                          [appSubmitField]="row.key"
+                          class="input w-28"
+                          inputmode="decimal"
+                          placeholder="Unknown"
+                          [attr.aria-label]="
+                            'Grams of ' + row.title + ', ' + words.plateTitle(plate)
+                          "
+                          [attr.aria-invalid]="!!row.mistake || null"
+                          [value]="row.gramsText"
+                          (input)="setGrams(row, $event)"
+                        />
+
+                        <span class="s m">g</span>
+                      </span>
+
+                      @if (row.isAdded) {
+                        <button
+                          type="button"
+                          class="btn icon quiet"
+                          [attr.aria-label]="'Remove ' + row.title"
+                          (click)="removeColour(plate, row)"
+                        >
+                          ✕
+                        </button>
+                      } @else if (rowsOf(plate).length > 1) {
+                        <button type="button" class="btn sm quiet" (click)="setNotUsed(row, true)">
+                          Not used
+                        </button>
+                      }
+                    }
+                  </div>
+
+                  @if (row.mistake) {
+                    <p class="err-t" role="alert">{{ row.mistake }}</p>
+                  }
+                } @else {
+                  <p class="row wrap g8">
+                    <span class="grow [overflow-wrap:anywhere]">{{ row.title }}</span>
+
+                    <span>{{ row.shownGrams }}</span>
+                  </p>
+                }
+
+                @if (row.source) {
+                  <p class="s m">{{ row.source }}</p>
+                }
+
+                @if (row.checked; as line) {
+                  <div class="panel col g4 p-4">
+                    @let verdict = words.verdictWords(line);
+                    <p
+                      class="b"
+                      [class.text-warn]="verdict.tone === 'warn'"
+                      [class.text-bad]="verdict.tone === 'bad'"
+                    >
+                      {{ verdict.word }}
+                    </p>
+
+                    @if (line.spools.length > 0) {
+                      <p class="s [overflow-wrap:anywhere]">
+                        {{ words.spoolText(line, answer.copies) }}
+                      </p>
+                    }
+
+                    @for (note of verdict.notes; track note) {
+                      <p class="s">{{ note }}</p>
+                    }
+
+                    <div class="row wrap g8">
+                      <button
+                        type="button"
+                        class="btn sm"
+                        [attr.aria-label]="'Change spool for ' + row.title"
+                        (click)="chooseSpool(plate, row, $event.currentTarget)"
+                      >
+                        {{ line.spools.length > 0 ? 'Change spool' : 'Choose a spool' }}
+                      </button>
+
+                      @if (line.verdict === 'no_such_spool' || answer.has_only_sample_spools) {
+                        <button type="button" class="btn sm" (click)="addSpool()">Add spool</button>
+                      }
+
+                      @if (needsWeighing(line) && line.spools.length > 0) {
+                        <button
+                          type="button"
+                          class="btn sm"
+                          (click)="weigh(line.spools[line.spools.length - 1].spool.spool_id)"
+                        >
+                          Weigh {{ line.spools[line.spools.length - 1].spool.label }}
+                        </button>
+                      }
+
+                      @if (usedSpool(line); as used) {
+                        @if (used.used_by!.end === 'ended') {
+                          <button
+                            type="button"
+                            class="btn sm"
+                            (click)="confirmPrint(used.used_by!.attempt_id)"
+                          >
+                            Confirm print
+                          </button>
+                        }
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (isFormOpen(plate)) {
+              @if (canAddColour(plate)) {
+                <button type="button" class="btn sm self-start" (click)="addColour(plate)">
+                  Add another colour
+                </button>
+              }
+
+              @let time = timeOf(plate);
+              <div class="row wrap g8">
+                <span class="grow">Print time</span>
+
+                <span class="row g4">
+                  <input
+                    class="input w-20"
+                    inputmode="numeric"
+                    [id]="timeFieldId(plate)"
+                    [attr.aria-label]="'Hours, ' + words.plateTitle(plate)"
+                    [attr.aria-invalid]="!!time.mistake || null"
+                    [value]="time.hours"
+                    (input)="setTime(plate, 'hours', $event)"
+                    (blur)="leaveTime(plate)"
+                  />
+
+                  <span class="s m">h</span>
+                </span>
+
+                <span class="row g4">
+                  <input
+                    class="input w-20"
+                    inputmode="numeric"
+                    [attr.aria-label]="'Minutes, ' + words.plateTitle(plate)"
+                    [attr.aria-invalid]="!!time.mistake || null"
+                    [value]="time.minutes"
+                    (input)="setTime(plate, 'minutes', $event)"
+                    (blur)="leaveTime(plate)"
+                  />
+
+                  <span class="s m">min</span>
+                </span>
+              </div>
+
+              @if (time.mistake) {
+                <p class="err-t" role="alert">{{ time.mistake }}</p>
+              }
+            } @else {
+              @if (plate.duration_s === null) {
+                <p class="s m">Print time unknown</p>
+              } @else {
+                <p class="row g8">
+                  <span class="grow">Print time per copy</span>
+
+                  <span>≈{{ words.duration(plate.duration_s) }}</span>
+                </p>
+              }
+
+              @if (plate.duration_from) {
+                <p class="s m">{{ words.from[plate.duration_from] }}</p>
+              }
+
+              @if (needsSlice(plate)) {
+                <p class="s">
+                  Grams and time come from a file sliced for the other material. Add the sliced file
+                  on the model page, then open this again.
+                </p>
+              } @else {
+                @if (plate.duration_s === null) {
+                  <button type="button" class="link min-h-11 self-start" (click)="openTime(plate)">
+                    Add print time
+                  </button>
+                } @else {
+                  <button type="button" class="link min-h-11 self-start" (click)="openForm(plate)">
+                    {{ plate.state === 'current' ? 'Change estimate' : 'Enter estimate' }}
+                  </button>
+                }
+              }
+            }
+
+            @if (plate.waste_missing) {
+              <p class="s">
+                Colour-change waste probably not included. Printing uses more than these amounts.
+                Weigh the spools after the print to know how much.
+              </p>
+            }
+          }
+        </section>
+      }
+
+      @if (answer.last_print; as last) {
+        @if (!last.is_filled_in && last.grams) {
+          <p class="s m">
+            Your last good print took {{ words.grams(last.grams) }}. The plate changed since, so it
+            isn’t filled in.
+          </p>
+        }
+      }
+
+      <p class="s m">This is what is free now. Nothing is kept for this print.</p>
+
+      @if (times().length > 0) {
+        <section class="col g4">
+          <h3 class="t3">When it could start</h3>
+
+          @for (row of showsAllTimes() ? times() : times().slice(0, 3); track $index) {
+            <p class="s">{{ row.label }}: {{ row.text }}</p>
+          }
+
+          @if (times().length > 3) {
+            <button
+              type="button"
+              class="link self-start"
+              (click)="showsAllTimes.set(!showsAllTimes())"
+            >
+              {{ showsAllTimes() ? 'Show fewer' : 'Show all' }}
+            </button>
+          }
+        </section>
+      }
+
+      @if (limitText(); as text) {
+        <p class="s">
+          {{ text }}
+          <!-- Going there closes the drawer; closing it here too would step back over it. -->
+          <a class="link" routerLink="/planner/rules">Change my hours</a>
+        </p>
+      }
+
+      @if (answer.changes.length > 0) {
+        <section class="col g8">
+          <h3 class="t3">What you can do</h3>
+
+          @for (change of answer.changes; track $index) {
+            <button
+              type="button"
+              class="btn sm self-start text-left"
+              (click)="takeChange(change, $event.currentTarget)"
+            >
+              {{ words.changeWords(change, answer.plates) }}
+            </button>
+          }
+
+          @if (answer.add_spool_g) {
+            <p class="s">
+              Or add a spool with at least {{ words.grams(answer.add_spool_g) }} free.
+            </p>
+
+            <button type="button" class="btn sm self-start" (click)="addSpool()">Add spool</button>
+          }
+        </section>
+      }
+
+      @if (answer.still_needed.length > 0) {
+        <section class="col g4" id="print-needed">
+          <h3 class="t3">Still needed</h3>
+
+          <ul class="col g4 s">
+            @for (need of answer.still_needed; track $index) {
+              <li>
+                {{ words.needWords(need, answer.plates) }}
+                @if (need.code === 'figures_not_in_use') {
+                  <button
+                    appButton
+                    small
+                    class="ml-2"
+                    [busy]="isSaving()"
+                    [unavailable]="isPlateSaving(need.plate_id)"
+                    (click)="useFigures(need)"
+                  >
+                    Use these figures
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </fieldset>
+  } @else if (problem(); as problem) {
+    <p role="alert">Couldn’t work this out. {{ problem }}</p>
+
+    <button type="button" class="btn sm" (click)="ask()">Try again</button>
+  } @else {
+    <p class="s m" role="status">Working it out</p>
+  }
+
+  <!-- Beside the button that was pressed: the drawer can be scrolled anywhere. -->
+  <div surfaceNote #saveNote class="w-full empty:hidden">
+    @if (unanswered() && unanswered()?.action !== 'add') {
+      <app-note
+        kind="warn"
+        heading="No answer about saving the figures"
+        body="It may have worked. Nothing else is saved until that is known."
+      >
+        <button noteAction type="button" class="btn sm" (click)="checkAgain()">Check again</button>
+      </app-note>
+    }
+
+    @if (!queued() && addReason(); as reason) {
+      <div class="row g8 wrap">
+        <p id="print-add-reason" class="s m" role="status">{{ reason }}</p>
+
+        @if (missingTime(); as plate) {
+          @if (!unanswered() && !connection.isOffline() && !needsSlice(plate)) {
+            <button type="button" class="link min-h-11" (click)="openTime(plate)">
+              Add print time
+            </button>
+          }
+        }
+      </div>
+    }
+
+    <app-submit-summary [feedback]="feedback" />
+
+    @if (
+      !added() && !unanswered() && (queued() || (!canAdd() && !isWaiting())) && quickWish();
+      as wish
+    ) {
+      <p class="s m">Queue these copies now. Save any new figures separately.</p>
+      <app-queue-actions
+        [request]="wish"
+        (changed)="queued.set(!!$event && $event.state !== 'removed')"
+      />
+    }
+
+    @if (!queued() && addProblem(); as text) {
+      <p class="err-t" role="alert">{{ text }}</p>
+    }
+  </div>
+
+  @if (added()) {
+    <button surfaceOther appButton (click)="surface.close()">Done</button>
+  }
+
+  @if (added()) {
+    <a surfaceMain class="btn pri" routerLink="/planner">Open plan</a>
+  }
+
+  @if (!added()) {
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ answer() && !unanswered() ? 'Cancel' : 'Close' }}
+    </button>
+  }
+
+  @if (!added() && !queued() && answer()) {
+    <button
+      surfaceMain
+      type="button"
+      class="btn pri min-h-11"
+      [disabled]="isSaving()"
+      [attr.aria-busy]="isSaving() || null"
+      [attr.aria-describedby]="addReason() ? 'print-add-reason' : null"
+      (click)="feedback.submit()"
+    >
+      {{ isSaving() ? 'Adding' : 'Add to plan' }}
+    </button>
+  }
+</app-surface-frame>

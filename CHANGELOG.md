@@ -1,0 +1,291 @@
+# Changelog
+
+## Unreleased
+
+- Library shows the last printer report, the next plate and shortcuts for prints, spools and files.
+- Log a print suggests recent models and the likely spool. Leave unknown details open.
+- Hand logs count after weighing. Choose a missing spool later without holding stock.
+- Changing a weighing answer keeps the known whole-print grams.
+- Undo a print log or correction in Activity. Show sign-ins on request.
+- Part status follows the latest result.
+- Started keeps the displayed spool if the plan changes. Remove a retry without erasing the failure.
+- Log a separate print on a model without using its queued copy.
+- Correct a print’s grams or move them to another spool in one change. Undo restores both balances.
+- Print next reuses matching work. Add to queue keeps builds with missing figures.
+- Change sets, skip or resume a build, and undo queue edits.
+- Planner shows ready plates, missing slices, fit checks and stock shortages before scheduling.
+- Edit the time or one colour without losing the other plate figures.
+- Keep unrecognised pieces for review without changing older print counts.
+- Add a spool with no details and get a unique code. Full uses the capacity you enter.
+- Weigh a spool without confirming a print. Apply measured use separately and undo either step.
+- Record a late spool change now and review each affected print later. Moving grams offers Undo.
+- Add files keeps transferring while you browse. Finish interrupted batches or undo them.
+- Watch the entire model folder, including files at the top level.
+- Save explains missing details beside each field and at the button. Tap a reason to go there.
+- Unchanged edits close without saving again.
+- Start empty with a setup code and password. Sample data is optional.
+- The alerts bell counts items to check. A question mark shows when the count fails to load.
+- Mark all as seen covers the displayed snapshot across pages and offers Undo. Alerts waiting to be shown stay unread.
+- Library keeps the running print actions visible when a printer alert comes in.
+- Search a collection without saving the selection. Check a pending monitoring change after leaving Settings.
+- Printer keeps unfinished answers when a new print comes in.
+- Replacing a failed test plate’s slice lets you try its fit again.
+- Add a part with a suggested name and quantity of one. File renames and moves offer Undo when available.
+- Save searches with zero matches and name the filament channels you know.
+- Edit parts recovers an unanswered save after reload. Plate counts stay open for review if the plate changed elsewhere.
+- A schedule can include time for fit checks. Plates stay waiting until the fit is confirmed.
+- Save a fit answer without a reason, or clear the last swap hours.
+- Planner estimates keep milligrams when you paste a unit. Spool checks consider which plates can fit together.
+- Ask before dropping entered details on Started or after a plate change.
+- Reopen full-print estimates on failure and keep actual use. Show individual estimates even outside group confirmation.
+- Keep separate gram entries when the spool is unknown. Assign each one later.
+- Reopen a print to undo a group of accepted estimates after the notification disappears.
+- If a print disappears while weighing, the preview keeps the timing uncertain.
+- Weighing keeps your timing answer when a print ends. Weigh again or replace the weight to clear that answer.
+- Spool weights reject a third decimal so 1.234 g can’t become 1,234 g.
+- Retrying an unanswered spool save keeps the same request and copied empty weight.
+- A web address is enough to save a link. If it’s already saved, you can reopen your draft and keep its details in another copy.
+- Large plans calculate faster, especially with short swap hours and a project marked first.
+- The planner keeps a first plan ready while it looks for an earlier finish or fewer visits.
+- The time allowed to save a visit now counts from the fastest finish found during planning.
+- Recalculating tries the accepted order first and keeps completed plans when time runs out.
+- Pinned plates leave room for their prerequisites. Fixed orders can wait for a later swap to save a visit.
+- Better deadlines and earlier finishes found while refining a plan now count before plate order.
+- When every plate is optional, the planner keeps as many as fit before the deadline.
+- Library fits explain why an optional part was left out, including shortages across channels that share a spool.
+- What’s left shows which build lost a piece that failed later.
+- The planner names the print still on the bed and keeps recorded slots for spools used by hand-started plates after confirmation.
+- Library tag filters mark tags applied automatically by AI.
+- Logging a print as still printing allows five minutes of clock difference. If the start is still in the future, correct it before saving the result.
+- AI settings shows the saved “Use AI” switch when setup is unavailable.
+- Activity and print-plan dates use the shared short form. Sample plan dates keep the year beside another printer source.
+
+- Editing one amount keeps the other answers while a print waits for review.
+- Changing spools keeps the known minimum. Renumbering a slot keeps the original weighing split.
+- Editing grams keeps the holder separate from the feeder.
+- Correcting the empty weight recalculates past weighings. Undo restores each earlier weight.
+- Merging a hand log with a printer report asks once about the same unknown spool on the holder.
+- Each colour keeps its own answer. A single zero leaves the other colours open.
+- Undo keeps unknown amounts you entered. A resolved swap clears its own question.
+- An unknown swap time no longer changes the previous spool’s displayed balance.
+- Prints can keep a total without a spool. Fill in one filament line later or undo a correction.
+- Correcting one colour keeps a single “Unknown spool” line for the other when no slot was reported.
+- Giving a missing swap time now settles weighings and keeps any split you entered.
+- Withdrawing a swap time after Empty keeps the hold. Editing the print’s end time still lets you clear it.
+- Swap questions work after a hold closes and when swapping the holder with a feeder.
+- Correcting a swap time releases ruled-out spools and keeps the ones you named.
+- Correcting a known swap time keeps confirmed grams on the same side of a weighing.
+- When two slots swap, you can save both changes and answer their questions in either order.
+- Library browsing reads fewer rows, refreshes nearby tiles and saves offline previews in the background.
+- Model and print history lookups are indexed. Filament and Planner do less work on refresh.
+- Planner refreshes the displayed swap hours along with the accepted plan.
+- Plates shows known failures while a retry is planned.
+- Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
+- Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
+- Sample-spool weighing questions use the recording’s clock and show the real weighing time.
+- Build forms scroll into view and focus their heading.
+- Activity finds logged and removed prints under Filament when a spool is linked.
+- Print dates and Activity removal details use the shared short form.
+- Filament leaves room after its warning, and Printer has one phone title.
+- Settings shows the AI setup link in place of unavailable switches.
+- The fit question has three choices, and print details omit automatic zero-gram placeholder lines.
+- Figures from prints under a minute are excluded from planning.
+- The library’s large tile opens a pictured model.
+- Empty searches hide the save action.
+- Queued model previews say “Preview pending”.
+- Builds show pieces still needed and put part actions in menus.
+- Plate details expand in place.
+- Adding a print time keeps current slicer grams and the explicit plate total. Otherwise the grams fields start empty and say why.
+- Plate rows show estimates to confirm, known grams by colour, and unchecked shapes. Each plan warning has its own line.
+- Print again explains what blocks “Add to plan” and shows filament per copy.
+- Other names accepts comma-separated entries, keeps the first spelling, and offers Undo.
+- G-code imports keep extra filaments and use the stated total for a sole filament.
+- Orca-family imports read more slicer headers, filament lists and packaged plate files.
+- Imports keep usable figures and warn when print time, grams or slicer metadata are unreadable.
+- Slicer imports match zero-padded plate numbers and keep filament slots across shorter footers.
+- The file reader stops oversized results while they are being written.
+- Import filenames keep both ends visible when shortened.
+- Filament shows held spools first, with Weigh, Confirm print or Enter grams.
+- Spool pages offer one Weigh action and keep unknown amounts explicit.
+- Slot pages explain when your own slots return and show clearer choices and times.
+- Spool corrections focus the field when it loads.
+- The planner names what to take off and what to start in OrcaSlicer.
+- Project rows count optional plates and omit repeated demo marks.
+- Started plates use recorded slot information.
+- Deadline and plan acceptance labels follow the planner’s clock across midnight.
+- Links to the current plan say “Open plan”.
+- Print confirmation actions say “Confirm print”.
+- Print again puts weighing before confirmation for a held spool.
+- Print details show filled observation bars.
+- “Started” uses the print’s own clock, with a full date for demo prints viewed beside another source.
+- Same print marks estimates and shows amounts after weighing when the total is unknown.
+- Future times on your own logged prints are flagged beside the fields.
+- Printer fits the whole camera picture and shows the last picture time while waiting.
+- Printer explains how to start the simulated printer after 30 seconds without status or a picture.
+- Camera detection keeps earlier print names and dates visible above results.
+- Sample alert and camera dates follow the recording when selected.
+- Alert amounts stay with their units, and finish changes read in time order.
+- Dates and times use a short form such as “today, 19:45”.
+- Alerts and Settings agree on how many alert kinds are on and why camera alerts are unavailable.
+- The sample AI answers example searches using full filament names and the sample plan.
+- Search offers questions while written answers are available.
+- AI settings explains setup and offers the sample AI when available.
+- AI settings shows the saved “Use AI” choice while the sample AI is off.
+- Latest runs explains when an answer wasn’t prepared.
+- AI requests time out while waiting for headers or replies.
+- Storage shows missing-backup status once, clarifies sizes, and distinguishes missing measurements and watched folders.
+- Activity finds single and grouped print settlements under Filament.
+- Activity records monitoring resuming only for the watched printer.
+- Older alerts without undo details no longer offer Undo.
+- Downloads ask the browser to avoid caching original files.
+
+- **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
+- **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.
+- **Camera detection:** Alerts and Settings agree on which printer is watched and why detection is blocked. Sample trials explain what happened in the pictures and link to AI settings when needed. A full disk message leads to Storage.
+- **Print results:** Your saved fit appears while the page reloads. Slot names and filament follow the print’s own printer and update together when it ends.
+- **Removing sample data:** Queued preview jobs stop and previews still being made are discarded.
+
+- **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
+- **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
+- **Activity:** a searchable history of what changed, when and by whom.
+- **Library:** models with one or more parts, revisions, fit results, sources, tags, collections, favourites, files stored once, and search in English and Dutch that shows why something matched.
+- **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder. iPhone photos (HEIC) get a preview; the original stays as it is. A file with another shape asks where it belongs. When the answer to Add is lost, the app looks up whether the files were saved. A removed file can be chosen again, a typed 0 g is refused, and a full disk is named.
+- **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
+- **Slots by hand:** say which spool is in slots 1 to 4 and on the spool holder, also without a printer. Connecting a printer, or loading and removing the example data, leaves them as they are. When you don't know since when a spool is in a slot, every print it may have been in asks about it, and the spool stays held until you answer. A print that is corrected later asks which grams move.
+- **Filament:** A swap with an unknown time uses the same spool history for the result form, weighing and planner holds, including after Undo and merge. Enter grams, weigh after the print or give a time that rules a spool out to release its hold.
+- **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay. No finish time is given from an old reading.
+- **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted. It can be searched and filtered, and it keeps up to ten pictures of a possible problem, for 7 days unless you choose otherwise. Undoing the result of a print brings its alert back.
+- **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
+- **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection. One request goes to your AI computer at a time, questions first.
+- **Suggested tags and descriptions:** by fixed rules, also without AI, and by AI. Tags for new models are only suggested when you turn that on. Tags that AI added by itself can be undone and put back, and the app fills in every number of a description itself.
+- **AI in the library:** ask from search, open the resulting filters, and find models close in meaning below word matches. AI proposes library changes for you to review. Accepted changes can be undone in Activity.
+- **Question searches:** a question can open a library word search, with or without other filters. The result still shows the question it came from.
+- **Request logs:** access logs keep the HTTP method, path and status without query strings.
+- **AI settings and runs:** review tags, check the AI connection and open run details. Print checks use the records of the print you asked about.
+- **Camera detection:** off for your own printer until you tried it with your model. It says how much of a print was really checked and why the rest wasn't, and it can save the pictures of one print for a trial. Those pictures, and the ones of alerts, are in every backup.
+- **Camera detection trial:** try detection on your own pictures or on drawn sample pictures, and see what it finds, misses and gets wrong before it may alert you. The example data brings an example trial.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so.
+- **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are. A fit result has the button that solves it, such as weighing a spool or changing a slot.
+- **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
+- **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why. Confirmed estimates and choices of a project can be undone too.
+- **Model page:** one model with its 3D view, revisions to compare, files, sources, details and print history. Changes made on another device are shown before yours are saved.
+- **Prints pages:** all prints, prints to confirm, one print with its result and filament, linking a print to a model and logging one by hand. A print that ended before you accepted your plan leaves the plate planned and its filament reserved. Typed grams no longer disappear when you change the answer about a weighing. A photo of a print is shown without the place where it was taken.
+- **Projects page:** the open, finished and stopped projects. Stop a project, open it again, or take a plate out with Undo; a print that runs or waits for its result is left alone and keeps its filament.
+- **Planner, on the server:** calculates a plan for the open projects within your hours, filament, order and deadlines, and says what doesn't fit and why. Accepting it reserves the filament of every plate, or of none, and can be undone until a print of it starts. While it runs you can mark plates as started, set reminders, get a calendar file, and see what a failure, a weighing or a print outside the plan changes. A plan is advice: Filamentry never starts a print.
+- **Planner page:** your accepted plan on one page: when to be back and what to do then, a timeline day by day, the plates in order, the filament it reserves and your rules. A plan made beside another printer source keeps its own dates and says that it needs a new plan.
+- **What to print:** choose models from your library for the plan, also models with several parts, and set copies, order, filament and deadlines. Every change is kept until you accept a new plan. Answers about parts and colours are kept, and typed changes stay when something changed on another device.
+- **A new plan is a proposal:** see what moves, what it reserves and what doesn't fit, with the smallest changes that would help. You accept it, change it or keep the plan you had. When a deadline can't be met, it only offers to leave out a plate that really solves it.
+- **All plates of the plan:** search, filter and choose several; pin a plate, choose its spool, leave it out, print it again, or write down that you started or printed it. Filamentry never starts a print itself. The log of a planned print opens with its plate and spools.
+- **Your plan on the other pages:** the library, a model, the printer, prints and spools say what is planned and when, how many pieces of a build are ready, and what a new result, weighing or estimate changes in your plan. When the plan is the reason something can't be archived, they lead to it.
+- **Print again:** when a save gets no answer, the page remembers it, also after a reload, and sending it again adds nothing twice. The same holds for "I sliced it as it is now", "Use these figures" and adding an estimate.
+- **No dead ends:** menus, links and texts no longer lead to pages this version doesn't have.
+- **README:** explains installing, first use, backup, restore and updating.
+- **A plate in another colour or material:** needs your OK for that one print. For another colour you enter the new grams and print time; another material needs a file that was sliced for it. The old figures are never used.
+- **From a plate in the planner:** enter an estimate, confirm one that wasn't checked, or add a sliced file that goes straight to that plate.
+- **Hours and rules, fit check, nights, earlier versions and "What can I start now?"** have their pages, with a calendar file of the plan.
+- **Alerts from your plan:** when a spool runs short for the plan, when a print will end outside your swap hours or a visit was missed, when a reminder to weigh a spool is due, and when a plate that was left out fits after all. The sample plan gives none while your own printer is on.
+- **Parts on the server:** merge parts with the same shape, split one, and edit them together. Pieces that were printed before a merge count once, for the part that stays, also in your projects.
+- **Figures of the last good print, on the server:** a good print with known grams and time stores them with its plate, and they go again when its result is taken back. An STL can be read again in inches or metres.
+- **Projects with several parts, on the server:** choose parts, sets and colours, count pieces that were printed before, move a spare to another project, and check whether a test print fits before the rest is printed. A project is finished by itself once every piece is good.
+- **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
+- **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
+- **Watched folder:** says when it is out of reach or looks like another disk, and then changes nothing until you confirm. A moved or renamed file is followed only when there is one possible answer; otherwise you say where it is now, or to stop looking for it. Files with names that can't be read are listed instead of stopping the check, and files on a part that is offline are kept.
+- **Library pages, on the server:** undo of one action on several models also when it took several tries; naming a material or colour that a file doesn't, while the figures stay the slicer's; a print that waits for confirmation counts as "Don't know yet" under its printer; and the demo starts with its spools in the slots, marked as sample data.
+- **Filament ledger and API:** what is free on each spool follows from its history, with filament held for running and unconfirmed prints, weighing with its questions, slot changes, spools used up and undo.
+- **Filament pages:** the list of spools with its slots, weighing, adding and editing spools, one page per spool and printed labels. Without a connection the loaded spools can still be searched and sorted.
+- **Sample previews:** the demo's files get their pictures and 3D previews from the worker (load the demo again for one that was loaded earlier), and a file without a picture no longer says that one is being made.
+- **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
+- **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
+- **Storage and backup:** what takes room, whether everything works, and how the last backup went. `./scripts/backup` and `./scripts/restore` run on the server. A backup that fails always says why, in the terminal, in the history and on the page, and the page tells when a restore was stopped halfway or a backup holds other data.
+- **Adding a model:** organise saved files, review plate contents, enter your own grams and time, save a link for later, and look through all imports, also several at once.
+- **Watched folders:** choose one or more folders, look through what is in them first, and add only what you tick. What you leave out stays on a list, from which you can bring it back. Settings, storage and the model page say when one of them is offline.
+- **What a print cost:** in total and per filament on the page of a print, in the print history of a model and on the page of a spool. A confirmed print keeps its note about colour-change waste. Before you remove a print, the question says what goes back on which spool.
+- **Two swapped spools in one print:** moving grams afterwards moves only those of the slot you corrected, a second correction asks again, and a spool stays held when a merge is undone after a slot change was undone.
+- **Search title:** what a search found now stands above the filters.
+- **Filters without a connection:** the choices can still be opened and used.
+- **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.
+- **A clear match** lists the revisions to avoid.
+- **The kept library** appears quickly when the server can't be reached.
+- **Moving a print to another spool:** can always be undone, also with unknown grams, and grams that were confirmed stay: "at least" so much when the rest is unknown.
+- **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
+- **Files and plates of a model:** the model page shows its files and its plates with their estimates, and takes new files, revisions and sliced files. The form shows what adding will do, and "Add" waits while that is being worked out.
+- **Print again and Plan a print:** the file to open, whether your filament is enough, and "Add to plan". Nothing is sent to the printer. The menus of the library lead there; a model without a file opens its page.
+- **Parts:** check the parts of a file while adding it. On the model page you can rename, merge, split, remove and add parts, and say what is on each plate.
+- **Builds:** a model with several parts shows how far each build is and what is left. Print more of a part, build another one, or mark a piece that doesn't work. After a new revision it asks whether the pieces you have still count.
+- **Alerts page:** all alerts with their pictures, search and filters, answers with Undo, and which kinds you get.
+- **Loading and removing demo data:** in Settings or from the empty library, beside your own things. Removing it shows first what goes along and leaves everything of yours. It comes with an accepted plan, unless you have one of your own.
+- **Your plan elsewhere, on the server:** the answers for the library, spools, prints, results and weighings say what the accepted plan means for them.
+- **Settings in the API:** hours, dates and planning values can be set there.
+- **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
+- **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.
+- **An estimate without a print time:** its known grams are held for a running print, filled in and accepted, and a missing colour counts for that colour only. The plate itself still needs a time before it can be planned.
+- **Which grams and time count, on the server:** one rule decides for every plate whether its grams and print time are current. They are only current when they were made for the plate as it is now: the same shapes, copies, sizes, sides, filament and print settings. Otherwise the answer says why not, for example that the infill changed or that a file doesn't say when it was saved, and those grams can't be planned.
+- **Copies, parts and undo:** after any undo a plate holds what its project says plus the changes that still stand, and a project you rejected never comes back by itself.
+- **A slot that was unknown:** when you name its spool later, Filamentry asks what was used after a weighing, and other spools stay held until you say whether they were used.
+- **Filament previews** come from the server: what is left while adding a spool, after an empty weight, threw away, added or a changed slot. A used up spool can be deleted for good.
+- **"Since when" of a slot, corrected to later:** Filamentry asks whether confirmed prints from that time belong to the spool that was in the slot before, and the slot form says which confirmed prints stay as they are.
+- **A slot changed while two prints were merged:** when the merge is undone, a confirmed print asks for the other spool that turns out to have been in its slot, and its grams stay.
+- **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
+- **Printer facts, on the server:** one answer for the printer page, a timeline with its gaps, a searchable list of prints, possible models with the facts that match, connection details, a diagnostic file without private details, and one kept camera picture per print.
+- **Refused undo of hours:** the server says what is in the way.
+- **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
+- **Settings pages:** planning hours and dates, filament, printer, general settings and the password.
+- **Printer page:** what the printer is doing now, never showing old readings as current, and its connection details.
+- **Library fixes:** the focus stays put after filters, menus and list actions, and the collection menus and list columns behave.
+- A question that comes from a late answer now waits instead of being dropped.
+- **Filament pages, fixes:** the question about a late spool swap stays open while you leave the drawer, a weighing result stays on screen, and the focus moves on when a button leaves the page.
+- **Storage and backup:** a page with what takes space, what can be cleared, whether every part works and how the last backups went, also which ones hold other data. Disk warnings show on every page, and new files are refused while the disk is full.
+- **Backup and restore:** `./scripts/backup` and `./scripts/restore` on the server; the setup guide has the steps, also for a new server.
+- **Adding files, on the server:** nothing is filed before you add it, with a draft and one question at a time, and "Undo" right after.
+- **Model page and 3D view, on the server:** what the model page will need, a full-detail 3D preview and the holes of each shape.
+- **Planning list, on the server:** what you want printed and the first moment it can start. A model in an open project or the accepted plan can't be deleted, and an accepted plan counts before avoiding small leftovers.
+- **Spools of prints, on the server:** a print logged by hand keeps the spools you named unless something about its slots is news, and undoing a slot change also asks about the spool that was there after all.
+- **Operations:** API, worker, database, web app and printer replay in Docker Compose.
+- Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
+- Objects from a file only join a part by themselves when that is certain; for all others the app asks and keeps their names and copies.
+- Answering an older import late no longer puts an older version back, and an answer about parts counts for every waiting file with the same objects.
+- A sliced file that writes 0 g for a filament it uses now shows the grams and the plate total as unknown, not 0 g.
+- After a server error the app no longer says that nothing was changed when a save may have been stored, and trying again never saves it twice.
+- Confirming a print twice can no longer make the print and the filament history differ.
+- A print with unknown plate contents is shown as unknown, not as 0 prints.
+- Long camera trials no longer interrupt printer watching.
+- A tag you typed or refused yourself no longer leaves a suggestion stuck.
+- A save without an answer is looked up: nothing is stored twice and nothing you typed is lost.
+- Closing a form, drawer or dialog with something typed in it asks first, whichever way you close it.
+- With an unlinked object on a plate shared by several models, every one of those models now shows its counts as unknown, not only the first.
+- A nozzle that cools down in small steps within a minute now gives an alert too, and a restart, outage or pause no longer causes a false one.
+- One failed look no longer hides a nozzle that cools down or keeps its alert open, pictures count while the printer refuses its status, and a Centauri Carbon 2 print whose name is late or missing stays one print.
+- A finish that moves a little at a time gives an alert once it moved 10 minutes in all.
+- Time in which Filamentry itself was off no longer counts as an outage of the printer or its camera.
+- Pausing the monitoring closes an open pause or temperature alert, without saying that the problem ended.
+- Saying how a print went handles its alerts. A note alone leaves the question open, also after merging two records of one print.
+- When nobody saw a print end, the app shows between which two moments it ended, and leaves its duration unknown.
+- An alert that became new again while you were looking at it stays new.
+- The share of a print that the camera checked ends at the last printer status when nobody saw the print end.
+- Centauri Carbon 2: a status without the print's name no longer cuts a print in two or joins two prints, and a print that waited for its name has no duration.
+- The history stores a finished sentence for every change, with links to what it is about, and says whether the change can still be undone. It reads the same after something is renamed.
+- The 3D viewer shows the colours of the filament, and says "Can't compare" for sizes when the unit of a file is unknown.
+- When something you are editing was deleted on another device, a dialog says so and shows what you typed, so you can still copy it.
+- Accepting a suggested tag that the model already has, also in another spelling, adds nothing, says so and no longer counts as rejecting it.
+- Changing a suggested tag to one that the model already has adds nothing and closes the suggestion, instead of refusing it.
+- Accepting all estimates is one entry in the history, with the prints that were saved and their grams.
+- The dialog for a deleted item has one button, "Close", when nothing you typed can be shown.
+- The time between two looks of the camera detection is always 30 seconds and no longer a setting.
+- An alert can't be closed as an action of its own any more: it closes by itself or with "Looks fine".
+- When the answer to a first setup or a new password gets lost, the API can look up whether it was saved, also before anybody is signed in. The API now tells a first password from one after a reset, and where to find the code.
+- A new password says how many other devices it signed out, and the history counts wrong passwords in one entry per series.
+- With `FILAMENTRY_HTTPS_ADDRESS` set, the server tells a page opened over http where the app can be opened safely.
+- The setup code is in the server log as soon as Filamentry starts for the first time, and the server itself no longer gets a warning about an unprotected sign-in.
+- Sign-in and setup keep the focus in their first field, with no "Fill in the setup code" before anything is typed and no spell check on the code. A slow start says that it is loading.
+- After a password reset the first "Sign in" goes to setup, and signing out yourself leads to the plain sign-in address.
+- "Sign in again" comes with the app's first page, so it also opens when no more files of the app can be loaded.
+- The setup guide has no stray spaces, and names of settings break between words.
+- A name that shows nothing is refused, and so is a plate that would use 0 g of filament.
+- When reading a file fails and a later try works, the file is where it would have been without the failure: in its version, or with the model when it holds several parts.
+- A note or a typed duration leaves the alert of a failed print new, a demo alert closes by the clock of the demo, and muting until a print ends is refused when that end can't be known.
+- When Filamentry was off during a printer outage, that time is left out of the outage's duration and named.
+- Files that were taken in before the watched folder stopped looking are still reported, once.
+- On a phone, one-line fields have large enough text to type in without the page zooming, and switches, tags and the filter cross are easier to tap.
+- Signing out also removes messages on screen and the hidden text for screen readers.
+- A printer that you remove from the settings no longer leaves its alerts and its running print open. The end of a print that was seen is kept, and only the worker gets the printer's address, access code and serial number.
+- The library API can browse, filter, sort and organise models, says which models fit the filament on hand ("Can't tell" when something isn't known), and can undo changes. A command loads a demo library with sample models and spools.

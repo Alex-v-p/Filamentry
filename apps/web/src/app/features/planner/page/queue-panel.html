@@ -1,0 +1,312 @@
+<app-result-receipt />
+@if (forecast.problem()) {
+  <div class="row wrap g8 mb-4" role="status">
+    <p>Couldn’t refresh the queue.</p>
+    <button appButton (click)="forecast.reload()">Try again</button>
+  </div>
+} @else if (forecast.data(); as queue) {
+  @if (queue.rows.length) {
+    <section class="panel col g12 mb-6 p-4" aria-label="Queue" [appSubmitFeedback]="feedback">
+      <div class="col g4">
+        <p class="b">{{ queue.ready }} ready · {{ queue.waiting }} waiting</p>
+        @if (summary()) {
+          <p class="s m">{{ summary() }}</p>
+        }
+      </div>
+
+      <fieldset class="col g8 min-w-0" [disabled]="feedback.busy()">
+        @if (current(); as card) {
+          <div class="col g8">
+            <h2 class="t2">
+              @if (card.row.state === 'running') {
+                Printing
+                @if (card.row.starts_at) {
+                  since {{ formatWhen(card.row.starts_at) }}
+                }
+              } @else if (card.row.state === 'waiting') {
+                Waiting
+              } @else {
+                Next
+              }
+              · {{ card.title }}
+              <app-demo-mark [demo]="card.demo" />
+            </h2>
+
+            @if (card.row.state === 'waiting') {
+              <p>{{ card.row.reasons.join(' ') }}</p>
+            }
+
+            <p>
+              {{ card.spools.join(', ') || 'Spool unknown' }} ·
+              @if (card.snapshot?.displayed; as displayed) {
+                {{ displayed.grams == null ? 'Grams unknown' : '≈' + displayed.grams + ' g' }}
+              } @else if (card.row.estimate_g !== null) {
+                ≈{{ card.row.estimate_g }} g
+              } @else {
+                Grams unknown
+              }
+              ·
+              {{
+                card.row.duration_s === null
+                  ? 'Time unknown'
+                  : '≈' + formatDuration(card.row.duration_s)
+              }}
+              @if (card.row.state === 'ready' && card.row.starts_at) {
+                · ≈{{ formatWhen(card.row.starts_at) }}
+              }
+              @if (card.row.reserved_g !== null) {
+                · {{ card.row.reserved_g }} g held
+              }
+            </p>
+
+            <p class="s">Done records {{ doneText() }}.</p>
+
+            @if (card.row.reasons.includes('Waiting for this copy to be saved.')) {
+              <button appButton (click)="forecast.reload()">Refresh queue</button>
+            } @else if (
+              !card.attempt &&
+              (card.row.state === 'running' || card.row.reasons.includes('Result still open.'))
+            ) {
+              <p>Couldn’t find this print. Refresh the queue before recording its result.</p>
+              <button appButton (click)="forecast.reload()">Refresh queue</button>
+            } @else if (!card.plateId && !card.attempt) {
+              <p>
+                This copy has no linked plate.
+                <a class="link" routerLink="/projects">Open project</a>
+              </p>
+            } @else {
+              <div class="row wrap g8">
+                @if (
+                  !card.attempt &&
+                  card.row.state !== 'running' &&
+                  !card.row.reasons.includes('Result still open.')
+                ) {
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="choose(card, 'started', $any($event.currentTarget))"
+                  >
+                    Started
+                  </button>
+                }
+
+                <button
+                  appButton
+                  class="min-h-11"
+                  kind="primary"
+                  (click)="choose(card, 'good', $any($event.currentTarget))"
+                >
+                  Done
+                </button>
+                <button
+                  appButton
+                  class="min-h-11"
+                  (click)="choose(card, 'failed', $any($event.currentTarget))"
+                >
+                  Failed
+                </button>
+                <button
+                  appButton
+                  class="min-h-11"
+                  (click)="choose(card, 'change', $any($event.currentTarget))"
+                >
+                  Change print
+                </button>
+                @if (card.row.state !== 'running' && card.row.run_id && !card.attempt) {
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))"
+                  >
+                    Choose spool
+                  </button>
+                  @if (card.row.duration_s === null || card.row.estimate_g === null) {
+                    <button
+                      appButton
+                      class="min-h-11"
+                      (click)="enter(card, $any($event.currentTarget))"
+                    >
+                      Enter estimate
+                    </button>
+                  }
+                }
+              </div>
+            }
+          </div>
+        }
+
+        @if (feedback.busy()) {
+          <p role="status">Saving result…</p>
+        }
+        @for (card of alsoPrinting(); track card.row.run_id) {
+          <article class="panel col g8 p-3">
+            <h2 class="b">
+              {{ card.row.state === 'running' ? 'Printing' : 'Next plate' }} · {{ card.title }} ·
+              Copy {{ card.row.copy_number }}
+            </h2>
+            <p>
+              {{ card.pieces ?? 'Unknown' }} pieces ·
+              {{ card.spools.join(', ') || 'Spool unknown' }} ·
+              {{ card.row.estimate_g == null ? 'Grams unknown' : '≈' + card.row.estimate_g + ' g' }}
+              ·
+              {{
+                card.row.duration_s == null ? 'Time unknown' : formatDuration(card.row.duration_s)
+              }}
+            </p>
+            @if (card.attempt || (card.row.state === 'ready' && card.plateId)) {
+              <div class="row wrap g8">
+                @if (!card.attempt) {
+                  <button appButton (click)="choose(card, 'started', $any($event.currentTarget))">
+                    Started
+                  </button>
+                }
+                <button appButton (click)="choose(card, 'good', $any($event.currentTarget))">
+                  Done
+                </button>
+                <button appButton (click)="choose(card, 'failed', $any($event.currentTarget))">
+                  Failed
+                </button>
+                <button appButton (click)="choose(card, 'change', $any($event.currentTarget))">
+                  Change print
+                </button>
+              </div>
+            }
+          </article>
+        }
+      </fieldset>
+      @if (item(); as wish) {
+        <app-queue-actions [entry]="wish" placement="edit" (changed)="forecast.reload()" />
+      }
+      <app-submit-summary [feedback]="feedback" />
+
+      @for (plate of check.data()?.plates; track plate.plate.run_id) {
+        @if (plate.can_answer) {
+          @for (part of plate.parts; track part.part_id) {
+            @if (!part.answer || part.answer === 'not_sure') {
+              <div class="col g8">
+                <p>{{ plateName(plate.plate) }} · {{ part.name ?? 'Part' }}</p>
+                <div class="row wrap g8">
+                  <button
+                    appButton
+                    class="min-h-11"
+                    [saving]="saving()"
+                    (click)="fit(plate, part.part_id, 'fits')"
+                  >
+                    Fits
+                  </button>
+                  <button
+                    appButton
+                    class="min-h-11"
+                    [saving]="saving()"
+                    (click)="fit(plate, part.part_id, 'does_not_fit')"
+                  >
+                    Doesn’t fit
+                  </button>
+                  <a
+                    class="btn min-h-11"
+                    [routerLink]="links.fitCheck"
+                    [queryParams]="{ plate: plate.plate.plate_id }"
+                  >
+                    More
+                  </a>
+                </div>
+              </div>
+            }
+          }
+        }
+      }
+
+      @if (savedFit(); as plateId) {
+        <a
+          class="btn min-h-11 self-start"
+          [routerLink]="links.fitCheck"
+          [queryParams]="{ plate: plateId }"
+        >
+          Change fit answer
+        </a>
+      }
+
+      @if (others().length) {
+        <details>
+          <summary class="min-h-11 cursor-pointer py-3">
+            More plates ({{ others().length }})
+          </summary>
+
+          @for (
+            card of others();
+            track card.row.run_id ?? card.row.missing_part_id ?? card.row.item_id
+          ) {
+            <div class="col g8 border-t border-line py-3">
+              <b>{{ card.title }} <app-demo-mark [demo]="card.demo" /></b>
+              <p>{{ card.row.reasons.join(' ') || 'Ready' }}</p>
+              <p class="s m">
+                {{
+                  card.row.estimate_g === null ? 'Grams unknown' : '≈' + card.row.estimate_g + ' g'
+                }}
+                ·
+                {{
+                  card.row.duration_s === null
+                    ? 'Time unknown'
+                    : '≈' + formatDuration(card.row.duration_s)
+                }}
+                @if (card.row.reserved_g !== null) {
+                  · {{ card.row.reserved_g }} g held
+                }
+              </p>
+              @if (
+                card.row.run_id &&
+                card.plateId &&
+                !card.row.reasons.includes('Waiting for this copy to be saved.')
+              ) {
+                <div class="row wrap g8">
+                  @if (!card.attempt && !card.row.reasons.includes('Result still open.')) {
+                    <button
+                      appButton
+                      class="min-h-11"
+                      (click)="choose(card, 'started', $any($event.currentTarget))"
+                    >
+                      Started
+                    </button>
+                  }
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="choose(card, 'change', $any($event.currentTarget))"
+                  >
+                    More
+                  </button>
+                  <button
+                    appButton
+                    class="min-h-11"
+                    (click)="plateMenus.chooseRun(card.row.run_id, $any($event.currentTarget))"
+                  >
+                    Choose spool
+                  </button>
+                  @if (card.row.duration_s === null || card.row.estimate_g === null) {
+                    <button
+                      appButton
+                      class="min-h-11"
+                      (click)="enter(card, $any($event.currentTarget))"
+                    >
+                      Enter estimate
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </details>
+      }
+
+      @if (plan.data()?.page.state === 'plan') {
+        <button
+          appButton
+          class="min-h-11 self-start"
+          (click)="menu.remove($any($event.currentTarget))"
+        >
+          Remove schedule
+        </button>
+      }
+    </section>
+  }
+}

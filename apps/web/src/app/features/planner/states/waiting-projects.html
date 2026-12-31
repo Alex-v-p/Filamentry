@@ -1,0 +1,36 @@
+<section class="col g12 max-w-[620px]">
+  <h2 class="t2">{{ heading() }}</h2>
+
+  <p>{{ names() }}.{{ nothingReserved() ? ' Nothing is reserved.' : '' }}</p>
+
+  @if (proposalId(); as id) {
+    <p class="row wrap g8">
+      <b>A new plan is ready</b>
+
+      <a class="btn sm" [routerLink]="proposalLink(id)">See it</a>
+    </p>
+  }
+
+  <div class="row wrap g8">
+    <button
+      appButton
+      kind="primary"
+      [unavailable]="offline()"
+      [reasonId]="offline() ? offlineReason : null"
+      (click)="!offline() && planAsked.emit()"
+    >
+      See the new plan
+    </button>
+
+    <a class="btn" [routerLink]="addLink">Choose models</a>
+    <a class="btn" [routerLink]="editLink">What to print</a>
+  </div>
+</section>
+
+<app-project-list
+  [items]="items()"
+  [total]="total()"
+  [busy]="busy()"
+  [failed]="failed()"
+  (moreAsked)="moreAsked.emit()"
+/>

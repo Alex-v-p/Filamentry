@@ -1,0 +1,137 @@
+@if (isFloating()) {
+  @if (isPhone()) {
+    <div
+      class="fixed inset-x-0 top-0 z-20 flex items-center gap-2 border-b border-line bg-surface px-4 pt-[max(8px,env(safe-area-inset-top))] pb-2"
+    >
+      <button
+        type="button"
+        class="btn icon quiet -ml-3 flex-none"
+        aria-label="Stop selecting"
+        (click)="stop()"
+      >
+        <app-icon name="x" />
+      </button>
+
+      <h1 class="t2 grow" role="status">{{ selection().count() }} selected</h1>
+
+      <ng-container [ngTemplateOutlet]="start" />
+    </div>
+
+    <div
+      #region
+      tabindex="-1"
+      class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface px-1 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))]"
+      role="region"
+      [attr.aria-label]="label()"
+    >
+      @if (shownReason(); as text) {
+        <p class="s m px-3 pb-1 text-center" [class.sr]="!isEmpty()" [id]="reasonId">
+          {{ text }}
+        </p>
+      }
+
+      <div
+        #actionsRow
+        class="grid auto-cols-fr grid-flow-col [&>.btn]:h-auto [&>.btn]:min-h-13 [&>.btn]:flex-col [&>.btn]:gap-1 [&>.btn]:border-0 [&>.btn]:bg-transparent [&>.btn]:px-0 [&>.btn]:py-1 [&>.btn]:text-[13px] [&>.btn]:font-medium"
+      >
+        <ng-container [ngTemplateOutlet]="actionButtons" />
+      </div>
+    </div>
+  } @else {
+    <div
+      #region
+      tabindex="-1"
+      class="fixed bottom-7 left-1/2 z-20 flex w-max max-w-[calc(100%-48px)] -translate-x-1/2 flex-wrap items-center gap-x-3 rounded-l border border-line bg-surface py-2 pr-2 pl-5 shadow-[var(--pop)]"
+      role="region"
+      [attr.aria-label]="label()"
+    >
+      <div class="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+        <b class="mr-2" role="status">{{ selection().count() }} selected</b>
+
+        <ng-container [ngTemplateOutlet]="start" />
+
+        <span class="mx-1.5 h-7 w-px bg-line min-[900px]:max-[1099px]:mx-1"></span>
+
+        <div #actionsRow class="flex items-center gap-1 min-[900px]:max-[1099px]:[&>.btn]:px-2">
+          <ng-container [ngTemplateOutlet]="actionButtons" />
+        </div>
+
+        <span class="mx-1.5 h-7 w-px bg-line min-[900px]:max-[1099px]:mx-1"></span>
+
+        <button
+          type="button"
+          class="btn sm icon quiet flex-none"
+          aria-label="Stop selecting"
+          (click)="stop()"
+        >
+          <app-icon name="x" />
+        </button>
+      </div>
+
+      @if (shownReason(); as text) {
+        <p class="s m" [id]="reasonId">{{ text }}</p>
+      }
+    </div>
+  }
+} @else {
+  <div
+    class="flex flex-col items-start gap-1.5"
+    [class]="
+      isPhone() && docked()
+        ? 'fixed inset-x-4 bottom-[calc(80px+env(safe-area-inset-bottom))] z-10'
+        : ''
+    "
+  >
+    @if (isEmpty() && isPhone()) {
+      <p class="s m rounded-s bg-ground px-2" [id]="reasonId">Select something first</p>
+    }
+
+    <div
+      #region
+      tabindex="-1"
+      class="row g12 min-h-13 flex-wrap self-stretch rounded-m bg-ink py-2 pr-2 pl-4 text-ground"
+      role="region"
+      [attr.aria-label]="label()"
+    >
+      <span class="b grow" role="status">{{ selection().count() }} selected</span>
+
+      @if (isPhone()) {
+        <button
+          #trigger
+          type="button"
+          class="btn text-ink"
+          [attr.aria-disabled]="isEmpty() || null"
+          [attr.aria-describedby]="isEmpty() ? reasonId : null"
+          (click)="openActions(trigger)"
+        >
+          Actions
+        </button>
+      } @else {
+        <div #actionsRow class="row g12 wrap text-ink">
+          <ng-container [ngTemplateOutlet]="actionButtons" />
+        </div>
+      }
+
+      <button
+        type="button"
+        class="grid size-9 flex-none place-items-center rounded-s border-0 bg-transparent max-md:size-11"
+        aria-label="Clear selection"
+        (click)="stop()"
+      >
+        <app-icon name="x" />
+      </button>
+    </div>
+
+    @if (isEmpty() && !isPhone()) {
+      <p class="s m" [id]="reasonId">Select something first</p>
+    }
+  </div>
+}
+
+<ng-template #start>
+  <ng-content select="[selectionStart]" />
+</ng-template>
+
+<ng-template #actionButtons>
+  <ng-content />
+</ng-template>

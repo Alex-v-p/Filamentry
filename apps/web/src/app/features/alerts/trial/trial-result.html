@@ -1,0 +1,237 @@
+<div class="col g8">
+  <div class="row wrap g8">
+    <h1 class="t1" tabindex="-1">
+      {{ words().example ? 'Example trial' : 'Detection trial result' }}
+    </h1>
+
+    @if (words().example) {
+      <app-sample-mark />
+    }
+  </div>
+
+  @if (words().model; as model) {
+    <p class="s m wrap-anywhere">{{ model }}</p>
+  }
+
+  @if (words().caution; as caution) {
+    <div class="note warn col g8">
+      <p>{{ caution }}</p>
+
+      @if (links.detection; as detection) {
+        <a class="link self-start" [routerLink]="detection" [fragment]="saveRow">
+          Save pictures of my next print for a trial
+        </a>
+      }
+    </div>
+  }
+</div>
+
+@if (trial().current_run) {
+  <app-trial-run
+    [trial]="trial()"
+    [saving]="data.saving()"
+    (action)="data.run(trial(), $event)"
+    (leave)="leave()"
+  />
+} @else if (trial().result?.model_changed_since) {
+  <p class="note warn">
+    The model changed after your trial. Run it again to know how good this one is.
+  </p>
+}
+
+@if (trial().counts.added_since_result) {
+  <p class="note">{{ pictures(trial().counts.added_since_result) }} added since this result</p>
+}
+
+@if (trial().result; as result) {
+  <section class="col g12" aria-labelledby="trial-compare">
+    <h2 class="t2" id="trial-compare">Compare sensitivities</h2>
+
+    <p class="m">{{ countedWith(result.persistence_s) }}</p>
+
+    <app-segmented-field
+      compact
+      label="Sensitivity"
+      hideLabel
+      [choices]="choices"
+      [value]="level()"
+      (valueChange)="chooseLevel($event)"
+    />
+
+    <div class="grid gap-3 md:grid-cols-3">
+      @for (figure of result.figures; track figure.sensitivity) {
+        <section
+          class="panel col g8 p-4"
+          [class.ring-2]="figure.sensitivity === level()"
+          [class.ring-ink]="figure.sensitivity === level()"
+        >
+          <h3 class="t3">{{ levels[figure.sensitivity] }}</h3>
+
+          <dl class="col g8">
+            <div>
+              <dt class="s m">Failures found</dt>
+              <dd class="b">{{ found(figure.failures_found, figure.failures) }}</dd>
+            </div>
+
+            <div>
+              <dt class="s m">False alarms</dt>
+              <dd class="b">{{ alarms(figure) }}</dd>
+            </div>
+
+            <div>
+              <dt class="s m">Usual delay</dt>
+              <dd>
+                {{
+                  figure.usual_delay_s === null
+                    ? !figure.failures_found
+                      ? 'None found'
+                      : 'Unknown'
+                    : duration(figure.usual_delay_s)
+                }}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      }
+    </div>
+  </section>
+
+  <div class="row wrap g8">
+    @if (!words().own) {
+      <button
+        appButton
+        kind="primary"
+        [unavailable]="!!changeBlock() || data.saving()"
+        reasonId="trial-result-change"
+        (click)="newTrial()"
+      >
+        Try it with my pictures
+      </button>
+    }
+
+    <button
+      appButton
+      [kind]="words().own ? 'primary' : 'normal'"
+      [saving]="data.saving()"
+      [unavailable]="!!applyBlock()"
+      reasonId="trial-apply-reason"
+      (click)="apply(true)"
+    >
+      {{ detectionSwitch()?.is_on ? 'Use' : 'Turn on with' }} {{ levels[level()] }}
+    </button>
+
+    @if (detectionSwitch()?.is_on) {
+      <button appButton [unavailable]="data.saving()" (click)="apply(false)">
+        Turn detection off
+      </button>
+    } @else if (links.detection; as detection) {
+      @if (detectionSwitch()) {
+        <a class="btn" [routerLink]="detection">Keep alerts off</a>
+      }
+    }
+  </div>
+
+  @if (applyBlock(); as block) {
+    <p class="s m" id="trial-apply-reason">{{ block }}</p>
+  }
+
+  <div class="grid gap-4 lg:grid-cols-2">
+    @if (figures(); as selected) {
+      <section class="panel col g12 p-4" aria-labelledby="trial-found">
+        <h2 class="t3" id="trial-found">Found by kind</h2>
+
+        <p>
+          {{ found(selected.failures_found, selected.failures) }}
+          @if (selected.failures) {
+            {{ words().where }}
+          }
+        </p>
+
+        @if (selected.problem_pictures) {
+          <p>
+            {{ pictures(selected.problem_pictures) }} with a failure.
+            @if (selected.not_recognised !== null) {
+              {{ selected.not_recognised }} not recognised.
+            }
+          </p>
+        }
+
+        @if (selected.failures_not_checked) {
+          <p>
+            {{ selected.failures_not_checked }}
+            {{ selected.failures_not_checked === 1 ? 'of them wasn’t' : 'of them weren’t' }}
+            checked at all.
+          </p>
+        }
+
+        <dl class="col g4">
+          @for (kind of selected.by_kind; track kind.kind) {
+            <div class="row sp wrap g8">
+              <dt>{{ labels[kind.kind] }}</dt>
+              <dd>{{ found(kind.found, kind.failures) }}</dd>
+            </div>
+          }
+        </dl>
+
+        <a class="btn self-start" [routerLink]="wrongLink" [queryParams]="{ sensitivity: level() }">
+          What it got wrong
+        </a>
+      </section>
+    }
+
+    <app-trial-counts [trial]="trial()" [sensitivity]="level()" />
+  </div>
+}
+
+<section class="col g8" aria-label="Manage trial">
+  <div class="row wrap g8">
+    @if (!trial().current_run) {
+      <button
+        appButton
+        [unavailable]="!!runBlock()"
+        [saving]="data.saving()"
+        reasonId="trial-result-run"
+        (click)="runAgain()"
+      >
+        {{ words().example ? 'Run it with your model' : 'Run again' }}
+      </button>
+    }
+
+    @if (words().own) {
+      <button
+        appButton
+        [unavailable]="!!changeBlock() || data.saving()"
+        reasonId="trial-result-change"
+        (click)="addPictures()"
+      >
+        Add pictures
+      </button>
+
+      <button
+        appButton
+        [unavailable]="!!changeBlock() || data.saving()"
+        reasonId="trial-result-change"
+        (click)="newTrial()"
+      >
+        Start a new trial
+      </button>
+    }
+
+    <button
+      appButton
+      [unavailable]="!!changeBlock() || data.saving()"
+      reasonId="trial-result-change"
+      (click)="data.deleteTrial(trial())"
+    >
+      Delete trial
+    </button>
+  </div>
+
+  @if (!trial().current_run && runBlock(); as block) {
+    <p class="s m" id="trial-result-run">{{ block }}</p>
+  }
+
+  @if (changeBlock(); as block) {
+    <p class="s m" id="trial-result-change">{{ block }}</p>
+  }
+</section>

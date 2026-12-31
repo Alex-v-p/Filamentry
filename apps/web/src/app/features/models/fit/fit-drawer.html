@@ -1,0 +1,127 @@
+<app-surface-frame [unsaved]="unsaved()">
+  @if (shownRevision() || isGone()) {
+    <form class="col g16" #editor="appEditForm" [appEditForm]="form">
+      <p class="m">Revision {{ shownRevision()?.label }}</p>
+
+      <app-segmented-field
+        appSubmitField="verdict"
+        label="Result"
+        [choices]="verdicts"
+        [formField]="form.fields.verdict"
+      />
+
+      @if (form.values().verdict === 'poor_fit') {
+        <fieldset class="col g8">
+          <legend class="lab">What was wrong?</legend>
+
+          <app-checkbox-field label="Too tight" [formField]="form.fields.tooTight" />
+          <app-checkbox-field label="Too loose" [formField]="form.fields.tooLoose" />
+          <app-checkbox-field label="Something else" [formField]="form.fields.somethingElse" />
+        </fieldset>
+      }
+
+      @if (form.values().verdict === 'fit_confirmed' || form.values().verdict === 'poor_fit') {
+        <app-radio-field
+          label="Which print did you try?"
+          [choices]="printChoices()"
+          [formField]="form.fields.printId"
+          (valueChange)="followPrint($event)"
+        />
+
+        <app-date-field
+          appSubmitField="date"
+          label="Tried on"
+          [latest]="today().day"
+          [formField]="form.fields.date"
+        />
+
+        <app-text-area-field
+          appSubmitField="note"
+          label="Note"
+          optional
+          [formField]="form.fields.note"
+        />
+
+        <fieldset class="col g8">
+          <legend class="lab">Measured size, if you want</legend>
+
+          @for (side of sides; track side.key) {
+            <app-text-field
+              [appSubmitField]="side.key"
+              inputmode="decimal"
+              [label]="side.label"
+              [formField]="form.fields[side.key]"
+            />
+          }
+
+          @if (doubt(); as doubt) {
+            @if (doubt.kind === 'convert') {
+              <p class="s">
+                These look like {{ doubt.factor === 10 ? 'centimetres' : 'inches' }}.
+                <button type="button" class="link" (click)="convert(doubt.factor)">
+                  Convert to mm
+                </button>
+              </p>
+            } @else {
+              <p class="s">Was the print scaled?</p>
+            }
+          }
+        </fieldset>
+      }
+
+      @if (form.values().verdict === 'fit_confirmed') {
+        <app-checkbox-field
+          [label]="'Use revision ' + shownRevision()?.label + ' from now on'"
+          [formField]="form.fields.useNow"
+        />
+      }
+
+      @if (form.question()) {
+        <app-conflict-values [form]="form" />
+      } @else {
+        <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
+      }
+
+      @if (isGone()) {
+        <app-record-gone
+          title="This revision was deleted on another device"
+          [typedText]="form.typedText()"
+          (closed)="closeWithoutSaving()"
+        />
+      }
+    </form>
+  } @else if (printsProblem()) {
+    <p class="m" role="alert">The prints of this model didn’t load.</p>
+
+    <button appButton small (click)="loadPrints()">Try again</button>
+  } @else {
+    <p class="s m" role="status">Loading</p>
+  }
+
+  @if (shownRevision() && !isGone() && form.question()) {
+    <app-conflict-choice surfaceMain [form]="form" what="The result" />
+  }
+
+  @if (shownRevision() && !isGone() && !form.question() && editor(); as controller) {
+    <app-submit-summary surfaceNote [feedback]="controller.submission" />
+  }
+
+  @if (shownRevision() && !isGone() && !form.question()) {
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+    </button>
+  }
+
+  @if (shownRevision() && !isGone() && !form.question()) {
+    <button
+      surfaceMain
+      appButton
+      kind="primary"
+      busyText="Saving"
+      [saving]="form.saving()"
+      (click)="editor()!.save()"
+    >
+      Save result
+    </button>
+  }
+</app-surface-frame>

@@ -1,0 +1,100 @@
+<div class="flex items-start gap-16">
+  @if (!viewport.isPhone()) {
+    <app-storage-nav />
+  }
+
+  <div class="w-full max-w-200 min-w-0">
+    @if (!viewport.isPhone()) {
+      <h1 class="t1 mb-8" data-page-title>Storage and backup</h1>
+    }
+
+    <div class="col g48">
+      <app-load-state
+        [resource]="storage"
+        failedTitle="Storage didn’t load"
+        safeText="The app can’t reach its database. Your files are safe."
+        what="Loading storage and backup"
+      >
+        <ng-template appLoadSkeleton>
+          <app-skeleton-rows />
+
+          <span class="skel block h-20 rounded-m" aria-hidden="true"></span>
+        </ng-template>
+
+        <ng-template appLoadContent let-data>
+          <div class="col g48">
+            @if (!data.disk.can_reach_files) {
+              <app-note
+                kind="bad"
+                icon="nolink"
+                [heading]="filesLostHeading(data.disk)"
+                body="Nothing was deleted. Names, filament, plans and weighing still work. Downloads, 3D views and adding files are off until the disk is back."
+              >
+                <button
+                  noteAction
+                  appButton
+                  small
+                  [busy]="isChecking()"
+                  busyText="Checking"
+                  (click)="checkFeedback.submit()"
+                >
+                  Check now
+                </button>
+              </app-note>
+              <app-submit-summary [feedback]="checkFeedback" />
+            }
+
+            @if (lowSpaceHeading(data.disk); as heading) {
+              <app-note
+                kind="warn"
+                [heading]="heading"
+                body="Below 1 GB Filamentry stops making previews, so your files and history stay safe."
+              >
+                <button
+                  noteAction
+                  appButton
+                  small
+                  [busy]="clearing() === 'cache'"
+                  busyText="Clearing"
+                  (click)="clearFeedback.cache.submit()"
+                >
+                  Clear cache
+                </button>
+              </app-note>
+              <app-submit-summary [feedback]="clearFeedback.cache" />
+            }
+
+            <app-space-section
+              [storage]="data"
+              [nowMs]="now()"
+              [clearing]="clearing()"
+              [feedback]="clearFeedback"
+              [hasDemoData]="hasDemoData()"
+            />
+
+            <app-backup-section [backups]="data.backups" [nowMs]="now()" />
+          </div>
+        </ng-template>
+      </app-load-state>
+
+      <app-load-state
+        variant="part"
+        [resource]="health"
+        failedTitle="System health didn’t load"
+        safeText="Your files are safe."
+        what="Loading system health"
+      >
+        <ng-template appLoadContent let-data>
+          <app-health-section
+            [health]="data"
+            [folderCount]="folders.refreshFailed() ? undefined : folders.data()?.length"
+            [source]="printer.data()?.printer_source"
+            [ai]="ai.data()"
+            [isChecking]="isChecking()"
+            [feedback]="checkFeedback"
+          />
+        </ng-template>
+      </app-load-state>
+    </div>
+  </div>
+</div>

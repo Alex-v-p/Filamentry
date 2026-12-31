@@ -1,0 +1,73 @@
+<div class="row sp wrap g16 mb-6">
+  <div class="col g4">
+    @if (!viewport.isPhone()) {
+      <h1 class="t1" data-page-title>Projects</h1>
+    }
+
+    <p class="s m">
+      Everything you planned or built. The planner mixes the open ones into one plan.
+    </p>
+  </div>
+
+  <div class="row wrap g8">
+    <a class="btn min-h-11" [routerLink]="addLink">Choose models</a>
+    <a class="btn min-h-11" [routerLink]="queueLink">View queue</a>
+    <a class="btn min-h-11" [routerLink]="planLink">Open plan</a>
+  </div>
+</div>
+
+<div class="row g8 wrap mb-5" role="group" aria-label="Which projects">
+  @for (chip of chips; track chip.show) {
+    <button appChip [on]="store.show() === chip.show" (click)="choose(chip.show)">
+      {{ chip.text }} {{ store.list.data()?.totals?.[chip.show] }}
+    </button>
+  }
+</div>
+
+<app-load-state
+  [resource]="store.list"
+  failedTitle="Your projects didn’t load"
+  safeText="Nothing is lost."
+  what="Loading the projects"
+  (loaded)="store.filters.rowsLoaded()"
+  (stepFailed)="stepFailed()"
+>
+  <ng-template appLoadSkeleton>
+    <app-skeleton-rows />
+  </ng-template>
+
+  <ng-template appLoadEmpty>
+    @if (store.list.data(); as list) {
+      @if (list.show === 'finished') {
+        <app-empty-state
+          heading="No finished projects yet"
+          text="A project comes here when all its pieces are ready, or when you stop it."
+        >
+          <button appButton small (click)="choose('open')">Show open projects</button>
+        </app-empty-state>
+      } @else if (list.totals.finished > 0) {
+        <app-empty-state
+          heading="Nothing left to print"
+          [text]="finishedText(list.totals.finished)"
+        >
+          <button appButton small (click)="choose('finished')">Show finished</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state
+          heading="No projects yet"
+          text="Pick a model from your library and say how many you want. Filamentry works out when to print it."
+        />
+      }
+    }
+  </ng-template>
+
+  <ng-template appLoadContent let-list>
+    <app-project-list
+      [items]="list.items"
+      [total]="list.total"
+      [busy]="store.list.busy() && store.list.outdated()"
+      [failed]="moreFailed()"
+      (moreAsked)="store.showMore()"
+    />
+  </ng-template>
+</app-load-state>

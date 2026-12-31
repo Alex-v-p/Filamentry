@@ -1,0 +1,155 @@
+<div class="col g4">
+  <h1 class="t1" data-page-title>Save a link</h1>
+
+  <p class="s m">
+    Keep a model you found on a website. Filamentry only remembers the address and never opens it.
+  </p>
+</div>
+
+<div class="col g12" [appSubmitFeedback]="feedback">
+  <form id="save-model-link" (submit)="save('save', $event)">
+    <label class="field" appSubmitField="source_url">
+      <span class="lab">Web address</span>
+
+      <span class="input">
+        <input
+          type="text"
+          inputmode="url"
+          autocomplete="off"
+          placeholder="https://"
+          [readOnly]="feedback.busy() || !!waiting()"
+          [value]="values().link"
+          (input)="type('link', $event)"
+        />
+      </span>
+    </label>
+  </form>
+
+  @if (title()) {
+    <p class="s m">{{ title() }}</p>
+  }
+
+  @if (known(); as match) {
+    <app-note [heading]="'Already saved as ' + match.model_name">
+      <a noteAction class="btn min-h-11" [routerLink]="['/models', match.model_id]">Open</a>
+      <button noteAction type="button" class="btn min-h-11" (click)="save('separate')">
+        Save another copy
+      </button>
+    </app-note>
+  }
+
+  <details>
+    <summary class="link flex min-h-11 items-center">Add details</summary>
+
+    <fieldset class="col g12 min-w-0" [disabled]="feedback.busy() || !!waiting()">
+      <label class="field" appSubmitField="name">
+        <span class="lab">Name</span>
+
+        <span class="input">
+          <input
+            type="text"
+            maxlength="120"
+            [value]="values().name"
+            [placeholder]="title()"
+            (input)="type('name', $event)"
+          />
+        </span>
+      </label>
+
+      <label class="field" appSubmitField="creator">
+        <span class="lab">Maker</span>
+
+        <span class="input">
+          <input
+            type="text"
+            maxlength="120"
+            [value]="values().creator"
+            (input)="type('creator', $event)"
+          />
+        </span>
+      </label>
+
+      <label class="field" appSubmitField="licence">
+        <span class="lab">Licence</span>
+
+        <span class="input">
+          <select (change)="type('licence', $event)">
+            <option value="" [selected]="!values().licence">Not known</option>
+
+            @for (licence of licences; track licence) {
+              <option [value]="licence" [selected]="values().licence === licence">
+                {{ licence }}
+              </option>
+            }
+
+            <option [value]="other" [selected]="values().licence === other">Something else</option>
+          </select>
+        </span>
+      </label>
+
+      @if (values().licence === other) {
+        <label class="field" appSubmitField="otherLicence">
+          <span class="lab">Which licence?</span>
+
+          <span class="input">
+            <input
+              type="text"
+              maxlength="120"
+              [value]="values().otherLicence"
+              (input)="type('otherLicence', $event)"
+            />
+          </span>
+        </label>
+      }
+
+      <label class="field" appSubmitField="collections">
+        <span class="lab">Collection</span>
+
+        <span class="input">
+          <input
+            type="text"
+            maxlength="60"
+            [value]="values().collection"
+            (input)="type('collection', $event)"
+          />
+        </span>
+      </label>
+
+      <app-tag-picker
+        appSubmitField="tags"
+        submitTarget="input"
+        [tags]="tags()"
+        [suggested]="[]"
+        (changed)="tags.set($event)"
+      />
+
+      <label class="field" appSubmitField="notes">
+        <span class="lab">Note</span>
+
+        <span class="input">
+          <textarea
+            rows="3"
+            maxlength="4000"
+            [value]="values().notes"
+            (input)="type('notes', $event)"
+          ></textarea>
+        </span>
+      </label>
+
+      <button type="button" class="btn min-h-11 self-start" (click)="save('another')">
+        Save and add another
+      </button>
+    </fieldset>
+  </details>
+
+  <app-submit-summary [feedback]="feedback" />
+
+  <div class="row wrap g8">
+    <a class="btn quiet min-h-11" routerLink="/add">Cancel</a>
+    @if (!known() && !waiting()) {
+      <button appButton kind="primary" type="submit" form="save-model-link" [saving]="isSaving()">
+        Save
+      </button>
+    }
+  </div>
+</div>

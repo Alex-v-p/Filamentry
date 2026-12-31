@@ -1,0 +1,278 @@
+@let view = description();
+@let hasModel = view.stage === 'model';
+
+<!-- Keeps its place in the page while the view fills the screen. -->
+<div [style.height.px]="height()">
+  <!-- Not a dialog until it fills the screen: see FullScreen. -->
+  <dialog
+    #frame
+    class="frame text-ink"
+    [class.bg-sunken]="view.stage !== 'words'"
+    [class.bg-hover]="view.stage === 'words'"
+    [attr.role]="fullScreen.isOpen() ? 'dialog' : 'group'"
+    [attr.aria-label]="source().title"
+    (cancel)="$event.preventDefault(); fullScreen.close()"
+  >
+    @if (view.stage === 'picture') {
+      @if (isPictureBroken()) {
+        <span class="absolute inset-0 grid place-items-center">
+          <app-icon name="file" [size]="26" />
+        </span>
+      } @else {
+        <img
+          class="absolute inset-0 size-full object-contain"
+          [src]="pictureUrl()"
+          [alt]="source().title"
+          (error)="isPictureBroken.set(true)"
+        />
+      }
+    }
+
+    @if (isReadable()) {
+      <!-- A new canvas after a lost context, because one canvas never gets a second context. -->
+      @for (number of [session.canvasNumber()]; track number) {
+        <!-- The focus ring is drawn inside: a ring around the canvas gets cut off. -->
+        <canvas
+          #canvas
+          class="absolute inset-0 block size-full rounded-[inherit] focus-visible:-outline-offset-[3px]"
+          role="application"
+          aria-roledescription="3D view"
+          [class.invisible]="!hasModel"
+          [tabIndex]="hasModel ? 0 : -1"
+          [attr.aria-label]="source().title"
+          [attr.aria-describedby]="keysId"
+          (keydown)="pressKey($event)"
+        ></canvas>
+      }
+
+      <p class="sr" [id]="keysId">
+        Arrow keys rotate, Shift with arrow keys moves, plus and minus zoom, 0 fits the model.
+      </p>
+    }
+
+    @if (hasModel) {
+      @if (!fullScreen.isOpen()) {
+        <!-- Here a finger or the wheel scrolls the page instead of the model. -->
+        <div class="edge left-0"></div>
+        <div class="edge right-0"></div>
+      }
+
+      @if (session.dimensionLines(); as lines) {
+        <div class="pointer-events-none absolute inset-0 overflow-hidden">
+          <svg class="size-full" aria-hidden="true">
+            @for (line of lines; track line.id) {
+              <path class="fill-none stroke-ink" stroke-width="1.5" [attr.d]="line.path" />
+            }
+          </svg>
+
+          @for (line of lines; track line.id) {
+            <span
+              class="b absolute top-0 left-0 rounded-s bg-surface px-1.5 py-0.5 whitespace-nowrap"
+              [style.transform]="labelPlace(line)"
+            >
+              {{ line.label }}
+            </span>
+          }
+        </div>
+      }
+    }
+
+    @if (view.words; as words) {
+      <div
+        class="s absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center"
+        [attr.role]="words.icon === 'busy' ? 'status' : null"
+      >
+        @if (words.icon === 'busy') {
+          <span class="spin" aria-hidden="true"></span>
+        } @else {
+          <app-icon [name]="words.icon" />
+        }
+
+        <p class="wrap-anywhere">{{ words.text }}</p>
+      </div>
+    }
+
+    @if (source().standing.kind === 'no_shape') {
+      <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <ng-content select="[emptyView]" />
+      </div>
+    }
+
+    <div class="pointer-events-none absolute top-3 left-3 flex flex-wrap gap-2">
+      @for (cell of view.cells; track cell.code) {
+        @if (cell.badge; as badge) {
+          <span class="tag bg-surface">
+            <app-icon [name]="badge.icon" [size]="16" />
+            {{ badge.text }}
+          </span>
+        }
+      }
+    </div>
+
+    @if (hasModel && isListOpen()) {
+      <app-shapes-list
+        class="absolute top-3 right-3 max-h-[calc(100%-96px)] w-[220px]"
+        [class.top-16]="fullScreen.isOpen()"
+        [shapes]="shapes()"
+        (toggled)="showShape($event.id, $event.isShown)"
+      />
+    }
+
+    @if (fullScreen.isOpen()) {
+      <button
+        appButton
+        icon
+        class="absolute top-2 right-2"
+        aria-label="Close full screen"
+        (click)="fullScreen.close()"
+      >
+        <app-icon name="x" />
+      </button>
+    }
+
+    @if (view.progress; as progress) {
+      <div class="panel row absolute inset-x-3 bottom-3 px-3 py-2.5">
+        <div class="col grow g6">
+          <!-- Not read out again with every kilobyte. -->
+          <span class="s b">{{ progress.text }}</span>
+
+          <div
+            class="meter h-2"
+            role="progressbar"
+            aria-label="Loading 3D view"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [class.hatch]="progress.percent === null"
+            [attr.aria-valuenow]="progress.percent === null ? null : floor(progress.percent)"
+          >
+            @if (progress.percent !== null) {
+              <span class="bg-ink" [style.width.%]="progress.percent"></span>
+            }
+          </div>
+        </div>
+
+        <button appButton small (click)="load.stop()">Stop</button>
+      </div>
+    }
+
+    @if (hasModel) {
+      <div
+        class="pointer-events-none absolute inset-x-4 bottom-4 flex flex-wrap items-end gap-2 max-md:inset-x-3 max-md:bottom-3 max-md:justify-end"
+        [class.max-md:justify-start]="fullScreen.isOpen()"
+      >
+        <div class="col g8 pointer-events-auto max-md:items-end">
+          @if (isOneOfEach()) {
+            <span class="tag self-start bg-surface">One of each part</span>
+          }
+
+          <div class="panel flex flex-wrap items-center gap-1 rounded-m p-1">
+            <button
+              appButton
+              icon
+              kind="quiet"
+              aria-label="Fit to view"
+              appTooltip="Fit to view"
+              (click)="session.current?.fit()"
+            >
+              <app-icon name="fit" />
+            </button>
+
+            <button
+              appButton
+              icon
+              kind="quiet"
+              aria-label="Reset rotation"
+              appTooltip="Reset rotation"
+              (click)="session.current?.resetView()"
+            >
+              <app-icon name="reset" />
+            </button>
+
+            <ng-content select="[viewButtons]" />
+
+            <button
+              appButton
+              kind="quiet"
+              class="max-md:w-11 max-md:px-0"
+              [class.bg-selected]="dimensions.value()"
+              [attr.aria-pressed]="dimensions.value()"
+              (click)="dimensions.set(!dimensions.value())"
+            >
+              <app-icon name="ruler" />
+              <span class="max-md:sr-only">Dimensions</span>
+            </button>
+
+            @if (shapes().length > 1) {
+              <button
+                #listButton
+                appButton
+                kind="quiet"
+                class="max-md:w-11 max-md:px-0"
+                [class.bg-selected]="isListOpen()"
+                [attr.aria-expanded]="isListOpen()"
+                (click)="toggleList()"
+              >
+                <app-icon name="parts" />
+                <span class="max-md:sr-only">{{ shapeCount() }}</span>
+              </button>
+            }
+
+            @if (isPhone() && !fullScreen.isOpen()) {
+              <button
+                #fullButton
+                appButton
+                icon
+                kind="quiet"
+                aria-label="Full screen"
+                (click)="fullScreen.enter()"
+              >
+                <app-icon name="full" />
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (!isTouch()) {
+          <span class="tag ml-auto bg-surface max-lg:hidden">Drag to rotate, scroll to zoom</span>
+        }
+      </div>
+    }
+  </dialog>
+</div>
+
+@for (cell of view.cells; track cell.code) {
+  @if (cell.heading || cell.buttons.length) {
+    <div class="col g8 mt-3 max-[640px]:px-4" [attr.data-view-cell]="cell.code">
+      @if (cell.heading) {
+        <div>
+          <p class="t3">{{ cell.heading }}</p>
+
+          @if (cell.text) {
+            <p class="s m">{{ cell.text }}</p>
+          }
+        </div>
+      }
+
+      @if (cell.buttons.length) {
+        <div class="row g8 wrap">
+          @for (button of cell.buttons; track button.does) {
+            <button
+              appButton
+              small
+              [kind]="button.isQuiet ? 'quiet' : 'normal'"
+              [class.bg-selected]="button.isPressed"
+              [attr.aria-pressed]="button.isPressed ?? null"
+              (click)="press(button.does, $event)"
+            >
+              @if (button.icon) {
+                <app-icon [name]="button.icon" />
+              }
+
+              {{ button.label }}
+            </button>
+          }
+        </div>
+      }
+    </div>
+  }
+}

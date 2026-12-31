@@ -1,0 +1,98 @@
+<app-question-filters [applied]="applied()" />
+
+@if (matches(); as sentence) {
+  <p class="m mb-4" [class.-mt-2]="!viewport.isPhone()">{{ sentence }}</p>
+}
+
+<div class="row g12 top wrap">
+  <app-filter-chips class="min-w-0 grow basis-0" [applied]="applied()" />
+
+  @if (canSave()) {
+    <button #saveButton type="button" class="btn sm min-h-11" (click)="saveFeedback.submit()">
+      {{ noMatches() ? 'Save for future matches' : 'Save this search' }}
+    </button>
+    <app-submit-summary [feedback]="saveFeedback" />
+  }
+
+  @if (!viewport.isPhone() && !viewport.isCompact() && hasSort()) {
+    <app-sort-menu [viewOnly]="isRecent()" />
+  }
+</div>
+
+@if (viewport.isPhone() || viewport.isCompact()) {
+  @if (applied().length > 0) {
+    <div
+      class="row g8 mt-3.5"
+      [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1 [scrollbar-width:none]' : 'wrap'"
+    >
+      <app-filters-in-use [applied]="applied()" />
+    </div>
+  }
+
+  <div class="row g8 sp mt-3.5" [class.top]="showsPhoneHeading()">
+    <div class="min-w-0">
+      <!-- D1, "Phone results": what was found stands here, below the chips. -->
+      @if (showsPhoneHeading()) {
+        <app-search-heading />
+      }
+
+      <p role="status">
+        <!-- On a phone the sentence about the grams above has said the number. -->
+        @if (showsPlainCount() && !(viewport.isPhone() && matches()) && count(); as words) {
+          <span [class]="applied().length > 0 ? 'b' : 'm'">{{ words }}</span>
+        }
+      </p>
+    </div>
+
+    <div class="row g8 flex-none">
+      @if ((!viewport.isPhone() || !hasSort()) && isChangedSearch()) {
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      }
+
+      @if (hasSort()) {
+        <app-sort-menu [viewOnly]="isRecent()" />
+      }
+    </div>
+  </div>
+
+  @if (viewport.isPhone() && hasSort() && isChangedSearch()) {
+    <div class="row g8 wrap mt-2">
+      <ng-container [ngTemplateOutlet]="changedSearch" />
+    </div>
+  }
+} @else if (hasSecondLine()) {
+  <div class="row g8 wrap mt-3.5">
+    <p class="b mr-1.5" role="status" [class.sr]="!count()">{{ count() }}</p>
+
+    <app-filters-in-use [applied]="applied()" />
+
+    @if (isChangedSearch()) {
+      <div class="row g8 ml-auto">
+        <ng-container [ngTemplateOutlet]="changedSearch" />
+      </div>
+    }
+  </div>
+}
+
+<ng-template #changedSearch>
+  <button
+    appButton
+    small
+    class="min-h-11"
+    [saving]="isSavingChanges()"
+    (click)="changesFeedback.submit()"
+  >
+    Save changes
+  </button>
+
+  <app-submit-summary [feedback]="changesFeedback" />
+
+  <button
+    type="button"
+    class="btn sm quiet"
+    appMovesFocusOn="[data-page-title]"
+    (click)="restoreSaved()"
+  >
+    Go back to saved
+  </button>
+</ng-template>

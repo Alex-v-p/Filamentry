@@ -1,0 +1,33 @@
+/* Side column beside the top and the rest; below 1100 px one column, the visits after the top. */
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-areas:
+    'top side'
+    'rest side';
+  align-items: start;
+  column-gap: 48px;
+  row-gap: 24px;
+}
+
+.top {
+  grid-area: top;
+}
+
+.side {
+  grid-area: side;
+}
+
+.rest {
+  grid-area: rest;
+}
+
+@media (width < 1100px) {
+  .plan {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'side'
+      'rest';
+  }
+}

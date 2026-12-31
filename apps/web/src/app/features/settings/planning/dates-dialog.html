@@ -1,0 +1,66 @@
+<form
+  #edit="appEditForm"
+  novalidate
+  [appEditForm]="editForm"
+  [saveUnavailable]="connection.isOffline()"
+>
+  <app-surface-frame [unsaved]="unsaved()">
+    <div class="col g16">
+      <app-segmented-field
+        label="Kind"
+        hideLabel
+        [choices]="kinds"
+        [unavailable]="connection.isOffline() ? '' : null"
+        appSubmitField="kind"
+        [formField]="editForm.fields.kind"
+      />
+
+      <div class="grid grid-cols-[1fr_104px] gap-3">
+        <app-date-field
+          label="From"
+          [earliest]="startIsFixed ? null : today"
+          [unavailable]="
+            startIsFixed ? 'These dates have started.' : connection.isOffline() ? '' : null
+          "
+          appSubmitField="firstDay"
+          [formField]="editForm.fields.firstDay"
+        />
+
+        <app-time-field
+          [label]="editForm.values().kind === 'home' ? 'Home from' : 'Time'"
+          [unavailable]="startIsFixed || connection.isOffline() ? '' : null"
+          appSubmitField="fromTime"
+          [formField]="editForm.fields.fromTime"
+        />
+
+        <app-date-field
+          label="Until"
+          [earliest]="today"
+          [unavailable]="connection.isOffline() ? '' : null"
+          appSubmitField="lastDay"
+          [formField]="editForm.fields.lastDay"
+        />
+
+        <app-time-field
+          [label]="editForm.values().kind === 'home' ? 'Home until' : 'Time'"
+          isEnd
+          [unavailable]="connection.isOffline() ? '' : null"
+          appSubmitField="untilTime"
+          [formField]="editForm.fields.untilTime"
+        />
+      </div>
+
+      <p class="s m">{{ meaning() }}</p>
+
+      <app-submit-summary [feedback]="edit.submission" />
+    </div>
+
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ editForm.noAnswer() ? 'Close' : 'Cancel' }}
+    </button>
+
+    <button surfaceMain appButton kind="primary" type="submit" [saving]="editForm.saving()">
+      {{ submitText }}
+    </button>
+  </app-surface-frame>
+</form>

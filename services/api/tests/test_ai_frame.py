@@ -1,0 +1,89 @@
+"""What the parts of ``ai`` share before they are built: honest routes and embeddings."""
+
+from collections.abc import Iterator
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from filamentry.ai import routes_ask
+from filamentry.ai.contracts import DetectionKind, TrialLabel
+from filamentry.ai.pictures import KEPT_FOLDERS, PictureOrigin
+from filamentry.ai.providers.base import AiProvider, NotConfigured
+from filamentry.ai.providers.fake import FakeProvider
+from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
+from filamentry.ai.schemas_trials import AddedPictures
+from filamentry.ai.trial_figures import Fine
+from filamentry.alerts.contracts import AlertPictureOrigin
+from filamentry.core import idempotency
+from filamentry.core.settings import Settings
+
+API = "/api/v1"
+AN_ID = uuid4()
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/ai/questions", {"question": "Which version fit?"}),
+        (f"/ai/questions/{AN_ID}/cancel", None),
+    ],
+)
+def test_a_save_about_a_question_stores_no_text_of_it(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    body: dict[str, object] | None,
+) -> None:
+    """Stored results are never deleted, and a question is kept for 30 days only."""
+    stored_fields: list[set[str]] = []
+    run_once = idempotency.run_once
+
+    def noting_what_is_stored(*args: Any, **options: Any) -> Any:
+        stored_fields.append(set(options["result_type"].model_fields))
+
+        return run_once(*args, **options)
+
+    # ``change_once`` finds it in its own module, the routes under their own name.
+    monkeypatch.setattr(idempotency, "run_once", noting_what_is_stored)
+    monkeypatch.setattr(routes_ask, "run_once", noting_what_is_stored)
+
+    client.post(f"{API}{path}", json=body)
+
+    assert len(stored_fields) == 1
+    assert stored_fields[0] <= {"run_id"}
+
+
+def test_pictures_that_were_added_are_named_for_undo() -> None:
+    picture_id = uuid4()
+    answer = AddedPictures.model_validate(
+        {"added": 1, "already_there": 0, "skipped": [], "picture_ids": [picture_id]}
+    )
+
+    assert answer.model_dump()["picture_ids"] == [picture_id]
+
+
+@pytest.fixture(params=["fake", "openai_compatible"])
+def provider(request: pytest.FixtureRequest) -> Iterator[AiProvider]:
+    if request.param == "fake":
+        yield FakeProvider()
+    else:
+        yield OpenAiCompatibleProvider(Settings())
+
+
+def test_no_provider_makes_up_embeddings(provider: AiProvider) -> None:
+    assert provider.embedding_model_name() is None
+
+    with pytest.raises(NotConfigured):
+        provider.embeddings(["cable"], timeout_s=5, checkpoint=lambda: None)
+
+
+def test_a_picture_of_an_alert_keeps_its_origin_in_a_trial() -> None:
+    assert {origin.value for origin in AlertPictureOrigin} < {one.value for one in PictureOrigin}
+    assert len(set(KEPT_FOLDERS)) == 3
+
+
+def test_a_label_names_every_kind_of_problem_and_nothing_wrong() -> None:
+    assert {label.value for label in TrialLabel} == {*DetectionKind, *Fine}

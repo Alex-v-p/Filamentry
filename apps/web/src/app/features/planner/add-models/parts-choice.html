@@ -1,0 +1,92 @@
+<app-load-state
+  [resource]="model"
+  failedTitle="The parts didn’t load"
+  safeText="Nothing is added."
+  what="Loading the parts"
+>
+  <ng-template appLoadContent let-loaded>
+    <div class="col g24" [appSubmitFeedback]="feedback">
+      <div class="col g4">
+        <h2 #title class="t2 wrap-anywhere" tabindex="-1">What to build: {{ loaded.name }}</h2>
+
+        @if (line()) {
+          <p class="s m">{{ line() }}</p>
+        }
+      </div>
+
+      @for (question of asked(); track question.key) {
+        <div
+          class="col g4"
+          [attr.data-open-question]="chosen()[question.key] === undefined ? '' : null"
+        >
+          <app-radio-field
+            [label]="question.text"
+            [choices]="question.choices"
+            [value]="chosen()[question.key] ?? null"
+            (valueChange)="answer(question.key, $event)"
+          />
+        </div>
+      }
+
+      <app-stepper-field
+        appSubmitField="sets"
+        submitTarget="input"
+        label="How many sets"
+        [value]="sets()"
+        (valueChange)="sets.set($event)"
+        [least]="1"
+        [most]="99"
+      />
+
+      @if (hasSeveral()) {
+        <fieldset class="col g12" appSubmitField="parts">
+          <legend class="b mb-2">Parts to print</legend>
+
+          @if (asksEachPart()) {
+            <p class="s m">Choose for each part whether this project prints it.</p>
+          }
+
+          @for (part of parts(); track part.id) {
+            @if (asksEachPart()) {
+              <app-segmented-field
+                [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
+                [choices]="pickChoices"
+                [value]="picks()[part.id] ?? null"
+                (valueChange)="pick(part.id, $event)"
+              />
+            } @else {
+              <app-checkbox-field
+                [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
+                [hint]="printedLine(part) ?? (part.kind === 'optional' ? 'Optional' : '')"
+                [checked]="included().includes(part.id)"
+                (checkedChange)="tick(part.id, $event)"
+              />
+            }
+          }
+
+          @for (part of partsWithoutFile(); track part.id) {
+            <p class="s m">
+              {{ part.name ?? 'Unnamed part' }}: no file yet, so it can’t be printed.
+            </p>
+          }
+        </fieldset>
+      }
+
+      @if (problem(); as said) {
+        <app-note kind="bad" [heading]="said.heading" [body]="said.body" role="alert" />
+      }
+
+      <app-submit-summary [feedback]="feedback" />
+
+      <div class="col g8">
+        <div class="row g8 wrap">
+          <button type="button" class="btn" (click)="cancelled.emit(value())">Cancel</button>
+
+          <button appButton kind="primary" [saving]="busy()" (click)="feedback.submit()">
+            {{ actionText() }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </ng-template>
+</app-load-state>

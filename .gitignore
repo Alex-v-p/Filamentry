@@ -27,6 +27,8 @@ node_modules/
 dist/
 build/
 coverage/
+# The shared pieces for camera coverage are source code, not a test report.
+!apps/web/src/app/shared/coverage/
 playwright-report/
 test-results/
 

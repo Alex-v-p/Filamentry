@@ -1,0 +1,230 @@
+{
+  "log": {
+    "name": null,
+    "model_id": null,
+    "outside_plan": true,
+    "basis": "seen",
+    "plate_id": null,
+    "revision_id": null,
+    "planned_run_id": null,
+    "copies": 1,
+    "imported": false,
+    "override_tokens": [],
+    "started_at": null,
+    "ended_at": null,
+    "contents": [],
+    "notes": null,
+    "result": "good"
+  },
+  "patch": {
+    "patch": true,
+    "override_tokens": [],
+    "version": 3,
+    "basis": "seen",
+    "result": "good",
+    "not_used": [],
+    "corrects": 1
+  },
+  "lines": {
+    "new-unchanged": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "12.70",
+      "provenance": "manual"
+    },
+    "new-total": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "13.00",
+      "provenance": "manual"
+    },
+    "new-spool": {
+      "spool_id": "black-c",
+      "channel": 1,
+      "grams": "12.70",
+      "provenance": "manual"
+    },
+    "new-no": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "12.7",
+      "provenance": "manual",
+      "after_weigh_in_g": null,
+      "part_after_unknown": true,
+      "weigh_in_id": "scale"
+    },
+    "without-unchanged": null,
+    "without-total": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "13.00",
+      "provenance": "manual",
+      "line_id": "allocation"
+    },
+    "without-spool": {
+      "spool_id": "black-c",
+      "channel": 1,
+      "grams": "12.70",
+      "provenance": "manual",
+      "line_id": "allocation"
+    },
+    "without-no": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "12.7",
+      "provenance": "manual",
+      "line_id": "allocation",
+      "after_weigh_in_g": null,
+      "part_after_unknown": true,
+      "weigh_in_id": "scale"
+    },
+    "unknown-total": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "13.00",
+      "provenance": "manual",
+      "line_id": "allocation",
+      "after_weigh_in_g": null,
+      "part_after_unknown": true,
+      "weigh_in_id": "scale"
+    },
+    "zero-total": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "13.00",
+      "provenance": "manual",
+      "line_id": "allocation",
+      "after_weigh_in_g": "0",
+      "part_after_unknown": false,
+      "weigh_in_id": "scale"
+    },
+    "amount-total": {
+      "spool_id": "black-a",
+      "channel": 1,
+      "grams": "13.00",
+      "provenance": "manual",
+      "line_id": "allocation",
+      "after_weigh_in_g": "6.00",
+      "part_after_unknown": false,
+      "weigh_in_id": "scale"
+    }
+  },
+  "cases": [
+    ["new", "unchanged", "new-unchanged"],
+    ["new", "total", "new-total"],
+    ["new", "spool", "new-spool"],
+    ["new", "no", "new-no"],
+    ["new", "undo", "new-unchanged"],
+    ["without", "unchanged", "without-unchanged"],
+    ["without", "total", "without-total"],
+    ["without", "spool", "without-spool"],
+    ["without", "no", "without-no"],
+    ["without", "undo", "without-unchanged"],
+    ["unknown", "unchanged", "without-unchanged"],
+    ["unknown", "total", "unknown-total"],
+    ["unknown", "spool", "without-spool"],
+    ["unknown", "no", "without-no"],
+    ["unknown", "undo", "without-unchanged"],
+    ["zero", "unchanged", "without-unchanged"],
+    ["zero", "total", "zero-total"],
+    ["zero", "spool", "without-spool"],
+    ["zero", "no", "without-no"],
+    ["zero", "undo", "without-unchanged"],
+    ["amount", "unchanged", "without-unchanged"],
+    ["amount", "total", "amount-total"],
+    ["amount", "spool", "without-spool"],
+    ["amount", "no", "without-no"],
+    ["amount", "undo", "without-unchanged"]
+  ],
+  "changes": {
+    "endAfterWeighing": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": "12.70",
+          "provenance": "manual",
+          "line_id": "allocation"
+        }
+      ],
+      "times": {
+        "started_at": null,
+        "ended_at": "2026-01-15T14:00:00.000Z"
+      }
+    },
+    "clearTotal": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": null,
+          "provenance": "manual",
+          "line_id": "allocation",
+          "after_weigh_in_g": null,
+          "part_after_unknown": true,
+          "weigh_in_id": "scale"
+        }
+      ]
+    },
+    "startAfterWeighing": {
+      "patch": true,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "good",
+      "not_used": [],
+      "corrects": 1,
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": 1,
+          "grams": "12.70",
+          "provenance": "manual",
+          "line_id": "allocation"
+        }
+      ],
+      "times": {
+        "started_at": "2026-01-15T12:30:00.000Z",
+        "ended_at": "2026-01-15T13:00:00Z"
+      }
+    },
+    "endProbe": {
+      "patch": false,
+      "override_tokens": [],
+      "version": 3,
+      "basis": "seen",
+      "result": "unknown",
+      "not_used": [],
+      "corrects": 1,
+      "contents": [],
+      "times": {
+        "started_at": "2026-01-15T10:00:00Z",
+        "ended_at": "2026-01-15T14:00:00.000Z"
+      },
+      "lines": [
+        {
+          "spool_id": "black-a",
+          "channel": null,
+          "grams": "0.001",
+          "provenance": "manual",
+          "after_weigh_in_g": null,
+          "part_after_unknown": false
+        }
+      ]
+    }
+  }
+}

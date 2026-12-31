@@ -1,0 +1,81 @@
+/* Forces the states of the boards that need a pointer or the keyboard. Development only. */
+
+.show-hover :is(.input, textarea) {
+  border-color: var(--ink);
+}
+
+.show-hover :is(input[type='checkbox'], input[type='radio'], .switch) {
+  background: var(--hover);
+  border-color: var(--ink);
+}
+
+.show-pressed :is(input[type='checkbox'], input[type='radio'], .switch) {
+  background: var(--selected);
+  transform: translateY(1px);
+}
+
+.show-hover .seg button[aria-pressed='false'],
+.show-hover .stepper button:first-child,
+.show-hover [role='tab'][aria-selected='false'] {
+  background: var(--hover);
+}
+
+.show-pressed .seg button[aria-pressed='false'],
+.show-pressed .stepper button:first-child {
+  background: var(--selected);
+}
+
+.show-pressed :is(.chip, .tag) {
+  background: var(--selected);
+  transform: translateY(1px);
+}
+
+.show-hover .chip,
+.show-hover .tag.sug {
+  background: var(--hover);
+}
+
+.show-hover a.tag {
+  background: var(--selected);
+}
+
+.show-hover .link {
+  text-decoration-thickness: 2px;
+}
+
+.show-pressed .link {
+  color: var(--ink);
+}
+
+.show-focus
+  :is(
+    .btn,
+    .chip,
+    .tag,
+    .link,
+    .input,
+    textarea,
+    .seg,
+    .stepper,
+    .switch,
+    input[type='checkbox'],
+    input[type='radio'],
+    [role='tab'][aria-selected='false']
+  ) {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The board shows five of the times. */
+.five-rows [role='listbox'] {
+  max-height: 220px;
+}
+
+.show-open .input {
+  background: var(--hover);
+  border-color: var(--ink);
+}
+
+.states :is(th, td) {
+  vertical-align: top;
+}

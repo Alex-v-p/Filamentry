@@ -1,0 +1,85 @@
+<div class="flex flex-col gap-3" role="group" [attr.aria-label]="label()">
+  @for (row of rows(); track $index; let index = $index) {
+    <div class="flex flex-col gap-2">
+      <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        <span
+          class="b w-full flex-none sm:w-19"
+          [class.sr]="hideLabel()"
+          [class.max-sm:hidden]="index > 0"
+        >
+          {{ index === 0 ? label() : '' }}
+        </span>
+
+        @for (part of parts; track part) {
+          @if (part === 'to') {
+            <span class="m">to</span>
+          }
+
+          <div
+            #box
+            class="input min-w-18 flex-1 gap-2"
+            tabindex="-1"
+            [class]="mistakeOf(index, part) ? 'err border-bad' : isLocked() ? boxClass() : ''"
+            (click)="open(index, part)"
+            (focus)="time.focus()"
+          >
+            <input
+              #time
+              type="text"
+              [attr.role]="isPhone() ? null : 'combobox'"
+              [attr.aria-haspopup]="isPhone() ? null : 'listbox'"
+              [attr.aria-expanded]="isPhone() ? null : isListOpen(index, part)"
+              [attr.inputmode]="isPhone() ? 'numeric' : null"
+              autocomplete="off"
+              [value]="row.text[part]"
+              [readOnly]="isLocked()"
+              [attr.aria-label]="part === 'from' ? 'From' : 'To'"
+              [attr.aria-disabled]="isLocked() || null"
+              [attr.aria-invalid]="mistakeOf(index, part) ? true : null"
+              [attr.aria-describedby]="
+                mistakeOf(index, part) ? id + '-' + index + '-' + part : describedBy()
+              "
+              (input)="type(index, part, time.value)"
+              (keydown.arrowdown)="open(index, part, $event)"
+              (blur)="leavePart(index, part)"
+            />
+          </div>
+        }
+
+        @if (row.isNextDay) {
+          <span class="s m nw">next day</span>
+        }
+
+        <button
+          appButton
+          icon
+          kind="quiet"
+          aria-label="Remove these hours"
+          [unavailable]="isLocked()"
+          (click)="remove(index)"
+        >
+          <app-icon name="x" />
+        </button>
+      </div>
+
+      @for (mistake of row.mistakes; track mistake.part) {
+        <app-error-text [id]="id + '-' + index + '-' + mistake.part">
+          {{ mistake.message }}
+        </app-error-text>
+      }
+    </div>
+  }
+
+  <div>
+    <button #addHours appButton small [unavailable]="isLocked()" (click)="add()">
+      <app-icon name="plus" />
+      Add hours
+    </button>
+  </div>
+
+  @if (groupError()) {
+    <app-error-text [id]="textId">{{ groupError() }}</app-error-text>
+  } @else if (unavailableReason() ?? hint(); as text) {
+    <span class="s m" [id]="textId">{{ text }}</span>
+  }
+</div>

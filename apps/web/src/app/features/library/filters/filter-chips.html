@@ -1,0 +1,56 @@
+<div
+  class="row g8"
+  [class]="viewport.isPhone() ? '-mx-1 overflow-x-auto p-1 [scrollbar-width:none]' : 'wrap'"
+  role="group"
+  aria-label="Filters"
+>
+  @if (viewport.isPhone()) {
+    <button appChip class="flex-none" [on]="moreCount() > 0" (click)="openAll($event)">
+      <app-icon name="filter" />
+
+      {{ moreCount() > 0 ? 'Filters, ' + moreCount() : 'Filters' }}
+    </button>
+
+    <a class="chip flex-none" [routerLink]="links.collections">
+      <app-icon name="folder" />
+
+      Collections
+    </a>
+
+    <button appChip class="flex-none" [on]="isFavourites()" (click)="toggleFavourites()">
+      <app-icon name="star" />
+
+      Favourites
+    </button>
+  }
+
+  <button appChip class="flex-none" [on]="isFits()" (click)="toggleFits($event)">
+    Fits filament on hand
+
+    @if (isFits()) {
+      <app-icon name="down" />
+    }
+  </button>
+
+  <button appChip class="flex-none" [on]="isProven()" (click)="toggleProven()">Proven fit</button>
+
+  @if (!viewport.isPhone()) {
+    <button appChip aria-haspopup="dialog" [on]="material().on" (click)="open('material', $event)">
+      {{ material().text }}
+
+      <app-icon name="down" />
+    </button>
+
+    <button appChip aria-haspopup="dialog" [on]="size().on" (click)="open('size', $event)">
+      {{ size().text }}
+
+      <app-icon name="down" />
+    </button>
+
+    <button appChip [on]="moreCount() > 0" (click)="openAll($event)">
+      <app-icon name="filter" />
+
+      {{ moreCount() > 0 ? 'More filters, ' + moreCount() : 'More filters' }}
+    </button>
+  }
+</div>

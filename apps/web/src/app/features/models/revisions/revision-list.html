@@ -1,0 +1,100 @@
+@if (store.data(); as data) {
+  <section aria-labelledby="revisions-title">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h2 id="revisions-title" class="t3" tabindex="-1">Revisions</h2>
+
+      <div class="row g12">
+        @if (compareLink(); as link) {
+          <a class="link" [routerLink]="link">Compare</a>
+        }
+
+        @if (addRevisionLink(); as link) {
+          <a class="link" [routerLink]="link">Add a revision</a>
+        }
+      </div>
+    </div>
+
+    @if (isFoldable()) {
+      <div class="row g8 mb-2" role="group" aria-label="Which revisions">
+        <button
+          type="button"
+          class="chip"
+          [attr.aria-pressed]="filter() === 'all'"
+          (click)="filter.set('all')"
+        >
+          All {{ data.revisions.length }}
+        </button>
+
+        <button
+          type="button"
+          class="chip"
+          [attr.aria-pressed]="filter() === 'fits'"
+          (click)="filter.set('fits')"
+        >
+          Fits {{ fittingCount() }}
+        </button>
+      </div>
+    }
+
+    @if (data.revisions.length === 0) {
+      <p class="m">No revision yet. The first file you can print becomes revision 1.</p>
+    }
+
+    <ul class="col g8">
+      @for (card of rows().cards; track card.revision.id) {
+        <li
+          class="flex items-start gap-2 rounded-m border p-3"
+          [class.border-ink]="card.revision.id === data.shown"
+          [class.border-line]="card.revision.id !== data.shown"
+        >
+          <button
+            type="button"
+            class="min-w-0 grow text-left"
+            [attr.aria-current]="card.revision.id === data.shown ? 'true' : null"
+            (click)="show(card.revision.id)"
+          >
+            <span class="row g8 wrap">
+              <span class="b [overflow-wrap:anywhere]">
+                {{ card.part ? card.part + ', revision' : 'Revision' }} {{ card.revision.label }}
+              </span>
+
+              @if (card.revision.is_in_use) {
+                <span class="tag">In use</span>
+              }
+            </span>
+
+            @if (card.note) {
+              <span class="block [overflow-wrap:anywhere]">{{ card.note }}</span>
+            }
+
+            <span class="s m block">{{ card.line }}</span>
+
+            <app-status
+              [kind]="card.status.kind"
+              [icon]="card.status.icon"
+              [words]="card.status.words"
+            />
+          </button>
+
+          <button
+            appButton
+            icon
+            aria-haspopup="menu"
+            [attr.aria-label]="'More for revision ' + card.revision.label"
+            (click)="openRevisionMenu(card.revision, $event.currentTarget)"
+          >
+            <app-icon name="more" />
+          </button>
+        </li>
+      }
+    </ul>
+
+    @if (rows().hidden > 0) {
+      <button type="button" class="link mt-2" (click)="isOpen.set(true)">
+        Show {{ rows().hidden }} more
+      </button>
+    } @else if (isOpen() && isFoldable()) {
+      <button type="button" class="link mt-2" (click)="isOpen.set(false)">Show fewer</button>
+    }
+  </section>
+}

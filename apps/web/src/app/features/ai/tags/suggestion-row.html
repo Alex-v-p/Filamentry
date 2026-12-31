@@ -1,0 +1,124 @@
+@let item = tag();
+<div class="row g8 wrap">
+  <span class="tag sug max-w-full [overflow-wrap:anywhere]">
+    {{ item.tag }}<span class="sr">, suggested</span>
+  </span>
+
+  <span class="s m">
+    {{ item.maker === 'ai' ? (onModel() ? 'Suggested by AI' : 'AI') : 'Rule' }}
+  </span>
+
+  @if (item.sample) {
+    <app-sample-mark />
+  }
+</div>
+
+@if (reason()) {
+  <p class="s m [overflow-wrap:anywhere]">{{ reason() }}</p>
+}
+
+@if (error(); as text) {
+  <p class="s" role="status">{{ text }}</p>
+}
+
+@if (item.changed_since; as changed) {
+  <p class="s m">{{ changedWords(changed) }}</p>
+
+  <div class="row g8 wrap">
+    @if (canLookAgain()) {
+      <button appButton small [unavailable]="connection.isOffline()" (click)="again($event)">
+        Look again
+      </button>
+    }
+
+    <button
+      appButton
+      small
+      [saving]="busy()"
+      [unavailable]="connection.isOffline()"
+      (click)="decide('drop')"
+    >
+      Drop it
+    </button>
+  </div>
+} @else if (edited() !== null) {
+  <form class="col g8" (submit)="save($event)" (keydown.escape)="cancel($event)">
+    <label class="col g8">
+      <span class="sr">Change {{ item.tag }}</span>
+      <input
+        #word
+        class="field w-full"
+        [value]="edited()"
+        [readOnly]="busy()"
+        [attr.aria-invalid]="validation() ? 'true' : null"
+        [attr.aria-describedby]="validation() ? 'tag-error-' + item.id : null"
+        (input)="edited.set(word.value)"
+      />
+    </label>
+
+    @if (validation(); as text) {
+      <p class="s" role="alert" [id]="'tag-error-' + item.id">{{ text }}</p>
+    }
+
+    <div class="row g8 wrap">
+      <button
+        appButton
+        small
+        type="submit"
+        [saving]="busy()"
+        [unavailable]="connection.isOffline()"
+      >
+        Save tag
+      </button>
+
+      <button appButton small [unavailable]="busy()" (click)="cancel()">Cancel</button>
+    </div>
+  </form>
+} @else {
+  <div class="row g8 wrap">
+    <button
+      appButton
+      small
+      [saving]="busy()"
+      [unavailable]="connection.isOffline()"
+      (click)="decide('accept')"
+    >
+      Accept
+    </button>
+
+    <button
+      #changeButton
+      appButton
+      class="max-[599px]:hidden"
+      small
+      [unavailable]="busy() || connection.isOffline()"
+      (click)="openField()"
+    >
+      Change
+    </button>
+
+    <button
+      appButton
+      small
+      [unavailable]="busy() || connection.isOffline()"
+      class="max-[599px]:hidden"
+      (click)="decide('reject')"
+    >
+      Reject
+    </button>
+
+    <button
+      #more
+      appButton
+      small
+      icon
+      class="min-[600px]:hidden"
+      [attr.aria-label]="'More for ' + item.tag"
+      aria-haspopup="menu"
+      [unavailable]="busy()"
+      (click)="menu($event)"
+    >
+      <app-icon name="more" />
+    </button>
+  </div>
+}
