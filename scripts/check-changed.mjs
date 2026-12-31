@@ -1,0 +1,522 @@
+// Blast-radius checks: runs only the checks for the areas you touched, with the same commands
+// and the same development-target tooling images as .github/workflows/ci.yml, but scoped to
+// the changed files. The full suite stays in CI.
+//
+// Usage: npm run check:changed -- [--base <ref>] [--dry-run] [--build] [--postgres] [--verbose]
+//   --base <ref>  compare against <ref> (or env CHECK_BASE); default: merge-base of origin/dev and HEAD
+//   --dry-run     print the plan, run nothing
+//   --build       web: also run `npm run check` (prettier on everything, API check, ng build)
+//   --postgres    also run the PostgreSQL-backed tests that apply, in a disposable Compose
+//                 project (filamentry-check-<random>), removed with `down --volumes` afterwards
+//   --verbose     show the output of passing steps too (failures always show their output)
+//
+// Test selection rules (never the full suite of a service or of the web app):
+//   web      *.spec.ts changed, or a <stem>.spec.ts next to a changed <stem>.ts -> ng test --include;
+//            tests/*.test.mjs changed -> node --test on exactly those files.
+//   service  changed tests/test_*.py, plus tests/test_<name>.py (or test_<name>_*.py) for every
+//            changed src module <name>.py. Nothing matches -> the pytest step is skipped, said so.
+//            The same when those files hold PostgreSQL tests only: --postgres runs them.
+//   migrations  exactly one Alembic head; upgrade tests are PostgreSQL tests (--postgres).
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+
+const SERVICES = ['api']
+const GENERIC_MODULES = new Set(['__init__', 'main', 'api', 'models', 'schemas'])
+const WEB_PRETTIER_PATTERN = /\.(ts|html|scss|css|json|md|mjs|js|ya?ml)$/
+const WEB_PRETTIER_SKIP = /(^|\/)package-lock\.json$/
+
+const options = parseArguments(process.argv.slice(2))
+const results = []
+// Image id per tooling tag. Steps run by id, so a parallel check:changed in another worktree
+// that re-tags filamentry-*-check between our build and our run cannot swap the image under us.
+const imageIds = new Map()
+let dockerChecked = null
+const repoRoot = git(['rev-parse', '--show-toplevel']).trim()
+
+process.chdir(repoRoot)
+
+function parseArguments(argv) {
+  const parsed = { base: process.env.CHECK_BASE || '' }
+
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index]
+
+    if (argument === '--base') parsed.base = argv[++index]
+    else if (argument.startsWith('--base=')) parsed.base = argument.slice('--base='.length)
+    else if (['--dry-run', '--build', '--postgres', '--verbose'].includes(argument)) {
+      parsed[argument.slice(2).replace('-r', 'R')] = true
+    } else {
+      console.error(`check-changed: unknown argument ${argument}`)
+      process.exit(2)
+    }
+  }
+
+  return parsed
+}
+
+function git(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8' })
+
+  return result.status === 0 ? result.stdout : ''
+}
+
+function lines(text) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+// ---------------------------------------------------------------- changed files
+
+function findBase() {
+  if (options.base) return options.base
+
+  const mergeBase = lines(git(['merge-base', 'origin/dev', 'HEAD']))[0]
+
+  if (mergeBase) return mergeBase
+
+  console.warn('check-changed: origin/dev not found; comparing against HEAD only.')
+  return 'HEAD'
+}
+
+/** Committed since the base, staged, unstaged and untracked (not ignored). Includes deletions. */
+function collectChangedFiles(base) {
+  const changed = new Set([
+    ...lines(git(['diff', '--name-only', `${base}...HEAD`])),
+    ...lines(git(['diff', '--name-only', 'HEAD'])),
+    ...lines(git(['ls-files', '--others', '--exclude-standard'])),
+  ])
+
+  // Local worktree files are never part of a change, even where .gitignore is older.
+  return [...changed].filter((file) => !['.worktree.json', 'compose.worktree.yaml'].includes(file)).sort()
+}
+
+// ---------------------------------------------------------------- running steps
+
+function recordResult(area, check, status, startedAt, note = '') {
+  results.push({ area, check, status, seconds: (Date.now() - startedAt) / 1000, note })
+}
+
+/**
+ * Runs one command; output is shown only on failure (or with --verbose).
+ *
+ * `skipReason` may look at a failed command's exit status and output and say why there was nothing
+ * to run; the step is then skipped instead of failed.
+ */
+function runStep(area, check, command, args, { skipReason, ...runOptions } = {}) {
+  console.log(`> [${area}] ${check}`)
+
+  if (options.dryRun) {
+    console.log(`    ${[command, ...args].join(' ')}`)
+    recordResult(area, check, 'planned', Date.now())
+    return true
+  }
+
+  const startedAt = Date.now()
+  const needsDaemon = command === 'docker' && !args.includes('config')
+
+  if (needsDaemon && !isDockerRunning()) {
+    console.log('  Docker is not running.')
+    recordResult(area, check, 'FAIL', startedAt, 'Docker is not running')
+    return false
+  }
+
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...runOptions })
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trimEnd()
+  const ok = result.status === 0
+  const reasonToSkip = ok ? null : skipReason?.(result.status, output)
+
+  if (reasonToSkip) {
+    skipStep(area, check, reasonToSkip)
+    return true
+  }
+
+  if (!ok || options.verbose) console.log(output.split('\n').slice(-60).join('\n'))
+
+  recordResult(area, check, ok ? 'pass' : 'FAIL', startedAt)
+  return ok
+}
+
+function skipStep(area, check, reason) {
+  console.log(`> [${area}] ${check}: skipped (${reason})`)
+  recordResult(area, check, 'skipped', Date.now(), reason)
+}
+
+function buildImage(area, tag, dockerfile) {
+  if (imageIds.has(tag)) return true
+
+  const idDirectory = mkdtempSync(join(tmpdir(), 'check-image-'))
+  const idFile = join(idDirectory, 'iid')
+
+  // The CI tag is still applied (handy for manual docker run), but only the id is used below.
+  const ok = runStep(area, `build ${tag}`, 'docker', [
+    'build', '--target', 'development', '--iidfile', idFile, '-t', tag, '-f', dockerfile, '.',
+  ])
+
+  if (ok && !options.dryRun) imageIds.set(tag, readFileSync(idFile, 'utf8').trim())
+  if (ok && options.dryRun) imageIds.set(tag, tag)
+
+  rmSync(idDirectory, { recursive: true, force: true })
+  return ok
+}
+
+function dockerRun(image, extraArguments, command) {
+  return ['run', '--rm', ...extraArguments, imageIds.get(image) ?? image, ...command]
+}
+
+/** Docker is only needed by some steps, so it is checked when the first one wants it. */
+function isDockerRunning() {
+  if (dockerChecked === null) {
+    dockerChecked = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0
+  }
+
+  return dockerChecked
+}
+
+// ---------------------------------------------------------------- area helpers
+
+const underPrefix = (files, prefix) => files.filter((file) => file.startsWith(prefix))
+const relativeTo = (files, prefix) => files.map((file) => file.slice(prefix.length))
+const isPython = (file) => file.endsWith('.py')
+const exists = (file) => existsSync(file)
+
+/** ng test needs spec paths relative to apps/web. */
+function selectWebSpecs(existingWebFiles) {
+  const specs = new Set()
+
+  for (const file of existingWebFiles) {
+    if (file.endsWith('.spec.ts')) {
+      specs.add(file)
+    } else if (file.endsWith('.ts')) {
+      const sibling = file.replace(/\.ts$/, '.spec.ts')
+      if (exists(join('apps/web', sibling))) specs.add(sibling)
+    }
+  }
+
+  return [...specs]
+}
+
+/** Test files for a Python project dir: changed tests plus tests named after changed modules. */
+function selectPythonTests(projectDir, existingFiles) {
+  const testsDir = join(projectDir, 'tests')
+  const allTests = exists(testsDir) ? readdirSync(testsDir).filter((name) => /^test_.*\.py$/.test(name)) : []
+  const selected = new Set()
+
+  for (const file of existingFiles) {
+    if (!isPython(file)) continue
+
+    const relative = file.slice(projectDir.length + 1)
+    const stem = basename(file, '.py')
+
+    if (relative.startsWith('tests/') && stem.startsWith('test_')) {
+      selected.add(basename(file))
+    } else if (relative.startsWith('src/') && !GENERIC_MODULES.has(stem)) {
+      for (const name of allTests) {
+        if (name === `test_${stem}.py` || name.startsWith(`test_${stem}_`)) selected.add(name)
+      }
+    } else if (relative.startsWith('src/')) {
+      if (allTests.includes(`test_${stem}.py`)) selected.add(`test_${stem}.py`)
+    }
+  }
+
+  return [...selected].sort().map((name) => `tests/${name}`)
+}
+
+// ---------------------------------------------------------------- web
+
+function checkWeb(changed, existing) {
+  const area = 'web'
+  const image = 'filamentry-web-check'
+  const webFiles = underPrefix(existing, 'apps/web/')
+  const touchesOpenApi = changed.some((file) => /^services\/api\/openapi\/.*\.json$/.test(file))
+
+  if (!changed.some((file) => file.startsWith('apps/web/')) && !touchesOpenApi) return
+  if (!buildImage(area, image, 'apps/web/Dockerfile')) return
+
+  const relative = relativeTo(webFiles, 'apps/web/')
+  const prettierFiles = relative.filter((file) => WEB_PRETTIER_PATTERN.test(file) && !WEB_PRETTIER_SKIP.test(file))
+  const touchesApiCode =
+    touchesOpenApi || relative.some((file) => /^(scripts\/api-types\.mjs|src\/app\/core\/api\/)/.test(file))
+  const legacyTests = relative.filter((file) => /^tests\/.*\.test\.mjs$/.test(file))
+  const specs = selectWebSpecs(relative)
+
+  if (prettierFiles.length) {
+    runStep(area, 'prettier --check', 'docker', dockerRun(image, [], ['npx', 'prettier', '--check', ...prettierFiles]))
+  }
+  if (touchesApiCode) {
+    runStep(area, 'api:check', 'docker', dockerRun(image, [], ['npm', 'run', 'api:check']))
+  }
+  if (legacyTests.length) {
+    const nodeTest = ['node', '--disable-warning=ExperimentalWarning', '--experimental-strip-types', '--test']
+    runStep(area, 'node tests', 'docker', dockerRun(image, [], [...nodeTest, ...legacyTests]))
+  }
+  if (specs.length) {
+    const includes = specs.flatMap((spec) => ['--include', spec])
+    runStep(area, 'ng test (changed specs)', 'docker', dockerRun(image, [], ['npx', 'ng', 'test', '--no-watch', '--no-progress', ...includes]))
+  } else if (!legacyTests.length) {
+    skipStep(area, 'unit tests', 'no spec or tests/*.test.mjs changed or next to a changed file')
+  }
+  if (options.build) {
+    runStep(area, 'npm run check (prettier, api:check, ng build)', 'docker', dockerRun(image, [], ['npm', 'run', 'check']))
+  }
+}
+
+// ---------------------------------------------------------------- python services
+
+function pythonFileChecks(area, image, projectDir, existing, workdirArguments = []) {
+  const pythonFiles = relativeTo(underPrefix(existing, `${projectDir}/`).filter(isPython), `${projectDir}/`)
+
+  if (!pythonFiles.length) return
+
+  runStep(area, 'ruff format --check', 'docker', dockerRun(image, workdirArguments, ['ruff', 'format', '--check', ...pythonFiles]))
+  runStep(area, 'ruff check', 'docker', dockerRun(image, workdirArguments, ['ruff', 'check', ...pythonFiles]))
+}
+
+function checkOpenApi(service, image, changed) {
+  const area = service
+  const openApiFile = `services/${service}/openapi/${service}-v1.json`
+  const relevant = changed.some(
+    (file) =>
+      file.startsWith(`services/${service}/openapi/`) ||
+      // Any source change can alter the schema (dtos, *_routes, claims, exports, ...).
+      (file.startsWith(`services/${service}/src/`) && file.endsWith('.py')),
+  )
+
+  if (!relevant || !exists(openApiFile)) return
+
+  if (options.dryRun) {
+    runStep(area, 'generate OpenAPI and diff against the committed file', 'docker', ['run', '--rm', image, 'python', 'scripts/generate_openapi.py'])
+    return
+  }
+
+  // Generate inside a named container and copy the file out (no bind mount: Docker Desktop only
+  // shares some host paths), so the committed file is never overwritten. Then diff.
+  const tempDir = mkdtempSync(join(tmpdir(), `openapi-${service}-`))
+  const container = `filamentry-openapi-${service}-${process.pid}`
+  const envArguments = ['--env-file', '.env.example']
+  const generatedFile = join(tempDir, `${service}-v1.json`)
+
+  const generated = runStep(area, 'generate OpenAPI', 'docker', ['run', '--name', container, ...envArguments, imageIds.get(image) ?? image, 'python', 'scripts/generate_openapi.py'])
+  const copied =
+    generated &&
+    runStep(area, 'copy generated OpenAPI', 'docker', ['cp', `${container}:/app/services/${service}/openapi/${service}-v1.json`, generatedFile])
+
+  spawnSync('docker', ['rm', '-f', container], { stdio: 'ignore' })
+
+  if (copied) runStep(area, 'OpenAPI matches committed file', 'diff', ['-u', openApiFile, generatedFile])
+
+  rmSync(tempDir, { recursive: true, force: true })
+}
+
+const PYTEST_NO_TESTS_RAN = 5
+
+/** pytest exits with 5 when `-m "not postgres"` leaves nothing of the selected files to run. */
+function postgresTestsOnly(status, output) {
+  if (status !== PYTEST_NO_TESTS_RAN || !/\b[1-9]\d* deselected\b/.test(output)) return null
+
+  return options.postgres
+    ? 'PostgreSQL tests only: covered by the postgres step'
+    : 'nothing to run: PostgreSQL tests only, add --postgres to run them'
+}
+
+function checkService(service, changed, existing) {
+  const area = service
+  const projectDir = `services/${service}`
+  const image = `filamentry-${service}-check`
+
+  if (!changed.some((file) => file.startsWith(`${projectDir}/`))) return
+  if (!buildImage(area, image, `${projectDir}/Dockerfile`)) return
+
+  pythonFileChecks(area, image, projectDir, existing)
+
+  runStep(area, 'mypy src tests', 'docker', dockerRun(image, [], ['mypy', 'src', 'tests']))
+
+  const tests = selectPythonTests(projectDir, existing)
+  const marker = ['-m', 'not postgres']
+
+  if (tests.length) {
+    runStep(area, `pytest (${tests.length} file${tests.length === 1 ? '' : 's'})`, 'docker', dockerRun(image, [], ['pytest', '-q', ...marker, ...tests]), {
+      skipReason: postgresTestsOnly,
+    })
+  } else {
+    skipStep(area, 'pytest', 'no changed test and no tests/test_<module>.py for the changed modules')
+  }
+
+  checkOpenApi(service, image, changed)
+}
+
+// ---------------------------------------------------------------- migrations
+
+/** Migrations live inside the service, so its tooling image already holds them. */
+function checkMigrations(service, changed) {
+  const area = `${service}-migrations`
+  const projectDir = `services/${service}`
+  const image = `filamentry-${service}-check`
+
+  if (!changed.some((file) => file.startsWith(`${projectDir}/migrations/`))) return
+  if (!buildImage(area, image, `${projectDir}/Dockerfile`)) return
+
+  if (options.dryRun) {
+    runStep(area, 'alembic heads (exactly one head)', 'docker', dockerRun(image, [], ['alembic', 'heads']))
+  } else {
+    checkSingleAlembicHead(area, image)
+  }
+}
+
+function checkSingleAlembicHead(area, image) {
+  const startedAt = Date.now()
+
+  if (!options.dryRun && !isDockerRunning()) {
+    recordResult(area, 'alembic heads (exactly one head)', 'FAIL', startedAt, 'Docker is not running')
+    return
+  }
+
+  const result = spawnSync('docker', dockerRun(image, [], ['alembic', 'heads']), { encoding: 'utf8' })
+  const heads = lines(`${result.stdout ?? ''}`).filter((line) => line.includes('(head)'))
+  const ok = result.status === 0 && heads.length === 1
+
+  console.log(`> [${area}] alembic heads`)
+  if (!ok) console.log(`${result.stdout ?? ''}${result.stderr ?? ''}`.trim() || 'no output')
+
+  recordResult(area, 'alembic heads (exactly one head)', ok ? 'pass' : 'FAIL', startedAt, ok ? '' : `${heads.length} heads`)
+}
+
+// ---------------------------------------------------------------- compose, hooks, scripts
+
+function checkCompose(changed) {
+  const touched = changed.some((file) => /^compose[^/]*\.ya?ml$/.test(file) || file === '.env.example')
+
+  if (touched) {
+    const area = 'compose'
+    const envFile = ['--env-file', '.env.example']
+    const variants = [
+      [],
+      ['-f', 'compose.yaml', '-f', 'compose.dev.yaml'],
+      ['-f', 'compose.yaml', '-f', 'compose.develop.yaml'],
+      ['-f', 'compose.yaml', '-f', 'compose.dev.yaml', '-f', 'compose.develop.yaml'],
+      ['-f', 'compose.yaml', '-f', 'compose.lan.yaml'],
+    ]
+
+    for (const files of variants.filter((parts) => parts.every((part) => part === '-f' || exists(part)))) {
+      runStep(area, `config ${files.filter((part) => part !== '-f').join(' + ') || 'default'}`, 'docker', ['compose', ...envFile, ...files, 'config', '--quiet'])
+    }
+  }
+
+  if (changed.some((file) => file.startsWith('infra/caddy/'))) {
+    const mount = `${repoRoot}/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro`
+
+    runStep('compose', 'caddy validate', 'docker', [
+      'run', '--rm', '--volume', mount, 'caddy:2.10.2-alpine', 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile',
+    ])
+  }
+}
+
+function checkHooksAndScripts(changed, existing) {
+  const hookTests = exists('.claude/hooks') ? readdirSync('.claude/hooks').filter((name) => name.endsWith('.test.mjs')) : []
+
+  if (changed.some((file) => file.startsWith('.claude/hooks/')) && hookTests.length) {
+    runStep('hooks', 'node --test .claude/hooks', 'node', ['--test', ...hookTests.map((name) => `.claude/hooks/${name}`)])
+  }
+
+  const scripts = existing.filter((file) => /^scripts\/[^/]+\.mjs$/.test(file))
+
+  for (const script of scripts) runStep('scripts', `node --check ${script}`, 'node', ['--check', script])
+
+  if (scripts.some((script) => script.startsWith('scripts/check-changed.'))) {
+    runStep('scripts', 'node --test scripts/check-changed.test.mjs', 'node', ['--test', 'scripts/check-changed.test.mjs'])
+  }
+}
+
+// ---------------------------------------------------------------- PostgreSQL (opt-in)
+
+function readEnvExample() {
+  const values = {}
+
+  for (const line of readFileSync('.env.example', 'utf8').split('\n')) {
+    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+    if (match) values[match[1]] = match[2]
+  }
+
+  return values
+}
+
+/** The PostgreSQL-marked tests against a disposable database; the tests run the migrations. */
+function checkPostgres(changed) {
+  const area = 'api-postgres'
+  const image = 'filamentry-api-check'
+
+  if (!changed.some((file) => file.startsWith('services/api/'))) {
+    skipStep('postgres', 'PostgreSQL tests', 'services/api not touched')
+    return
+  }
+  if (!buildImage(area, image, 'services/api/Dockerfile')) return
+
+  const project = `filamentry-check-${Math.random().toString(36).slice(2, 8)}`
+  const compose = ['compose', '-p', project, '--env-file', '.env.example']
+  const env = options.dryRun ? {} : readEnvExample()
+  const url = `postgresql+psycopg://${env.POSTGRES_USER}:${env.POSTGRES_PASSWORD}@postgres:5432/${env.POSTGRES_DB}`
+
+  try {
+    if (!runStep(area, `start postgres (${project})`, 'docker', [...compose, 'up', '-d', '--wait', 'postgres'])) return
+
+    const testArguments = ['--network', `${project}_default`, '--env', `FILAMENTRY_TEST_DATABASE_URL=${url}`]
+    runStep(area, 'postgres tests', 'docker', dockerRun(image, testArguments, ['pytest', '-q', '-m', 'postgres']))
+  } finally {
+    if (!options.dryRun) runStep(area, `remove ${project}`, 'docker', [...compose, 'down', '--volumes'])
+  }
+}
+
+// ---------------------------------------------------------------- main
+
+function printSummary() {
+  console.log('\nSummary')
+
+  for (const result of results) {
+    const note = result.note ? `  (${result.note})` : ''
+    const time = result.status === 'planned' || result.status === 'skipped' ? '' : `  ${result.seconds.toFixed(1)}s`
+
+    console.log(`  ${result.status.padEnd(7)} ${result.area.padEnd(18)} ${result.check}${time}${note}`)
+  }
+
+  const failed = results.filter((result) => result.status === 'FAIL').length
+  const passed = results.filter((result) => result.status === 'pass').length
+  const skipped = results.filter((result) => result.status === 'skipped').length
+
+  console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped${options.dryRun ? ' (dry run: nothing executed)' : ''}`)
+
+  return failed === 0
+}
+
+const base = findBase()
+const changed = collectChangedFiles(base)
+const existing = changed.filter(exists)
+
+console.log(`Base: ${base}\nChanged files (${changed.length}):\n${changed.map((file) => `  ${file}`).join('\n') || '  none'}\n`)
+
+if (!changed.length) {
+  console.log('No changed files. Nothing to check.')
+  process.exit(0)
+}
+
+checkWeb(changed, existing)
+
+for (const service of SERVICES) checkService(service, changed, existing)
+
+for (const service of SERVICES) checkMigrations(service, changed)
+
+checkCompose(changed)
+checkHooksAndScripts(changed, existing)
+
+if (options.postgres) checkPostgres(changed)
+
+if (!results.length) {
+  const docsOnly = changed.every((file) => /\.md$/.test(file) || file.startsWith('docs/'))
+
+  console.log(docsOnly ? 'docs only: nothing to run' : 'No check is mapped to the changed files: nothing to run.')
+  process.exit(0)
+}
+
+process.exit(printSummary() ? 0 : 1)
