@@ -15,6 +15,7 @@ The repository's copy of the approved design. Each destination has a spec (`D<n>
 | [D8](D8.md) | AI |
 | [D9](D9.md) | Sign-in, setup, activity, settings, storage |
 | [D10](D10.md), [data](D10-data.md) | Models with several parts |
+| [The quick way](QUICK-WAY.md) | Everyday tap limits, changes since approval and what to redesign |
 
 The version for the whole app is canvas 1798361565-6bc6. Alex approved D0, D1, D2 and D10 himself, including minor changes. D3 to D9 were approved on his behalf after an independent review, as he asked; his later comments become fixes. Some specs have a table "Left out by build for now": those parts wait for an API that doesn't exist yet.
 
